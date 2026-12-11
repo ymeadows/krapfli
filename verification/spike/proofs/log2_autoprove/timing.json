@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "status": "selected_unit_verified",
+  "capture_ms": 705,
+  "proof_and_audit_ms": 28735,
+  "total_ms": 29537,
+  "subprocess_count": 17,
+  "phases_ms": {
+    "capture": 705,
+    "headers": 861,
+    "spec_preflight": 480,
+    "elaborate": 1952,
+    "export": 8112,
+    "audit": 7236,
+    "sysroot_consts": 519,
+    "init_primitives": 385,
+    "target_consts": 1,
+    "export_proof": 2239,
+    "export_expected": 1127,
+    "sysroot_pins": 465,
+    "rust_compare": 412,
+    "nanoda": 0,
+    "con_ron": 1475,
+    "paranoid_quorum": 0,
+    "ndjson_total": 5672
+  },
+  "cache_hits": {
+    "sysroot_consts": false,
+    "init_primitives": false
+  }
+}
