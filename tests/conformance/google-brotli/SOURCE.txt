@@ -1,0 +1,4 @@
+Source: https://github.com/google/brotli, directory tests/testdata
+Version: v1.2.1, commit db24a98aed38a16de78cc05ca15cdd8dc2a0d92d
+License: MIT (see LICENSE in this directory)
+Files are unmodified copies. Every X.compressed* file must decode to X.
