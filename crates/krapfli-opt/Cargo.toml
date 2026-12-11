@@ -1,0 +1,19 @@
+[package]
+name = "krapfli-opt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "IR-to-IR optimizers for the krapfli Brotli encoder"
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+krapfli = { path = "../krapfli", version = "0.1.0" }
+krapfli-lz = { path = "../krapfli-lz", version = "0.1.0" }
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
