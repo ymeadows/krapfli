@@ -1,0 +1,33 @@
+[package]
+name = "krapfli-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Command-line interface for the krapfli ultra-high-effort Brotli encoder"
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "krapfli_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "krapfli"
+path = "src/main.rs"
+# The library crate `krapfli` already owns this documentation directory.
+doc = false
+
+[features]
+default = ["cref"]
+# Use the unmodified Google C encoder for the baseline candidates. Without it the
+# tool still works in pure Rust, seeded from a trivial stream built by krapfli.
+cref = ["dep:krapfli-cref"]
+
+[dependencies]
+krapfli = { path = "../krapfli", version = "0.1.0" }
+krapfli-opt = { path = "../krapfli-opt", version = "0.1.0" }
+krapfli-cref = { path = "../krapfli-cref", version = "0.1.0", optional = true }
