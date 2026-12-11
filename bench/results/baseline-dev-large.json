@@ -1,0 +1,153 @@
+{
+ "schema": 1,
+ "name": "baseline-dev-large",
+ "created": "2026-12-11T22:21:51+00:00",
+ "split": "dev",
+ "selection": {
+  "split": "dev",
+  "include_large": true,
+  "max_size": null,
+  "categories": null,
+  "only": [
+   "lctb/enwik8"
+  ],
+  "max_search_bytes": 0,
+  "files": 1
+ },
+ "jobs": 4,
+ "timing_note": "Compression and decompression were timed while up to 4 jobs ran concurrently on the same machine; CPU time is less sensitive to contention than wall time. Cached records keep the timings of the run that produced them.",
+ "machine": {
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "python": "3.14.5",
+  "cpu_count": 10,
+  "cpu_model": "Apple M5"
+ },
+ "decoder": {
+  "path": "/Users/adamricheimer/Development/krapfli/third_party/build/ref/brotli",
+  "sha256": "2f1cf2a053ea788d0dafd0fbff1b9a56eecd48fd7b4b65f8a5012ad2f3016322",
+  "version": "brotli 1.2.1"
+ },
+ "refenc_sha256": "eda5a65a44cfcf397751c077b9b9a63c8ac40381f424939d8649fb31fb005555",
+ "manifest_sha256": "074af5b674960d9c47625a842c78a00fd29301142a5bd5bc43bdd7b22f2b3360",
+ "encoders": {
+  "ref-q11": {
+   "version": "2c53f0edc53641ce",
+   "description": "Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 22 (stock defaults)"
+  },
+  "ref-q11-w24": {
+   "version": "5a3b9f8af18c7a0a",
+   "description": "Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 24"
+  },
+  "rust-brotli-q11": {
+   "version": "bcc008b336b87f84",
+   "description": "dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 22"
+  },
+  "rust-brotli-q11-w24": {
+   "version": "f4677f150501268a",
+   "description": "dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 24"
+  }
+ },
+ "records": [
+  {
+   "file": "lctb/enwik8",
+   "sha256": "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8",
+   "category": "xml",
+   "split": "dev",
+   "corpus": "lctb",
+   "original_bytes": 100000000,
+   "encoder": "ref-q11",
+   "encoder_version": "2c53f0edc53641ce",
+   "from_cache": false,
+   "ok": true,
+   "skipped": false,
+   "error": "",
+   "compressed_bytes": 27045057,
+   "compress_wall_s": 167.0438359999098,
+   "compress_cpu_s": 150.961061,
+   "compress_max_rss_bytes": 117915648,
+   "extra": {},
+   "roundtrip_ok": true,
+   "decompress_mbps": 484.09056708951346,
+   "decompress_best_wall_s": 0.20657291589304805,
+   "decompress_best_cpu_s": 0.19986299999999999,
+   "decompress_max_rss_bytes": 7667712,
+   "decompress_runs": 5
+  },
+  {
+   "file": "lctb/enwik8",
+   "sha256": "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8",
+   "category": "xml",
+   "split": "dev",
+   "corpus": "lctb",
+   "original_bytes": 100000000,
+   "encoder": "ref-q11-w24",
+   "encoder_version": "5a3b9f8af18c7a0a",
+   "from_cache": false,
+   "ok": true,
+   "skipped": false,
+   "error": "",
+   "compressed_bytes": 25742001,
+   "compress_wall_s": 181.42347583407536,
+   "compress_cpu_s": 165.45241,
+   "compress_max_rss_bytes": 353697792,
+   "extra": {},
+   "roundtrip_ok": true,
+   "decompress_mbps": 457.51715111438824,
+   "decompress_best_wall_s": 0.21857104101218283,
+   "decompress_best_cpu_s": 0.21547699999999997,
+   "decompress_max_rss_bytes": 20332544,
+   "decompress_runs": 5
+  },
+  {
+   "file": "lctb/enwik8",
+   "sha256": "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8",
+   "category": "xml",
+   "split": "dev",
+   "corpus": "lctb",
+   "original_bytes": 100000000,
+   "encoder": "rust-brotli-q11",
+   "encoder_version": "bcc008b336b87f84",
+   "from_cache": false,
+   "ok": true,
+   "skipped": false,
+   "error": "",
+   "compressed_bytes": 27055870,
+   "compress_wall_s": 141.54028212511912,
+   "compress_cpu_s": 126.963073,
+   "compress_max_rss_bytes": 157597696,
+   "extra": {},
+   "roundtrip_ok": true,
+   "decompress_mbps": 395.49068164924586,
+   "decompress_best_wall_s": 0.2528504580259323,
+   "decompress_best_cpu_s": 0.237005,
+   "decompress_max_rss_bytes": 7684096,
+   "decompress_runs": 4
+  },
+  {
+   "file": "lctb/enwik8",
+   "sha256": "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8",
+   "category": "xml",
+   "split": "dev",
+   "corpus": "lctb",
+   "original_bytes": 100000000,
+   "encoder": "rust-brotli-q11-w24",
+   "encoder_version": "f4677f150501268a",
+   "from_cache": false,
+   "ok": true,
+   "skipped": false,
+   "error": "",
+   "compressed_bytes": 25761315,
+   "compress_wall_s": 161.65966850006953,
+   "compress_cpu_s": 146.052402,
+   "compress_max_rss_bytes": 393445376,
+   "extra": {},
+   "roundtrip_ok": true,
+   "decompress_mbps": 392.8192004602109,
+   "decompress_best_wall_s": 0.2545700410846621,
+   "decompress_best_cpu_s": 0.249395,
+   "decompress_max_rss_bytes": 20316160,
+   "decompress_runs": 4
+  }
+ ]
+}

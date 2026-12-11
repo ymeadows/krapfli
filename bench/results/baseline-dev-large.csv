@@ -1,0 +1,5 @@
+file,category,split,corpus,encoder,original_bytes,compressed_bytes,ratio,compress_wall_s,compress_cpu_s,compress_max_rss_bytes,decompress_mbps,decompress_best_wall_s,decompress_max_rss_bytes,roundtrip_ok,ok,error,from_cache,search_candidates,search_cpu_s,best_config
+lctb/enwik8,xml,dev,lctb,ref-q11,100000000,27045057,0.270451,167.0438359999098,150.961061,117915648,484.09056708951346,0.20657291589304805,7667712,True,True,,False,,,
+lctb/enwik8,xml,dev,lctb,ref-q11-w24,100000000,25742001,0.257420,181.42347583407536,165.45241,353697792,457.51715111438824,0.21857104101218283,20332544,True,True,,False,,,
+lctb/enwik8,xml,dev,lctb,rust-brotli-q11,100000000,27055870,0.270559,141.54028212511912,126.963073,157597696,395.49068164924586,0.2528504580259323,7684096,True,True,,False,,,
+lctb/enwik8,xml,dev,lctb,rust-brotli-q11-w24,100000000,25761315,0.257613,161.65966850006953,146.052402,393445376,392.8192004602109,0.2545700410846621,20316160,True,True,,False,,,
