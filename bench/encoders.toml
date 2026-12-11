@@ -1,0 +1,28 @@
+# Extra named command encoders for `krapfli-bench run --encoders NAME`.
+# Placeholders: {in} {out} {size} (input bytes), {brotli} (reference CLI), {refenc},
+# {root} (repository root). The command is split with shell quoting rules but is NOT run
+# through a shell. Output must be a standard Brotli stream decodable by the reference decoder.
+# The optional `version` string is mixed into the result cache key; the executable's sha256 is
+# always included automatically.
+
+# Other Brotli implementations (optional; install with `scripts/fetch_upstream.sh --with-rust-brotli`).
+[encoders.rust-brotli-q11]
+cmd = "{root}/third_party/build/rust-brotli/bin/brotli -c -q11 -w22 {in} {out}"
+description = "dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 22"
+
+[encoders.rust-brotli-q11-w24]
+cmd = "{root}/third_party/build/rust-brotli/bin/brotli -c -q11 -w24 {in} {out}"
+description = "dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 24"
+
+[encoders."rust-brotli-q9.5"]
+cmd = "{root}/third_party/build/rust-brotli/bin/brotli -c -q9.5 -w22 {in} {out}"
+description = "dropbox/rust-brotli 9.1.5 CLI, experimental quality 9.5 (fast, large)"
+
+[encoders."rust-brotli-q9.5x"]
+cmd = "{root}/third_party/build/rust-brotli/bin/brotli -c -q9.5x -w22 {in} {out}"
+description = "dropbox/rust-brotli 9.1.5 CLI, experimental quality 9.5x"
+
+# Template for this project's own Rust encoder once it exists:
+# [encoders.krapfli-dev]
+# cmd = "{root}/target/release/krapfli {in} -o {out}"
+# description = "krapfli working tree"
