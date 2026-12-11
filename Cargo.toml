@@ -9,7 +9,6 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 description = "Ultra-high-effort Brotli encoder that emits standard RFC 7932 streams"
-readme = "README.md"
 keywords = ["brotli", "compression", "zopfli", "encoder"]
 categories = ["compression"]
 
