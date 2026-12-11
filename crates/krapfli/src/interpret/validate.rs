@@ -1,0 +1,168 @@
+//! Structural validation of compressed meta-blocks (everything that does not
+//! depend on the decoded data or the distance cache).
+
+use crate::error::Error;
+use crate::ir::{BlockSplit, Command, CompressedMetaBlock, DistSymbol};
+use crate::tables::{COPY_LENGTH, INSERT_LENGTH, find_code};
+
+/// Insert and copy length codes of a command (copy code 0 for insert-only).
+pub(crate) fn length_codes(cmd: &Command) -> Result<(u32, u32), Error> {
+    let ins = find_code(&INSERT_LENGTH, cmd.insert_len).ok_or(Error::InvalidIr("insert length"))?;
+    let copy = if cmd.copy_len == 0 {
+        0
+    } else {
+        find_code(&COPY_LENGTH, cmd.copy_len).ok_or(Error::InvalidIr("copy length"))?
+    };
+    let ins = u32::try_from(ins).map_err(|_| Error::Overflow)?;
+    let copy = u32::try_from(copy).map_err(|_| Error::Overflow)?;
+    Ok((ins, copy))
+}
+
+/// True when the command reads a distance symbol from the stream.
+#[must_use]
+pub(crate) fn has_explicit_distance(cmd: &Command) -> bool {
+    cmd.copy_len != 0 && cmd.dist_symbol != DistSymbol::Implicit
+}
+
+/// Checks a block split against the number of symbols it must cover.
+pub(crate) fn check_split(split: &BlockSplit, total: u64) -> Result<(), Error> {
+    if split.num_types == 0 || split.num_types > 256 {
+        return Err(Error::InvalidIr("number of block types"));
+    }
+    if split.types.len() != split.lengths.len() {
+        return Err(Error::InvalidIr("block split vectors differ in length"));
+    }
+    if split.num_types == 1 && split.types.len() > 1 {
+        return Err(Error::InvalidIr("block switch with one block type"));
+    }
+    if split.types.first().is_some_and(|&t| t != 0) {
+        return Err(Error::InvalidIr("first block type must be 0"));
+    }
+    if split.types.iter().any(|&t| u16::from(t) >= split.num_types) {
+        return Err(Error::InvalidIr("block type out of range"));
+    }
+    if split.lengths.contains(&0) {
+        return Err(Error::InvalidIr("empty block"));
+    }
+    if split.total() != total {
+        return Err(Error::InvalidIr("block split does not cover the symbols"));
+    }
+    Ok(())
+}
+
+/// Checks one command's lengths and distance symbol (position-independent parts).
+fn check_command(mb: &CompressedMetaBlock, cmd: &Command, is_last: bool) -> Result<(), Error> {
+    let (ins_code, copy_code) = length_codes(cmd)?;
+    if cmd.copy_len == 0 {
+        if !is_last || cmd.insert_len == 0 {
+            return Err(Error::InvalidIr(
+                "insert-only command must be last and non-empty",
+            ));
+        }
+        return Ok(());
+    }
+    match cmd.dist_symbol {
+        DistSymbol::Implicit => {
+            if ins_code >= 8 || copy_code >= 16 {
+                return Err(Error::InvalidIr("implicit distance needs a short command"));
+            }
+        }
+        DistSymbol::Cache(k) => {
+            if k >= 16 {
+                return Err(Error::InvalidIr("short distance code out of range"));
+            }
+        }
+        DistSymbol::Explicit => {
+            if mb.distance_params.encode(cmd.distance).is_none() {
+                return Err(Error::InvalidIr("distance not encodable"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Validates every structural invariant of a compressed meta-block.
+pub(crate) fn validate_structure(mb: &CompressedMetaBlock) -> Result<(), Error> {
+    if !mb.distance_params.is_valid() {
+        return Err(Error::InvalidIr("distance parameters"));
+    }
+    let n = mb.commands.len();
+    let mut inserted = 0u64;
+    let mut explicit = 0u64;
+    for (i, cmd) in mb.commands.iter().enumerate() {
+        check_command(mb, cmd, i.saturating_add(1) == n)?;
+        inserted = inserted.saturating_add(u64::from(cmd.insert_len));
+        explicit = explicit.saturating_add(u64::from(has_explicit_distance(cmd)));
+    }
+    let literal_count = u64::try_from(mb.literals.len()).map_err(|_| Error::Overflow)?;
+    if inserted != literal_count {
+        return Err(Error::InvalidIr(
+            "literal count differs from insert lengths",
+        ));
+    }
+    let command_count = u64::try_from(n).map_err(|_| Error::Overflow)?;
+    check_split(&mb.literal_split, literal_count)?;
+    check_split(&mb.command_split, command_count)?;
+    check_split(&mb.distance_split, explicit)?;
+    let lit_types = usize::from(mb.literal_split.num_types);
+    if mb.context_modes.len() != lit_types {
+        return Err(Error::InvalidIr("one context mode per literal block type"));
+    }
+    if mb.literal_context_map.len() != lit_types.saturating_mul(64) {
+        return Err(Error::InvalidIr("literal context map size"));
+    }
+    let dist_types = usize::from(mb.distance_split.num_types);
+    if mb.distance_context_map.len() != dist_types.saturating_mul(4) {
+        return Err(Error::InvalidIr("distance context map size"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation
+)]
+mod tests {
+    use super::*;
+
+    fn split(num_types: u16, types: Vec<u8>, lengths: Vec<u32>) -> BlockSplit {
+        BlockSplit {
+            num_types,
+            types,
+            lengths,
+        }
+    }
+
+    #[test]
+    fn split_checks() {
+        assert!(check_split(&split(1, vec![0], vec![3]), 3).is_ok());
+        assert!(check_split(&split(1, vec![], vec![]), 0).is_ok());
+        assert!(check_split(&split(0, vec![], vec![]), 0).is_err());
+        assert!(check_split(&split(257, vec![], vec![]), 0).is_err());
+        assert!(check_split(&split(2, vec![0], vec![]), 0).is_err());
+        assert!(check_split(&split(1, vec![0, 0], vec![1, 1]), 2).is_err());
+        assert!(check_split(&split(2, vec![1], vec![1]), 1).is_err());
+        assert!(check_split(&split(2, vec![0, 2], vec![1, 1]), 2).is_err());
+        assert!(check_split(&split(2, vec![0, 1], vec![1, 0]), 1).is_err());
+        assert!(check_split(&split(2, vec![0, 1], vec![1, 1]), 3).is_err());
+        assert!(check_split(&split(2, vec![0, 1, 0], vec![1, 1, 5]), 7).is_ok());
+    }
+
+    #[test]
+    fn codes() {
+        let c = |i, c| Command {
+            insert_len: i,
+            copy_len: c,
+            distance: 1,
+            dist_symbol: DistSymbol::Explicit,
+        };
+        assert_eq!(length_codes(&c(0, 2)).unwrap(), (0, 0));
+        assert_eq!(length_codes(&c(22594, 2118)).unwrap(), (23, 23));
+        assert!(length_codes(&c(0, 1)).is_err());
+        assert!(length_codes(&c(u32::MAX, 2)).is_err());
+        assert!(has_explicit_distance(&c(1, 2)));
+        assert!(!has_explicit_distance(&c(1, 0)));
+    }
+}

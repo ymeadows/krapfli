@@ -30,3 +30,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
+
+## Google Brotli data and code ported into `crates/krapfli` (v1.2.1)
+
+- Upstream: https://github.com/google/brotli, tag v1.2.1, commit db24a98aed38a16de78cc05ca15cdd8dc2a0d92d
+- License: MIT (the license text above applies to every item below)
+- Copied data:
+  - `crates/krapfli/data/dictionary.bin`: the RFC 7932 static dictionary, copied unmodified from `c/common/dictionary.bin` (122,784 bytes).
+  - `tests/conformance/google-brotli/`: the decoder test vectors from `tests/testdata`, copied unmodified with their `LICENSE` file (see `SOURCE.txt` there).
+- Ported to Rust (translated, not copied verbatim):
+  - `crates/krapfli/src/transform.rs`: the 121-entry transform table and the uppercase routine of `c/common/transform.c`.
+  - `crates/krapfli/src/context.rs`: the UTF-8 and signed context lookup tables of `c/common/context.c`.
+  - `crates/krapfli/src/dictionary.rs`: the word size and offset tables of `c/common/dictionary.c`.
+  - `crates/krapfli/src/prefix/write.rs`: the code-length run-length encoding of `BrotliWriteHuffmanTree` and helpers in `c/enc/entropy_encode.c`.
+  - `crates/krapfli/src/prefix/smooth.rs`: `BrotliOptimizeHuffmanCountsForRle` from `c/enc/entropy_encode.c`.
+  - `crates/krapfli/src/encode/context_map.rs`: the context map run-length and move-to-front scheme of `EncodeContextMap` in `c/enc/brotli_bit_stream.c`.
+- The decoder in `crates/krapfli/src/parse/` and `crates/krapfli/src/interpret/` is written from RFC 7932; `c/dec/decode.c` was consulted to match its acceptance rules exactly (padding checks, distance cache rules, the empty transformed word quirk).
