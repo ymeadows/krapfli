@@ -1,0 +1,146 @@
+//! A tiny hand-written JSON emitter (output only).
+
+use std::fmt::Write as _;
+
+/// A JSON value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Json {
+    /// `null`.
+    Null,
+    /// `true` or `false`.
+    Bool(bool),
+    /// An unsigned integer.
+    Uint(u64),
+    /// A non-negative decimal with two fraction digits, given in hundredths.
+    Hundredths(u64),
+    /// A string (escaped on output).
+    Str(String),
+    /// An array.
+    Arr(Vec<Json>),
+    /// An object; keys are static identifiers and are not escaped.
+    Obj(Vec<(&'static str, Json)>),
+}
+
+impl Json {
+    /// Renders the value as compact JSON text.
+    #[must_use]
+    pub fn render(&self) -> String {
+        let mut out = String::new();
+        self.write_to(&mut out);
+        out
+    }
+
+    fn write_to(&self, out: &mut String) {
+        match self {
+            Self::Null => out.push_str("null"),
+            Self::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Self::Uint(n) => push_display(out, n),
+            Self::Hundredths(h) => {
+                push_display(out, &h.checked_div(100).unwrap_or(0));
+                out.push('.');
+                let frac = h.checked_rem(100).unwrap_or(0);
+                if frac < 10 {
+                    out.push('0');
+                }
+                push_display(out, &frac);
+            }
+            Self::Str(s) => escape_into(s, out),
+            Self::Arr(items) => write_list(out, '[', ']', items.iter(), |item, o| {
+                item.write_to(o);
+            }),
+            Self::Obj(fields) => write_list(out, '{', '}', fields.iter(), |(key, value), o| {
+                o.push('"');
+                o.push_str(key);
+                o.push_str("\":");
+                value.write_to(o);
+            }),
+        }
+    }
+}
+
+fn push_display(out: &mut String, value: &dyn std::fmt::Display) {
+    write!(out, "{value}").ok();
+}
+
+fn write_list<T>(
+    out: &mut String,
+    open: char,
+    close: char,
+    items: impl Iterator<Item = T>,
+    mut each: impl FnMut(T, &mut String),
+) {
+    out.push(open);
+    for (i, item) in items.enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        each(item, out);
+    }
+    out.push(close);
+}
+
+/// Appends `text` as a quoted, escaped JSON string.
+fn escape_into(text: &str, out: &mut String) {
+    out.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if u32::from(c) < 0x20 || matches!(c, '\u{7f}' | '\u{2028}' | '\u{2029}') => {
+                write!(out, "\\u{:04x}", u32::from(c)).ok();
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+/// Renders `text` as a quoted, escaped JSON string.
+#[must_use]
+pub fn quote(text: &str) -> String {
+    let mut out = String::new();
+    escape_into(text, &mut out);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_specials() {
+        assert_eq!(quote("a\"b\\c\nd\te\r"), r#""a\"b\\c\nd\te\r""#);
+        assert_eq!(quote("\u{1}\u{1f}\u{8}\u{c}"), r#""\u0001\u001f\b\f""#);
+        assert_eq!(quote("\u{7f}\u{2028}"), "\"\\u007f\\u2028\"");
+    }
+
+    #[test]
+    fn keeps_unicode_and_plain_text() {
+        assert_eq!(quote("caf\u{e9} \u{1f600}"), "\"caf\u{e9} \u{1f600}\"");
+        assert_eq!(quote(""), "\"\"");
+    }
+
+    #[test]
+    fn renders_nested_values() {
+        let v = Json::Obj(vec![
+            ("a", Json::Uint(7)),
+            (
+                "b",
+                Json::Arr(vec![Json::Null, Json::Bool(true), Json::Bool(false)]),
+            ),
+            ("c", Json::Hundredths(1234)),
+            ("d", Json::Hundredths(5)),
+            ("e", Json::Str("x\"y".to_string())),
+            ("f", Json::Arr(Vec::new())),
+        ]);
+        assert_eq!(
+            v.render(),
+            r#"{"a":7,"b":[null,true,false],"c":12.34,"d":0.05,"e":"x\"y","f":[]}"#
+        );
+    }
+}
