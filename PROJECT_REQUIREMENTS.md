@@ -402,23 +402,26 @@ All gates in this phase run in CI and block merging. A gate may be changed only 
 
 ### 8.1 Formal verification with Anneal and Lean 4
 
-Use https://github.com/google/anneal to prove correctness properties in Lean 4 to the extent possible. Anneal is alpha software, so pin its version, track what it can and cannot handle, and treat its receipts as evidence rather than absolute truth.
+Use https://github.com/google/anneal to prove correctness properties in Lean 4, focused on the highest-value and highest-risk code rather than the whole encoder. Anneal is alpha software, so pin its version, track what it can and cannot handle, and treat its receipts as evidence rather than absolute truth. See VERIFICATION.md for the measured capabilities and limits.
 
-- Write the code to be verifiable: small pure functions, explicit invariants, no hidden global state, and core logic separated from I/O.
-- Maintain specifications and proofs in the repository, and run `cargo anneal verify` in CI. A proof that stops checking is a build failure.
+Scope decision (December 11, 2026, after the feasibility spike):
+
+- Proofs target the small, stable, scalar code that touches untrusted input or defines the format. The optimizers are not proof targets: every candidate they produce is decoded and compared with the input before it can be kept, so an optimizer bug can cost bytes but cannot produce a wrong output.
+- Verified functions live in a small dedicated crate written in the Rust subset Anneal accepts (no iterators, closures, `slice::get`, trait-operator calls, or floating point; `while` loops with indexes). In that crate only, plain indexing is permitted where Anneal proves it cannot panic. The rest of the workspace keeps the strict lint set.
+- Anneal does not run natively on macOS. Local development uses the Linux container script in verification/anneal/. The authoritative result is an unpatched, pinned Anneal release on x86-64 Linux in CI. Do not fork or patch Anneal's trusted code.
+- Maintain specifications and proofs in the repository. A proof that stops checking is a build failure.
 - Commit the Anneal receipt. Any item listed as assumed or axiomatized must have a written justification, and the count of assumptions must not grow without review. No `sorry` and no unreviewed axioms in merged proofs.
 
 Proof targets, in priority order:
 
-1. Absence of undefined behavior, panics, and arithmetic overflow in the bit writer, bit reader, and all serialization code.
-2. Bit-level serialization correctness: for each bitstream element (prefix codes, block-switch commands, context maps, command, literal, and distance symbols, meta-block headers), decoding the encoded form returns the original value.
-3. Prefix-code validity: generated code lengths satisfy the Kraft equality, respect Brotli's maximum code length of 15 bits, and produce canonical codes as defined by RFC 7932.
-4. LZ77 command validity: every emitted command references only data inside the window or the static dictionary, with legal lengths and distances, and replaying the command sequence reproduces the input.
-5. Distance-cache and context-ID computations match a Lean model of RFC 7932.
-6. End-to-end round trip against a Lean model of the RFC 7932 decoder: for all inputs, decode(encode(x)) = x. This is a stretch goal. Prove it for the largest subset of the pipeline that is practical, and state precisely what is proven and what is only tested.
-7. Termination and budget adherence of the search loops.
+1. Bit reader and bit writer arithmetic: no undefined behavior, panic, or overflow, and the accumulator invariants hold.
+2. Distance-cache update and short-code resolution, and literal context-ID computation, against a Lean model of RFC 7932.
+3. Prefix-code validity checks used when parsing untrusted streams (Kraft sum, maximum code length of 15 bits).
+4. Insert, copy, block-length, and distance code tables: encoding then decoding a value returns the value.
 
-Document the verification status in VERIFICATION.md: what is proven, what is assumed, what is only tested, and why. Properties that cannot be proven must be covered by property-based tests and fuzzing instead.
+Stretch targets, attempted only after the above and only where the cost is reasonable: prefix-code construction, per-element serialization round trips, and LZ77 command replay. The end-to-end theorem decode(encode(x)) = x is out of scope for Anneal today and is covered by round-trip verification of every output, property tests, differential tests, and fuzzing. Reuse existing Lean developments where licenses permit (Mathlib Kraft and prefix-code results, cslib Huffman optimality, lean-zip).
+
+Document the verification status in VERIFICATION.md: what is proven by Anneal against the Rust code, what is proven only in a Lean model, what is assumed, what is only tested, and why.
 
 ### 8.2 Testing requirements
 
