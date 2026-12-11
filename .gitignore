@@ -1,0 +1,6 @@
+third_party/brotli-upstream/
+third_party/build/
+target/
+.venv/
+__pycache__/
+corpus/data/
