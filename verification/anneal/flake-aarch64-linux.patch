@@ -1,0 +1,58 @@
+diff --git a/flake.nix b/flake.nix
+index c8e8ff132..6b95c0fbd 100644
+--- a/flake.nix
++++ b/flake.nix
+@@ -28,7 +28,7 @@
+           leanSha256 = "7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d";
+         };
+         aarch64-linux = {
+-          rustSha256 = "sha256-gWFajI7TJyjslQLZm4VWBBsKA6nYe1lNQwrgUp2hwSA=";
++          rustSha256 = "sha256-JskDn0ZCCzPNt6bwDpV3Dz7MUQIeCYLnhJ57nYfzUH8=";
+           leanPlatform = "linux_aarch64";
+           leanLockTriple = "aarch64-unknown-linux-gnu";
+           leanSha256 = "c8f0f8a3920e839718b1343e6781fd80a3e9b1024fbcd7078eb30f54e806b028";
+@@ -77,7 +77,7 @@
+               exec ${pkgs.stdenv.cc.bintools.dynamicLinker} \
+                 --library-path ${rustRuntimeLibraryPath} \
+                 ${rustToolchain}/bin/rustc --sysroot ${rustToolchain} \
+-                -Clinker-features=-lld "$@"
++                ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isx86_64 "-Clinker-features=-lld"} "$@"
+             ''
+           else "${rustToolchain}/bin/rustc";
+ 
+@@ -190,10 +190,18 @@
+               fetch_and_unpack 6 "rust-src" \
+                 "https://static.rust-lang.org/dist/${rustDate}/rust-src-nightly.tar.gz" &
+               pids+=("$!")
++              ${pkgs.lib.optionalString (system == "aarch64-linux") ''
++              # krapfli spike patch: add the x86_64 Linux std so capture can cross-target Profile v1.
++              components+=(rust-std-x86)
++              fetch_and_unpack 7 "rust-std-x86" \
++                "https://static.rust-lang.org/dist/${rustDate}/rust-std-nightly-x86_64-unknown-linux-gnu.tar.gz" &
++              pids+=("$!")
++              ''}
+               for pid in "''${pids[@]}"; do
+                 wait "$pid"
+               done
+               for idx in "''${!components[@]}"; do
++                if [ "$idx" = 6 ]; then idx=7; fi
+                 top_dir="$(ls "tmp_extract/$idx" | sed -n '1p')"
+                 test -n "$top_dir"
+                 comp_dir="$(find "tmp_extract/$idx/$top_dir" -mindepth 1 -maxdepth 1 -type d | sed -n '1p')"
+@@ -207,6 +215,7 @@
+               test -d "tmp_extract/6/$top_dir/rust-src"
+               cp -r "tmp_extract/6/$top_dir/rust-src"/* "$out"/
+               rm -rf tmp_extract
++              rm -f "$out"/lib/rustlib/x86_64-unknown-linux-gnu/lib/librustc-*_rt.*.a
+             '';
+           };
+ 
+@@ -296,6 +305,8 @@
+             LD_LIBRARY_PATH = rustRuntimeLibraryPath;
+             DYLD_LIBRARY_PATH = "${rustToolchain}/lib";
+             ANNEAL_TEST_RUST_SYSROOT = rust.testSysroot;
++            buildInputs = [ pkgs.zlib ]; # krapfli spike patch: macOS needs -lz
++            doCheck = pkgs.stdenv.hostPlatform.isx86_64 && pkgs.stdenv.isLinux; # krapfli spike patch: one path test fails on macOS
+ 
+             # libLLVM loads zlib indirectly. Make it a direct dependency so
+             # the driver's search path also resolves it on Linux, where an

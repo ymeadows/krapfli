@@ -1,0 +1,15 @@
+[package]
+name = "krapfli_spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Anneal feasibility spike for krapfli: small pure functions typical of a Brotli encoder."
+license = "Apache-2.0"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+
+# Standalone workspace root so this crate is never pulled into the main krapfli workspace.
+[workspace]
