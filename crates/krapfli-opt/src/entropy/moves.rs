@@ -4,7 +4,8 @@
 //! of removing the unit from its own tree.
 
 use super::cluster::{Units, compact, fill_empty, tree_hists};
-use super::cost::{f64_of, header_estimate_iter};
+use super::cost::header_estimate_iter;
+use super::kernel::{Sparse, xlog};
 use krapfli::tables::alphabet_bits;
 
 /// Running statistics of one tree.
@@ -21,30 +22,6 @@ struct Tree {
 
 /// Estimated definition bits per used symbol of a large tree.
 const SYMBOL_HEADER_BITS: f64 = 5.0;
-
-/// Size of the `n * log2(n)` lookup table.
-const XLOG_TABLE: usize = 1 << 16;
-
-fn xlog_table() -> &'static [f64] {
-    static TABLE: std::sync::OnceLock<Vec<f64>> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| {
-        (0..XLOG_TABLE)
-            .map(|n| {
-                let f = super::cost::f64_of_usize(n);
-                if n == 0 { 0.0 } else { f * f.log2() }
-            })
-            .collect()
-    })
-}
-
-/// `x * log2(x)` (0 for 0).
-fn xlog(x: u64) -> f64 {
-    if let Some(&v) = usize::try_from(x).ok().and_then(|i| xlog_table().get(i)) {
-        return v;
-    }
-    let f = f64_of(x);
-    f * f.log2()
-}
 
 fn cost_of(total: u64, slog: f64, header: f64) -> f64 {
     if total == 0 {
@@ -69,14 +46,19 @@ impl Tree {
         }
     }
 
-    /// Cost of this tree with `row` added (`add`) or removed.
-    fn cost_with(&self, sparse: &[(usize, u32)], add: bool) -> f64 {
+    /// Cost of this tree with the sparse row (`syms`, `counts`) added
+    /// (`add`) or removed.
+    fn cost_with(&self, syms: &[u32], counts: &[u32], add: bool) -> f64 {
         let mut slog = self.slog;
         let mut moved = 0u64;
         let mut appeared = 0i32;
         let mut vanished = 0i32;
-        for &(s, c) in sparse {
-            let h = u64::from(self.hist.get(s).copied().unwrap_or(0));
+        for (&s, &c) in syms.iter().zip(counts) {
+            let h = usize::try_from(s)
+                .ok()
+                .and_then(|s| self.hist.get(s))
+                .copied()
+                .map_or(0, u64::from);
             let c = u64::from(c);
             let new = if add {
                 h.saturating_add(c)
@@ -124,16 +106,38 @@ impl Tree {
 
 /// Moves units between trees while the estimated cost falls (at most
 /// `passes` passes over all units). Returns the tree count after compaction.
+///
+/// A unit whose last evaluation moved nothing is re-evaluated only against
+/// the trees changed since then (unless its own tree changed): the others
+/// give the same costs as before, none of which was low enough to move.
 pub(super) fn local_search(units: &Units, assign: &mut [u8], passes: usize) -> usize {
     let trees = compact(assign);
-    let mut state: Vec<Tree> = tree_hists(units, assign, trees)
-        .into_iter()
-        .map(Tree::new)
-        .collect();
+    let mut search = Search {
+        state: tree_hists(units, assign, trees)
+            .into_iter()
+            .map(Tree::new)
+            .collect(),
+        changed_at: vec![0; trees],
+        clock: 0,
+    };
+    let sparse = Sparse::of(&units.counts, units.alphabet);
+    // Clock time of the last evaluation of every unit that moved nothing.
+    let mut seen: Vec<Option<u64>> = vec![None; assign.len()];
     for _ in 0..passes {
         let mut moved = false;
-        for (u, slot) in assign.iter_mut().enumerate() {
-            moved |= try_move(units, u, slot, &mut state);
+        for ((u, slot), last) in assign.iter_mut().enumerate().zip(&mut seen) {
+            let (syms, counts) = sparse.row(u);
+            let row = Row {
+                dense: units.row(u),
+                syms,
+                counts,
+            };
+            if search.try_move(&row, slot, *last) {
+                moved = true;
+                *last = None;
+            } else {
+                *last = Some(search.clock);
+            }
         }
         if !moved {
             break;
@@ -143,44 +147,67 @@ pub(super) fn local_search(units: &Units, assign: &mut [u8], passes: usize) -> u
     compact(assign)
 }
 
-/// Moves unit `u` to the tree that lowers the cost most, if any.
-fn try_move(units: &Units, u: usize, slot: &mut u8, state: &mut [Tree]) -> bool {
-    let row = units.row(u);
-    let sparse: Vec<(usize, u32)> = row
-        .iter()
-        .enumerate()
-        .filter(|&(_, &c)| c != 0)
-        .map(|(s, &c)| (s, c))
-        .collect();
-    if sparse.is_empty() {
-        return false;
+/// One unit's counts, dense and sparse.
+struct Row<'a> {
+    dense: &'a [u32],
+    syms: &'a [u32],
+    counts: &'a [u32],
+}
+
+/// Trees under local search, with the clock time of their last change.
+struct Search {
+    state: Vec<Tree>,
+    changed_at: Vec<u64>,
+    clock: u64,
+}
+
+impl Search {
+    fn changed_since(&self, t: usize, since: Option<u64>) -> bool {
+        since.is_none_or(|s| self.changed_at.get(t).is_none_or(|&c| c > s))
     }
-    let from = usize::from(*slot);
-    let Some(own) = state.get(from) else {
-        return false;
-    };
-    let removal = own.cost_with(&sparse, false) - own.cost;
-    let mut best = (from, -1e-6);
-    for (t, tree) in state.iter().enumerate() {
-        if t == from || tree.total == 0 {
-            continue;
+
+    /// Moves a unit (currently in tree `slot`) to the tree that lowers the
+    /// cost most, if any. `since` is the time of its last evaluation that
+    /// moved nothing.
+    fn try_move(&mut self, row: &Row<'_>, slot: &mut u8, since: Option<u64>) -> bool {
+        if row.syms.is_empty() {
+            return false;
         }
-        let d = removal + tree.cost_with(&sparse, true) - tree.cost;
-        if d < best.1 {
-            best = (t, d);
+        let from = usize::from(*slot);
+        let Some(own) = self.state.get(from) else {
+            return false;
+        };
+        let since = if self.changed_since(from, since) {
+            None
+        } else {
+            since
+        };
+        let removal = own.cost_with(row.syms, row.counts, false) - own.cost;
+        let mut best = (from, -1e-6);
+        for (t, tree) in self.state.iter().enumerate() {
+            if t == from || tree.total == 0 || !self.changed_since(t, since) {
+                continue;
+            }
+            let d = removal + tree.cost_with(row.syms, row.counts, true) - tree.cost;
+            if d < best.1 {
+                best = (t, d);
+            }
         }
+        if best.0 == from {
+            return false;
+        }
+        self.clock = self.clock.saturating_add(1);
+        for (t, add) in [(from, false), (best.0, true)] {
+            if let Some(tree) = self.state.get_mut(t) {
+                tree.apply(row.dense, add);
+            }
+            if let Some(c) = self.changed_at.get_mut(t) {
+                *c = self.clock;
+            }
+        }
+        *slot = u8::try_from(best.0).unwrap_or(*slot);
+        true
     }
-    if best.0 == from {
-        return false;
-    }
-    if let Some(t) = state.get_mut(from) {
-        t.apply(row, false);
-    }
-    if let Some(t) = state.get_mut(best.0) {
-        t.apply(row, true);
-    }
-    *slot = u8::try_from(best.0).unwrap_or(*slot);
-    true
 }
 
 #[cfg(test)]

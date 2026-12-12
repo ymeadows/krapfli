@@ -5,12 +5,12 @@
 //! effort levels, serialize, verify the decoded output, and print sizes.
 //!
 //! Usage:
-//! `cargo run --release -p krapfli-opt --example entropy_eval -- [--levels 1,10,100] [--ablate LEVEL] [--breakdown] [FILES...]`
+//! `cargo run --release -p krapfli-opt --example entropy_eval -- [--levels 1,10,100] [--ablate LEVEL] [--breakdown] [--hash] [--threads N] [FILES...]`
 
 use krapfli::ir::{MetaBlock, Stream};
 use krapfli::{CostBreakdown, Limits, MetaBlockEnv, SerializeOptions};
 use krapfli_opt::Effort;
-use krapfli_opt::entropy::{Pass, Passes, optimize_entropy_with};
+use krapfli_opt::entropy::{EntropyOptions, Pass, Passes, optimize_entropy_opts};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -22,6 +22,8 @@ struct Args {
     levels: Vec<u32>,
     ablate: Option<u32>,
     breakdown: bool,
+    hash: bool,
+    threads: u32,
     files: Vec<PathBuf>,
 }
 
@@ -30,6 +32,8 @@ fn parse_args() -> Res<Args> {
         levels: vec![1, 10, 100],
         ablate: None,
         breakdown: false,
+        hash: false,
+        threads: 0,
         files: Vec::new(),
     };
     let mut it = std::env::args().skip(1);
@@ -41,6 +45,8 @@ fn parse_args() -> Res<Args> {
             }
             "--ablate" => args.ablate = Some(it.next().ok_or("--ablate needs a level")?.parse()?),
             "--breakdown" => args.breakdown = true,
+            "--hash" => args.hash = true,
+            "--threads" => args.threads = it.next().ok_or("--threads needs a value")?.parse()?,
             _ => args.files.push(PathBuf::from(a)),
         }
     }
@@ -153,7 +159,7 @@ fn breakdown(stream: &Stream) -> Res<CostBreakdown> {
 }
 
 /// Optimizes every compressed meta-block; returns the new stream and seconds.
-fn optimize(stream: &Stream, effort: &Effort, passes: Passes) -> Res<(Stream, f64)> {
+fn optimize(stream: &Stream, effort: &Effort, options: EntropyOptions) -> Res<(Stream, f64)> {
     let (data, traces) = krapfli::interpret::execute(stream, &Limits::unlimited())?;
     let mut out = stream.clone();
     let start = Instant::now();
@@ -164,7 +170,7 @@ fn optimize(stream: &Stream, effort: &Effort, passes: Passes) -> Res<(Stream, f6
                 start: t.start,
                 window_bits: stream.window_bits,
             };
-            optimize_entropy_with(c, &env, effort, passes)?;
+            optimize_entropy_opts(c, &env, effort, options)?;
         }
     }
     Ok((out, start.elapsed().as_secs_f64()))
@@ -172,12 +178,20 @@ fn optimize(stream: &Stream, effort: &Effort, passes: Passes) -> Res<(Stream, f6
 
 /// Serializes `stream` and checks that it decodes to `original`.
 fn checked_bytes(stream: &Stream, original: &[u8]) -> Res<usize> {
+    Ok(checked_output(stream, original)?.0)
+}
+
+/// Like [`checked_bytes`], also returning an FNV-1a hash of the output.
+fn checked_output(stream: &Stream, original: &[u8]) -> Res<(usize, u64)> {
     let bytes = krapfli::serialize(stream)?;
     let back = krapfli::decode(&bytes, &Limits::default())?;
     if back != original {
         return Err("decoded output differs".into());
     }
-    Ok(bytes.len())
+    let hash = bytes.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
+    });
+    Ok((bytes.len(), hash))
 }
 
 fn pct(new: usize, base: usize) -> f64 {
@@ -195,6 +209,7 @@ struct Row {
     reference: usize,
     reserialized: usize,
     levels: Vec<(usize, f64)>,
+    hashes: Vec<u64>,
     delta: Option<(CostBreakdown, CostBreakdown)>,
 }
 
@@ -205,11 +220,18 @@ fn evaluate(path: &Path, args: &Args) -> Res<Row> {
     drop_codes(&mut stream);
     let reserialized = checked_bytes(&stream, &data)?;
     let mut levels = Vec::new();
+    let mut hashes = Vec::new();
     let mut last = stream.clone();
     for &level in &args.levels {
         let effort = Effort { level, seed: 0 };
-        let (opt, secs) = optimize(&stream, &effort, Passes::all())?;
-        levels.push((checked_bytes(&opt, &data)?, secs));
+        let options = EntropyOptions {
+            passes: Passes::all(),
+            threads: args.threads,
+        };
+        let (opt, secs) = optimize(&stream, &effort, options)?;
+        let (len, hash) = checked_output(&opt, &data)?;
+        levels.push((len, secs));
+        hashes.push(hash);
         last = opt;
     }
     let delta = if args.breakdown {
@@ -225,6 +247,7 @@ fn evaluate(path: &Path, args: &Args) -> Res<Row> {
         reference: reference.len(),
         reserialized,
         levels,
+        hashes,
         delta,
     })
 }
@@ -315,7 +338,11 @@ fn run_ablation(files: &[PathBuf], level: u32) -> Res<()> {
         let mut total = 0usize;
         let mut secs = 0.0;
         for (stream, data) in &streams {
-            let (opt, s) = optimize(stream, &Effort { level, seed: 0 }, passes)?;
+            let options = EntropyOptions {
+                passes,
+                ..EntropyOptions::default()
+            };
+            let (opt, s) = optimize(stream, &Effort { level, seed: 0 }, options)?;
             total = total.saturating_add(checked_bytes(&opt, data)?);
             secs += s;
         }
@@ -362,9 +389,17 @@ fn main() -> Res<()> {
                 (b, s)
             })
             .collect(),
+        hashes: Vec::new(),
         delta: None,
     };
     print_row(&total);
+    if args.hash {
+        println!("\nOutput hashes (FNV-1a) per level\n");
+        for r in &rows {
+            let h: Vec<String> = r.hashes.iter().map(|h| format!("{h:016x}")).collect();
+            println!("{} {}", r.name, h.join(" "));
+        }
+    }
     if args.breakdown {
         println!("\nBit deltas at the last level vs re-serialized (negative = saved)\n");
         println!(

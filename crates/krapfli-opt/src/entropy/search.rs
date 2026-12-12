@@ -3,6 +3,7 @@
 
 use super::category::{self, Kind, Seed};
 use super::engine::{self, Config, Layout, Source};
+use super::memo::LayoutMemo;
 use super::plan::{Plan, Rng};
 use super::streams::Streams;
 use crate::types::Error;
@@ -19,6 +20,11 @@ pub(super) fn candidates(
     plan: &Plan,
     rng: &mut Rng,
 ) -> Result<Vec<Layout>, Error> {
+    let memo = LayoutMemo::default();
+    let src = &Source {
+        memo: Some(&memo),
+        ..*src
+    };
     let base = category::base_switch(kind, incoming);
     let scales = if kind == Kind::Literal {
         &plan.switch_scales
@@ -42,11 +48,11 @@ pub(super) fn candidates(
     } else {
         &plan.fresh_types_cheap
     };
-    for &k in fresh {
+    for &(k, lloyd) in fresh {
         let seed = Seed {
             types: k,
             switch: base,
-            lloyd: plan.lloyd,
+            lloyd,
         };
         jobs.push((category::fresh_layout(src, incoming, &seed, None)?, cfg));
     }
@@ -61,14 +67,14 @@ pub(super) fn candidates(
         let start = category::fresh_layout(src, incoming, &seed, Some(rng))?;
         jobs.push((start, category::config(kind, plan, base * scale)));
     }
-    let mut pool = run_all(src, &jobs)?;
+    let mut pool = run_all(src, &jobs, plan)?;
     // Polish the best candidate with every other switch cost.
     if let Some(best) = best_of(&pool) {
         let polish: Vec<(Layout, Config)> = scales
             .iter()
             .map(|&scale| (best.clone(), category::config(kind, plan, base * scale)))
             .collect();
-        pool.extend(run_all(src, &polish)?);
+        pool.extend(run_all(src, &polish, plan)?);
     }
     pool.sort_by(|a, b| a.0.total_cmp(&b.0));
     pool.dedup_by(|a, b| a.1 == b.1);
@@ -79,39 +85,42 @@ pub(super) fn candidates(
         .collect())
 }
 
-/// Runs every job (on several threads when available); results keep job order.
-fn run_all(src: &Source<'_>, jobs: &[(Layout, Config)]) -> Result<Vec<(f64, Layout)>, Error> {
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    let per = jobs.len().div_ceil(threads.max(1)).max(1);
-    let mut out = Vec::with_capacity(jobs.len());
-    let results: Vec<Result<Vec<(f64, Layout)>, Error>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = jobs
-            .chunks(per)
-            .map(|chunk| {
-                scope.spawn(move || {
-                    chunk
-                        .iter()
-                        .map(|(start, cfg)| category::run(src, start, cfg).map(swap))
-                        .collect::<Result<Vec<_>, Error>>()
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|h| {
-                h.join()
-                    .unwrap_or(Err(Error::InvariantViolated("worker panicked")))
-            })
-            .collect()
-    });
-    for r in results {
-        out.extend(r?);
+/// Runs every job on at most `plan.threads` threads; results keep job order.
+///
+/// Jobs that start from the same layout under configurations differing only
+/// in the switch cost share the switch-independent first step.
+fn run_all(
+    src: &Source<'_>,
+    jobs: &[(Layout, Config)],
+    plan: &Plan,
+) -> Result<Vec<(f64, Layout)>, Error> {
+    // Index of the shared start of every job.
+    let mut leaders: Vec<usize> = Vec::new();
+    let mut start_of: Vec<usize> = Vec::with_capacity(jobs.len());
+    for (i, (layout, cfg)) in jobs.iter().enumerate() {
+        let found = leaders.iter().position(|&l| {
+            jobs.get(l)
+                .is_some_and(|(ll, lc)| ll == layout && engine::same_start(lc, cfg))
+        });
+        start_of.push(found.unwrap_or(leaders.len()));
+        if found.is_none() {
+            leaders.push(i);
+        }
     }
-    Ok(out)
-}
-
-fn swap((layout, cost): (Layout, f64)) -> (f64, Layout) {
-    (cost, layout)
+    let starts = super::pool::map(&leaders, plan.threads, |&l| {
+        let (layout, cfg) = jobs.get(l).ok_or(Error::InvariantViolated("job"))?;
+        engine::start(src, layout, cfg)
+    })?;
+    let indexes: Vec<usize> = (0..jobs.len()).collect();
+    super::pool::map(&indexes, plan.threads, |&i| {
+        let cfg = jobs.get(i).map(|j| &j.1);
+        let state = start_of.get(i).and_then(|&s| starts.get(s));
+        let (Some(cfg), Some(state)) = (cfg, state) else {
+            return Err(Error::InvariantViolated("job"));
+        };
+        let (layout, cost) = engine::finish(src, state.clone(), cfg)?;
+        Ok((cost, layout))
+    })
 }
 
 fn best_of(pool: &[(f64, Layout)]) -> Option<Layout> {

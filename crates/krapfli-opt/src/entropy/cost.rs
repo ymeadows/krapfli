@@ -40,7 +40,7 @@ pub(super) fn entropy_bits(hist: &[u32]) -> f64 {
 }
 
 /// Estimated bits of a zero run of `run` code lengths.
-fn zero_run_bits(run: usize) -> f64 {
+pub(super) fn zero_run_bits(run: usize) -> f64 {
     if run < 3 {
         return 2.5 * f64_of_usize(run);
     }
@@ -74,7 +74,9 @@ pub(super) fn header_estimate_iter<I: Iterator<Item = u32> + Clone>(counts: I, l
     bits
 }
 
-/// Fast estimate of a tree's total cost (definition plus data).
+/// Fast estimate of a tree's total cost (definition plus data); the
+/// reference for [`super::kernel::estimate`].
+#[cfg(test)]
 pub(super) fn tree_estimate(hist: &[u32]) -> f64 {
     let used = hist.iter().filter(|&&c| c != 0).count();
     if used == 0 {
@@ -86,7 +88,7 @@ pub(super) fn tree_estimate(hist: &[u32]) -> f64 {
 }
 
 /// Data bits of `hist` under `code`; `None` if a used symbol is not coded.
-fn data_bits(hist: &[u32], code: &PrefixCode) -> Option<u64> {
+pub(super) fn data_bits(hist: &[u32], code: &PrefixCode) -> Option<u64> {
     let mut bits = 0u64;
     for (s, &c) in hist.iter().enumerate() {
         if c == 0 {
@@ -103,6 +105,11 @@ fn data_bits(hist: &[u32], code: &PrefixCode) -> Option<u64> {
 /// # Errors
 /// [`Error::Core`] if `hist` is too large for a prefix code.
 pub(super) fn tree_exact(hist: &[u32]) -> Result<u64, Error> {
+    super::memo::tree_cost(hist, tree_exact_uncached)
+}
+
+/// [`tree_exact`] without the memo.
+fn tree_exact_uncached(hist: &[u32]) -> Result<u64, Error> {
     let alphabet = u32::try_from(hist.len()).map_err(|_| invalid("alphabet"))?;
     let total = |h: &[u32]| -> Result<u64, Error> {
         let code = optimal_code(h, MAX_CODE_LEN).ok_or(invalid("histogram"))?;
@@ -127,104 +134,7 @@ pub(super) fn var_len_bits(value: usize) -> u64 {
     4u64.saturating_add(u64::from(n))
 }
 
-/// Forward move-to-front transform.
-fn move_to_front(values: &[u8]) -> Vec<u8> {
-    let mut mtf: [u8; 256] = core::array::from_fn(|i| u8::try_from(i).unwrap_or(0));
-    let mut out = Vec::with_capacity(values.len());
-    for &v in values {
-        let index = mtf.iter().position(|&x| x == v).unwrap_or(0);
-        out.push(u8::try_from(index).unwrap_or(0));
-        if let Some(prefix) = mtf.get_mut(..=index) {
-            prefix.rotate_right(1);
-        }
-    }
-    out
-}
-
-/// Adds the symbols of a zero run of `run` with `rle_max` to `hist`; returns extra bits.
-fn zero_run_symbols(hist: &mut [u32], mut run: u32, rle_max: u32) -> u64 {
-    let bump = |hist: &mut [u32], s: u32, by: u32| {
-        if let Some(x) = usize::try_from(s).ok().and_then(|s| hist.get_mut(s)) {
-            *x = x.saturating_add(by);
-        }
-    };
-    if rle_max == 0 {
-        bump(hist, 0, run);
-        return 0;
-    }
-    let longest = 2u32.wrapping_shl(rle_max).saturating_sub(1);
-    let mut extra = 0u64;
-    while run > longest {
-        bump(hist, rle_max, 1);
-        extra = extra.saturating_add(u64::from(rle_max));
-        run = run.saturating_sub(longest);
-    }
-    if run > 0 {
-        let prefix = 31u32.saturating_sub(run.leading_zeros());
-        bump(hist, prefix, 1);
-        extra = extra.saturating_add(u64::from(prefix));
-    }
-    extra
-}
-
-/// Bits of one context map encoding variant.
-fn map_variant(values: &[u8], trees: u32, rle_max: u32) -> Option<u64> {
-    let alphabet = trees.saturating_add(rle_max);
-    let mut hist = vec![0u32; usize::try_from(alphabet).ok()?];
-    let mut extra = 0u64;
-    let mut run = 0u32;
-    for &v in values {
-        if v == 0 {
-            run = run.saturating_add(1);
-            continue;
-        }
-        extra = extra.saturating_add(zero_run_symbols(&mut hist, run, rle_max));
-        run = 0;
-        let slot = hist.get_mut(usize::try_from(u32::from(v).saturating_add(rle_max)).ok()?)?;
-        *slot = slot.saturating_add(1);
-    }
-    extra = extra.saturating_add(zero_run_symbols(&mut hist, run, rle_max));
-    let code = optimal_code(&hist, MAX_CODE_LEN)?;
-    let header = if rle_max == 0 { 1u64 } else { 5 };
-    Some(
-        header
-            .saturating_add(encoded_code_cost(&code, alphabet))
-            .saturating_add(data_bits(&hist, &code)?)
-            .saturating_add(extra)
-            .saturating_add(1),
-    )
-}
-
-fn longest_zero_run(values: &[u8]) -> u32 {
-    let (mut best, mut cur) = (0u32, 0u32);
-    for &v in values {
-        cur = if v == 0 { cur.saturating_add(1) } else { 0 };
-        best = best.max(cur);
-    }
-    best
-}
-
-/// Exact bits of a context map with `trees` trees, including the `NTREES` field.
-pub(super) fn context_map_bits(map: &[u8], trees: usize) -> u64 {
-    let ntrees = var_len_bits(trees.saturating_sub(1));
-    if trees < 2 {
-        return ntrees;
-    }
-    let n = u32::try_from(trees).unwrap_or(256);
-    let mtf = move_to_front(map);
-    let mut best = u64::MAX;
-    for values in [map, mtf.as_slice()] {
-        let useful = 31u32
-            .saturating_sub(longest_zero_run(values).max(1).leading_zeros())
-            .min(16);
-        for rle_max in 0..=useful {
-            if let Some(bits) = map_variant(values, n, rle_max) {
-                best = best.min(bits);
-            }
-        }
-    }
-    ntrees.saturating_add(best)
-}
+pub(super) use super::map_cost::context_map_bits;
 
 /// Near-exact bits of the block switch commands, block type codes, and the
 /// `NBLTYPES` field of a split given as runs of (type, length).
@@ -278,13 +188,13 @@ pub(super) fn bit_table(hist: &[u32], out: &mut [f64]) {
     let log_total = if total == 0 {
         0.0
     } else {
-        f64_of(total).log2()
+        super::kernel::log2(total)
     };
     for (o, &c) in out.iter_mut().zip(hist) {
         *o = if c == 0 {
             log_total + 2.0
         } else {
-            log_total - f64::from(c).log2()
+            log_total - super::kernel::log2(u64::from(c))
         };
     }
 }

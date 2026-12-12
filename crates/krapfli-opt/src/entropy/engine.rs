@@ -11,6 +11,7 @@
 
 use super::cluster::{self, MergeRule, Units};
 use super::cost::{bit_table, context_map_bits, f64_of, switch_bits, tree_exact};
+use super::memo::{LayoutMemo, ReclusterKey};
 use super::plan::{Pass, Passes};
 use super::split::{renumber, runs, viterbi};
 use super::streams::FREE;
@@ -36,6 +37,8 @@ pub(super) struct Source<'a> {
     pub(super) ctx: Ctx<'a>,
     /// Alphabet size.
     pub(super) alphabet: usize,
+    /// Memo of re-clustering results for this source, if any.
+    pub(super) memo: Option<&'a LayoutMemo>,
 }
 
 impl Source<'_> {
@@ -53,7 +56,7 @@ impl Source<'_> {
     }
 
     /// Context of symbol `i` in a block type with context mode index `mode`.
-    fn ctx_at(&self, i: usize, mode: u8) -> usize {
+    pub(super) fn ctx_at(&self, i: usize, mode: u8) -> usize {
         let v = match self.ctx {
             Ctx::None => return 0,
             Ctx::Fixed(v) => v,
@@ -64,7 +67,7 @@ impl Source<'_> {
 }
 
 /// A block split plus context modes and context map of one category.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Layout {
     /// Block type of every symbol (first-occurrence numbering).
     pub(super) types: Vec<u8>,
@@ -166,6 +169,36 @@ pub(super) fn recluster(
     cfg: &Config,
     scratch: bool,
 ) -> Result<(), Error> {
+    let Some(memo) = src.memo else {
+        return recluster_uncached(src, layout, cfg, scratch);
+    };
+    let key = ReclusterKey {
+        layout: layout.clone(),
+        scratch,
+        params: [
+            cfg.refine_iters,
+            cfg.move_passes,
+            usize::from(cfg.map_aware),
+            cfg.batch,
+            cfg.global,
+        ],
+    };
+    let out = memo.recluster(key, || {
+        let mut l = layout.clone();
+        recluster_uncached(src, &mut l, cfg, scratch)?;
+        Ok(l)
+    })?;
+    *layout = out;
+    Ok(())
+}
+
+/// [`recluster`] without the memo.
+fn recluster_uncached(
+    src: &Source<'_>,
+    layout: &mut Layout,
+    cfg: &Config,
+    scratch: bool,
+) -> Result<(), Error> {
     let units = unit_hists(src, layout)?;
     let rule = MergeRule {
         max_clusters: 256,
@@ -251,28 +284,9 @@ pub(super) fn tables(units: &Units, map: &[u8]) -> Vec<f64> {
 pub(super) fn resplit(src: &Source<'_>, layout: &mut Layout, switch: f64) -> Result<bool, Error> {
     let units = unit_hists(src, layout)?;
     let table = tables(&units, &layout.map);
-    let c = src.contexts();
-    let a = src.alphabet;
-    let offsets: Vec<usize> = layout
-        .map
-        .iter()
-        .map(|&tree| usize::from(tree).saturating_mul(a))
-        .collect();
-    let modes = layout.modes.clone();
-    let cost = |i: usize, t: usize| -> f64 {
-        let sym = src.symbols.get(i).copied().unwrap_or(FREE);
-        if sym == FREE {
-            return 0.0;
-        }
-        let mode = modes.get(t).copied().unwrap_or(0);
-        let unit = t.saturating_mul(c).saturating_add(src.ctx_at(i, mode));
-        let off = offsets.get(unit).copied().unwrap_or(0);
-        table
-            .get(off.saturating_add(usize::from(sym)))
-            .copied()
-            .unwrap_or(0.0)
-    };
-    let Some(types) = viterbi(src.symbols.len(), layout.num_types, switch, cost)? else {
+    let rows = super::rows::Rows::new(src, &table, layout);
+    let fill = |i: usize, row: &mut [f64]| rows.fill(i, row);
+    let Some(types) = viterbi(src.symbols.len(), layout.num_types, switch, fill)? else {
         return Ok(false);
     };
     if types == layout.types {
@@ -283,49 +297,127 @@ pub(super) fn resplit(src: &Source<'_>, layout: &mut Layout, switch: f64) -> Res
     Ok(true)
 }
 
-/// Optimizes `layout` in place; returns its near-exact cost.
-pub(super) fn optimize(src: &Source<'_>, layout: &mut Layout, cfg: &Config) -> Result<f64, Error> {
-    let mut best_cost = evaluate(src, layout)?;
-    let mut best = layout.clone();
-    for round in 0..cfg.rounds {
-        let before = best_cost;
-        let changed = cfg.passes.has(Pass::Modes) && super::modes::choose(src, layout)?;
-        if cfg.passes.has(Pass::Scratch) && (round == 0 || changed) {
-            let mut fresh = layout.clone();
-            recluster(src, &mut fresh, cfg, true)?;
-            consider(src, &fresh, &mut best, &mut best_cost)?;
-        }
-        recluster(src, layout, cfg, false)?;
-        consider(src, layout, &mut best, &mut best_cost)?;
-        if best_cost < evaluate(src, layout)? {
-            layout.clone_from(&best);
-        }
-        if cfg.passes.has(Pass::Resplit) && resplit(src, layout, cfg.switch)? {
-            recluster(src, layout, cfg, false)?;
-            consider(src, layout, &mut best, &mut best_cost)?;
-        }
-        if best_cost >= before - 0.5 {
-            break;
-        }
-        layout.clone_from(&best);
-    }
-    layout.clone_from(&best);
-    Ok(best_cost)
+/// The state of [`optimize`] between steps: the working layout and the best
+/// layout seen so far.
+#[derive(Debug, Clone)]
+pub(super) struct State {
+    layout: Layout,
+    best: Layout,
+    best_cost: f64,
+    /// Best cost at the start of the current round.
+    before: f64,
+    /// Whether round 0 has started.
+    started: bool,
 }
 
-/// Keeps `layout` as the best if it is cheaper.
+impl State {
+    /// Mode choice and re-clustering of round `round` (independent of the
+    /// switch cost).
+    fn front(&mut self, src: &Source<'_>, cfg: &Config, round: usize) -> Result<(), Error> {
+        self.before = self.best_cost;
+        let changed = cfg.passes.has(Pass::Modes) && super::modes::choose(src, &mut self.layout)?;
+        if cfg.passes.has(Pass::Scratch) && (round == 0 || changed) {
+            let mut fresh = self.layout.clone();
+            recluster(src, &mut fresh, cfg, true)?;
+            consider(src, &fresh, &mut self.best, &mut self.best_cost)?;
+        }
+        recluster(src, &mut self.layout, cfg, false)?;
+        let cost = consider(src, &self.layout, &mut self.best, &mut self.best_cost)?;
+        if self.best_cost < cost {
+            self.layout.clone_from(&self.best);
+        }
+        Ok(())
+    }
+
+    /// Re-splitting of the current round; returns whether to go on.
+    fn back(&mut self, src: &Source<'_>, cfg: &Config) -> Result<bool, Error> {
+        if cfg.passes.has(Pass::Resplit) && resplit(src, &mut self.layout, cfg.switch)? {
+            recluster(src, &mut self.layout, cfg, false)?;
+            consider(src, &self.layout, &mut self.best, &mut self.best_cost)?;
+        }
+        if self.best_cost >= self.before - 0.5 {
+            return Ok(false);
+        }
+        self.layout.clone_from(&self.best);
+        Ok(true)
+    }
+}
+
+/// Whether [`start`] gives the same state under `a` and `b` (they differ at
+/// most in the switch cost).
+pub(super) fn same_start(a: &Config, b: &Config) -> bool {
+    a.rounds == b.rounds
+        && a.refine_iters == b.refine_iters
+        && a.move_passes == b.move_passes
+        && a.map_aware == b.map_aware
+        && a.passes == b.passes
+        && a.batch == b.batch
+        && a.global == b.global
+}
+
+/// The first, switch-independent part of [`optimize`].
+///
+/// # Errors
+/// As [`optimize`].
+pub(super) fn start(src: &Source<'_>, layout: &Layout, cfg: &Config) -> Result<State, Error> {
+    let best_cost = evaluate(src, layout)?;
+    let mut state = State {
+        layout: layout.clone(),
+        best: layout.clone(),
+        best_cost,
+        before: best_cost,
+        started: cfg.rounds > 0,
+    };
+    if state.started {
+        state.front(src, cfg, 0)?;
+    }
+    Ok(state)
+}
+
+/// The rest of [`optimize`] from `state`; returns the best layout and its cost.
+///
+/// # Errors
+/// As [`optimize`].
+pub(super) fn finish(
+    src: &Source<'_>,
+    mut state: State,
+    cfg: &Config,
+) -> Result<(Layout, f64), Error> {
+    if state.started && state.back(src, cfg)? {
+        for round in 1..cfg.rounds {
+            state.front(src, cfg, round)?;
+            if !state.back(src, cfg)? {
+                break;
+            }
+        }
+    }
+    Ok((state.best, state.best_cost))
+}
+
+/// Optimizes `layout` in place; returns its near-exact cost.
+///
+/// # Errors
+/// [`Error::AllocationFailed`] or [`Error::Core`] from the cost models.
+pub(super) fn optimize(src: &Source<'_>, layout: &mut Layout, cfg: &Config) -> Result<f64, Error> {
+    let state = start(src, layout, cfg)?;
+    let (best, cost) = finish(src, state, cfg)?;
+    *layout = best;
+    Ok(cost)
+}
+
+/// Keeps `layout` as the best if it is cheaper; returns its cost.
 fn consider(
     src: &Source<'_>,
     layout: &Layout,
     best: &mut Layout,
     best_cost: &mut f64,
-) -> Result<(), Error> {
+) -> Result<f64, Error> {
     let c = evaluate(src, layout)?;
     if c < *best_cost {
         *best_cost = c;
         best.clone_from(layout);
     }
-    Ok(())
+    Ok(c)
 }
 
 #[cfg(test)]
@@ -356,6 +448,7 @@ mod tests {
             symbols: &symbols,
             ctx: Ctx::None,
             alphabet: 704,
+            memo: None,
         };
         // Two block types with identical statistics: one type is cheaper.
         let mut l = Layout {

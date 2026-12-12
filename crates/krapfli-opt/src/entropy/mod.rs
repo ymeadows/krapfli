@@ -27,9 +27,15 @@ mod category;
 mod cluster;
 mod cost;
 mod engine;
+mod kernel;
+mod map_cost;
+mod memo;
+mod merge;
 mod modes;
 mod moves;
 mod plan;
+mod pool;
+mod rows;
 mod search;
 mod split;
 mod streams;
@@ -86,10 +92,40 @@ pub fn optimize_entropy_with(
     effort: &Effort,
     passes: Passes,
 ) -> Result<Outcome, Error> {
-    let mut session = Session::new(mb, env, effort, passes)?;
+    let options = EntropyOptions {
+        passes,
+        ..EntropyOptions::default()
+    };
+    optimize_entropy_opts(mb, env, effort, options)
+}
+
+/// Options of the entropy optimizer besides the effort level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EntropyOptions {
+    /// Enabled sub-passes.
+    pub passes: Passes,
+    /// Most worker threads to use; 0 means the available parallelism, at
+    /// most 8. The output does not depend on this value.
+    pub threads: u32,
+}
+
+/// Like [`optimize_entropy`], with explicit [`EntropyOptions`] (sub-passes
+/// and thread limit).
+///
+/// # Errors
+/// As [`optimize_entropy`].
+pub fn optimize_entropy_opts(
+    mb: &mut CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    effort: &Effort,
+    options: EntropyOptions,
+) -> Result<Outcome, Error> {
+    let threads = pool::resolve(options.threads);
+    let plan = Plan::new(effort, options.passes, threads);
+    let mut session = Session::new(mb, env, effort, plan)?;
     let bits_before = session.best_bits;
     if effort.level > 0 {
-        session.run(passes)?;
+        session.run(options.passes)?;
     }
     if session.best_bits < bits_before {
         *mb = session.best;
@@ -180,7 +216,7 @@ impl<'a, 'e> Session<'a, 'e> {
         mb: &CompressedMetaBlock,
         env: &'a MetaBlockEnv<'e>,
         effort: &Effort,
-        passes: Passes,
+        plan: Plan,
     ) -> Result<Self, Error> {
         let best_bits = exact_bits(mb, env)?;
         let streams = Streams::extract(mb, env)?;
@@ -189,7 +225,7 @@ impl<'a, 'e> Session<'a, 'e> {
             streams,
             best: mb.clone(),
             best_bits,
-            plan: Plan::new(effort, passes),
+            plan,
             rng: Rng::new(effort.seed),
         })
     }
@@ -246,11 +282,34 @@ impl<'a, 'e> Session<'a, 'e> {
         }
         let incoming = category::layout_of(kind, &self.best, n);
         let candidates = search::candidates(kind, &src, &incoming, &self.plan, &mut self.rng)?;
+        // A candidate overwrites every field of its category, so it is the
+        // same meta-block whether or not an earlier candidate was accepted:
+        // exact costs can be computed up front (in parallel). A candidate
+        // equal to the current best cannot be cheaper and is not costed.
+        let mbs: Vec<CompressedMetaBlock> = candidates
+            .iter()
+            .map(|layout| {
+                let mut mb = self.best.clone();
+                category::apply(kind, &mut mb, layout);
+                mb
+            })
+            .collect();
+        let (best, env) = (&self.best, self.env);
+        let costs = pool::map(&mbs, self.plan.threads, |mb| {
+            if mb == best {
+                return Ok(None);
+            }
+            exact_bits(mb, env).map(Some)
+        })?;
         let mut improved = false;
-        for layout in candidates {
-            let mut mb = self.best.clone();
-            category::apply(kind, &mut mb, &layout);
-            improved |= self.offer(mb)?;
+        for (mb, bits) in mbs.into_iter().zip(costs) {
+            if let Some(bits) = bits
+                && bits < self.best_bits
+            {
+                self.best = mb;
+                self.best_bits = bits;
+                improved = true;
+            }
         }
         Ok(improved)
     }

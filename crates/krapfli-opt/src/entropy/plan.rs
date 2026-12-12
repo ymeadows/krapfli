@@ -96,13 +96,13 @@ pub(super) struct Plan {
     pub(super) switch_scales: Vec<f64>,
     /// Multipliers of the base switch cost to try (commands and distances).
     pub(super) switch_scales_cheap: Vec<f64>,
-    /// Type counts of fresh splits.
-    pub(super) fresh_types: Vec<usize>,
-    /// Type counts of fresh splits of commands and distances (cheap categories).
-    pub(super) fresh_types_cheap: Vec<usize>,
+    /// Fresh splits as (type count, order-0 Lloyd iterations).
+    pub(super) fresh_types: Vec<(usize, usize)>,
+    /// Fresh splits of commands and distances (cheap categories).
+    pub(super) fresh_types_cheap: Vec<(usize, usize)>,
     /// Type counts the incoming split is coarsened to.
     pub(super) coarse_types: Vec<usize>,
-    /// Order-0 Lloyd iterations of fresh splits.
+    /// Order-0 Lloyd iterations of random restarts.
     pub(super) lloyd: usize,
     /// Distance parameter candidates refined and checked exactly.
     pub(super) dist_top: usize,
@@ -114,24 +114,46 @@ pub(super) struct Plan {
     pub(super) global: usize,
     /// Enabled sub-passes.
     pub(super) passes: Passes,
+    /// Worker threads (at least 1).
+    pub(super) threads: usize,
 }
 
 impl Plan {
-    /// The plan for `effort` with the given passes enabled.
-    pub(super) fn new(effort: &Effort, passes: Passes) -> Self {
-        let mut p = match effort.level {
-            0..=4 => Self::quick(passes),
-            5..=49 => Self::moderate(passes),
-            50..=499 => Self::extreme(passes),
-            _ => Self::research(passes),
-        };
+    /// The plan for `effort` with the given passes enabled, on `threads`
+    /// worker threads.
+    pub(super) fn new(effort: &Effort, passes: Passes, threads: usize) -> Self {
+        // Every tier also tries every candidate of the tiers below it, so a
+        // higher level never misses a starting point a lower level has.
+        let mut p = Self::quick(passes);
+        let tiers: [(u32, Tier); 3] = [
+            (5, Self::moderate),
+            (50, Self::extreme),
+            (500, Self::research),
+        ];
+        for (from, tier) in tiers {
+            if effort.level >= from {
+                p = tier(passes).including(&p);
+            }
+        }
         if !passes.has(Pass::Fresh) {
             p.fresh_types.clear();
             p.coarse_types.clear();
             p.fresh_types_cheap.clear();
             p.restarts = 0;
         }
+        p.threads = threads.max(1);
         p
+    }
+
+    /// This plan with the candidates of `lower` added: its switch scales,
+    /// fresh splits, and coarsenings (scalar settings stay this plan's).
+    fn including(mut self, lower: &Self) -> Self {
+        union_f64(&mut self.switch_scales, &lower.switch_scales);
+        union_f64(&mut self.switch_scales_cheap, &lower.switch_scales_cheap);
+        union(&mut self.fresh_types, &lower.fresh_types);
+        union(&mut self.fresh_types_cheap, &lower.fresh_types_cheap);
+        union(&mut self.coarse_types, &lower.coarse_types);
+        self
     }
 
     /// Level 1 to 4: one pass with the incoming split.
@@ -144,14 +166,15 @@ impl Plan {
             global: 512,
             switch_scales: vec![0.2, 1.0],
             switch_scales_cheap: vec![0.15, 0.4, 1.0],
-            fresh_types: vec![],
+            fresh_types: seeds(&[], 0),
             coarse_types: vec![],
-            fresh_types_cheap: vec![8, 32],
+            fresh_types_cheap: seeds(&[8, 32], 0),
             lloyd: 0,
             dist_top: 2,
             restarts: 0,
             map_aware: true,
             passes,
+            threads: 1,
         }
     }
 
@@ -165,14 +188,15 @@ impl Plan {
             global: 1024,
             switch_scales: vec![0.15, 0.25, 0.4, 0.6, 1.0, 1.6],
             switch_scales_cheap: vec![0.1, 0.15, 0.25, 0.4, 0.6, 1.0, 1.6],
-            fresh_types: vec![1, 8],
+            fresh_types: seeds(&[1, 8], 4),
             coarse_types: vec![64, 16],
-            fresh_types_cheap: vec![1, 4, 16, 32, 64],
+            fresh_types_cheap: seeds(&[1, 4, 16, 32, 64], 4),
             lloyd: 4,
             dist_top: 4,
             restarts: 0,
             map_aware: true,
             passes,
+            threads: 1,
         }
     }
 
@@ -190,14 +214,15 @@ impl Plan {
             switch_scales_cheap: vec![
                 0.08, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.3, 1.6, 2.2,
             ],
-            fresh_types: vec![1, 2, 4, 8, 16, 32],
+            fresh_types: seeds(&[1, 2, 4, 8, 16, 32], 8),
             coarse_types: vec![128, 64, 32, 16, 8, 4],
-            fresh_types_cheap: vec![1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128],
+            fresh_types_cheap: seeds(&[1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128], 8),
             lloyd: 8,
             dist_top: 12,
             restarts: 2,
             map_aware: true,
             passes,
+            threads: 1,
         }
     }
 
@@ -216,14 +241,44 @@ impl Plan {
                 0.05, 0.08, 0.1, 0.12, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.85,
                 1.0, 1.2, 1.4, 1.7, 2.0, 2.5, 3.2,
             ],
-            fresh_types: vec![1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128],
+            fresh_types: seeds(&[1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128], 12),
             coarse_types: vec![256, 192, 128, 96, 64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2],
-            fresh_types_cheap: vec![1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256],
+            fresh_types_cheap: seeds(
+                &[1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256],
+                12,
+            ),
             lloyd: 12,
             dist_top: 64,
             restarts: 8,
             map_aware: true,
             passes,
+            threads: 1,
+        }
+    }
+}
+
+/// A plan constructor of one effort tier.
+type Tier = fn(Passes) -> Plan;
+
+/// Fresh split seeds of `types` with `lloyd` Lloyd iterations each.
+fn seeds(types: &[usize], lloyd: usize) -> Vec<(usize, usize)> {
+    types.iter().map(|&k| (k, lloyd)).collect()
+}
+
+/// Appends the items of `extra` missing from `items`.
+fn union<T: PartialEq + Copy>(items: &mut Vec<T>, extra: &[T]) {
+    for &x in extra {
+        if !items.contains(&x) {
+            items.push(x);
+        }
+    }
+}
+
+/// Appends the values of `extra` missing from `items` (compared bitwise).
+fn union_f64(items: &mut Vec<f64>, extra: &[f64]) {
+    for &x in extra {
+        if !items.iter().any(|y| y.to_bits() == x.to_bits()) {
+            items.push(x);
         }
     }
 }

@@ -43,16 +43,19 @@ pub(super) fn source<'a>(
             symbols: &streams.literals,
             ctx: Ctx::Modes(&streams.literal_ctx),
             alphabet: 256,
+            memo: None,
         },
         Kind::Command => Source {
             symbols: &streams.commands,
             ctx: Ctx::None,
             alphabet: 704,
+            memo: None,
         },
         Kind::Distance => Source {
             symbols: dist_symbols,
             ctx: Ctx::Fixed(&streams.distance_ctx),
             alphabet: dist_alphabet,
+            memo: None,
         },
     }
 }
@@ -181,6 +184,7 @@ pub(super) fn fresh_layout(
         symbols: src.symbols,
         ctx: Ctx::None,
         alphabet: src.alphabet,
+        memo: None,
     };
     let mut layout = Layout {
         types: seed_types(n, k, rng),

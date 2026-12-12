@@ -8,6 +8,7 @@
 
 use super::cost::{entropy_bits, header_estimate};
 use super::engine::{Ctx, Layout, Source, tables, tree_count, unit_hists};
+use super::kernel::dot_below;
 use super::streams::FREE;
 use crate::types::Error;
 
@@ -28,15 +29,13 @@ struct ModeScore {
     row: [u8; 64],
 }
 
-/// Cost of `hist` under each tree table; returns (best tree, its cost).
-fn best_tree(sparse: &[(usize, u32)], table: &[f64], alphabet: usize) -> (usize, f64) {
+/// Cost of a sparse histogram under each tree table; returns (best tree,
+/// its cost). Costs are sums of non-negative terms, so a candidate whose
+/// partial sum reaches the incumbent is dropped early (same outcome).
+fn best_tree(syms: &[u32], counts: &[u32], table: &[f64], alphabet: usize) -> (usize, f64) {
     let mut best = (0usize, f64::INFINITY);
     for (t, tab) in table.chunks_exact(alphabet.max(1)).enumerate() {
-        let c: f64 = sparse
-            .iter()
-            .map(|&(s, n)| f64::from(n) * tab.get(s).copied().unwrap_or(0.0))
-            .sum();
-        if c < best.1 {
+        if let Some(c) = dot_below(syms, counts, tab, best.1) {
             best = (t, c);
         }
     }
@@ -58,17 +57,20 @@ fn score_mode(src: &Source<'_>, ctx: &[u8], positions: &[u32], table: &[f64]) ->
         cost: 0.0,
         row: [0u8; 64],
     };
+    let (mut syms, mut counts) = (Vec::new(), Vec::new());
     for (c, h) in hist.chunks_exact(a.max(1)).enumerate() {
-        let sparse: Vec<(usize, u32)> = h
-            .iter()
-            .enumerate()
-            .filter(|&(_, &n)| n != 0)
-            .map(|(s, &n)| (s, n))
-            .collect();
-        if sparse.is_empty() {
+        syms.clear();
+        counts.clear();
+        for (s, &n) in h.iter().enumerate() {
+            if n != 0 {
+                syms.push(u32::try_from(s).unwrap_or(u32::MAX));
+                counts.push(n);
+            }
+        }
+        if syms.is_empty() {
             continue;
         }
-        let (tree, shared) = best_tree(&sparse, table, a);
+        let (tree, shared) = best_tree(&syms, &counts, table, a);
         let own = entropy_bits(h) + header_estimate(h);
         score.cost += shared.min(own);
         if let Some(r) = score.row.get_mut(c) {
