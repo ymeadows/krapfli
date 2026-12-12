@@ -65,3 +65,34 @@ impl From<krapfli_lz::Error> for Error {
         Self::MatchFinder(e)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_names_each_variant() {
+        let core = Error::from(krapfli::Error::Truncated);
+        assert_eq!(core, Error::Core(krapfli::Error::Truncated));
+        assert_eq!(
+            core.to_string(),
+            format!("core error: {}", krapfli::Error::Truncated)
+        );
+        let lz = Error::from(krapfli_lz::Error::OutOfRange);
+        assert_eq!(lz, Error::MatchFinder(krapfli_lz::Error::OutOfRange));
+        assert_eq!(
+            lz.to_string(),
+            format!("match finder error: {}", krapfli_lz::Error::OutOfRange)
+        );
+        assert_eq!(Error::AllocationFailed.to_string(), "allocation failed");
+        assert_eq!(
+            Error::InvariantViolated("x").to_string(),
+            "internal invariant violated: x"
+        );
+    }
+
+    #[test]
+    fn effort_default_is_level_ten_seed_zero() {
+        assert_eq!(Effort::default(), Effort { level: 10, seed: 0 });
+    }
+}

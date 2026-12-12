@@ -184,6 +184,7 @@ mod tests {
     fn cut_inside_and_on_boundaries() {
         let r = runs(&[0, 1, 0], &[3, 2, 4]);
         let (a, b) = r.cut(4);
+        assert_eq!((a.total(), b.total()), (4, 5));
         assert_eq!(a, runs(&[0, 1], &[3, 1]));
         assert_eq!(b, runs(&[1, 0], &[1, 4]));
         let (a, b) = r.cut(3);

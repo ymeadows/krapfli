@@ -198,4 +198,140 @@ mod tests {
         assert_eq!(tree_cost(&[1, 2, 4], f), Ok(7));
         assert_eq!(calls.get(), 2);
     }
+
+    #[test]
+    fn tree_cost_errors_are_not_memoized() {
+        assert_eq!(
+            tree_cost(&[9, 9, 9, 9], |_| Err::<u64, _>("boom")),
+            Err("boom")
+        );
+        assert_eq!(tree_cost(&[9, 9, 9, 9], |_| Ok::<_, &str>(5)), Ok(5));
+        assert_eq!(tree_cost(&[9, 9, 9, 9], |_| Err::<u64, _>("again")), Ok(5));
+    }
+
+    fn hashed(f: impl Fn(&mut WordHasher)) -> u64 {
+        let mut h = WordHasher::default();
+        f(&mut h);
+        h.finish()
+    }
+
+    #[test]
+    fn hasher_depends_on_every_written_value() {
+        assert_ne!(hashed(|h| h.write_u32(1)), hashed(|h| h.write_u32(2)));
+        assert_ne!(hashed(|h| h.write_u64(1)), hashed(|h| h.write_u64(2)));
+        assert_ne!(hashed(|h| h.write_usize(1)), hashed(|h| h.write_usize(2)));
+        assert_ne!(hashed(|h| h.write_u32(0)), hashed(|h| h.write_u32(1)));
+        // Equal values hash equally regardless of the width used to write them.
+        assert_eq!(hashed(|h| h.write_u32(7)), hashed(|h| h.write_u64(7)));
+        assert_eq!(hashed(|h| h.write_usize(7)), hashed(|h| h.write_u64(7)));
+        // Whole words and trailing bytes both count.
+        assert_ne!(hashed(|h| h.write(&[1; 9])), hashed(|h| h.write(&[1; 8])));
+        assert_ne!(
+            hashed(|h| h.write(&[1; 9])),
+            hashed(|h| h.write(&[1, 1, 1, 1, 1, 1, 1, 1, 2]))
+        );
+        // Order matters.
+        assert_ne!(
+            hashed(|h| {
+                h.write_u64(1);
+                h.write_u64(2);
+            }),
+            hashed(|h| {
+                h.write_u64(2);
+                h.write_u64(1);
+            })
+        );
+    }
+
+    fn layout(n: usize) -> Layout {
+        Layout {
+            types: vec![0; n],
+            num_types: 1,
+            modes: vec![0],
+            map: vec![0; 64],
+        }
+    }
+
+    fn key(n: usize) -> ReclusterKey {
+        ReclusterKey {
+            layout: layout(n),
+            scratch: false,
+            params: [1, 2, 3, 4, 5],
+        }
+    }
+
+    fn outcome(ok: bool) -> Result<Layout, Error> {
+        if ok {
+            Ok(layout(3))
+        } else {
+            Err(Error::AllocationFailed)
+        }
+    }
+
+    #[test]
+    fn recluster_memoizes_by_key_and_forgets_errors() {
+        let memo = LayoutMemo::default();
+        let calls = core::cell::Cell::new(0u32);
+        let run = |k: ReclusterKey, ok: bool| {
+            memo.recluster(k, || {
+                calls.set(calls.get().saturating_add(1));
+                outcome(ok)
+            })
+        };
+        assert_eq!(run(key(4), false), Err(Error::AllocationFailed));
+        assert_eq!(run(key(4), false), Err(Error::AllocationFailed));
+        assert_eq!(calls.get(), 2, "errors are recomputed, never stored");
+        assert_eq!(run(key(4), true), Ok(layout(3)));
+        assert_eq!(run(key(4), false), Ok(layout(3)), "hit ignores compute");
+        assert_eq!(calls.get(), 3);
+        let mut other = key(4);
+        other.scratch = true;
+        assert_eq!(run(other, true), Ok(layout(3)));
+        assert_eq!(calls.get(), 4, "scratch is part of the key");
+        assert_eq!(run(key(5), true), Ok(layout(3)));
+        assert_eq!(calls.get(), 5, "layout is part of the key");
+    }
+
+    #[test]
+    fn recluster_does_not_keep_results_over_the_byte_budget() {
+        let memo = LayoutMemo::default();
+        let calls = core::cell::Cell::new(0u32);
+        for _ in 0..2 {
+            let out = memo.recluster(key(1), || {
+                calls.set(calls.get().saturating_add(1));
+                Ok(layout(LAYOUT_BYTES))
+            });
+            assert_eq!(out.map(|l| l.types.len()), Ok(LAYOUT_BYTES));
+        }
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn recluster_waiters_share_one_computation() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let memo = LayoutMemo::default();
+        let calls = AtomicU32::new(0);
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let (started_tx, release_rx) = (Mutex::new(started_tx), Mutex::new(release_rx));
+        // The first caller blocks inside the computation until released; any
+        // other caller must wait for its result instead of computing.
+        let compute = || {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                started_tx.lock().unwrap().send(()).unwrap();
+                release_rx.lock().unwrap().recv().unwrap();
+            }
+            Ok(layout(9))
+        };
+        std::thread::scope(|s| {
+            let first = s.spawn(|| memo.recluster(key(2), compute));
+            started_rx.recv().unwrap();
+            let second = s.spawn(|| memo.recluster(key(2), compute));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            release_tx.send(()).unwrap();
+            assert_eq!(first.join().unwrap(), Ok(layout(9)));
+            assert_eq!(second.join().unwrap(), Ok(layout(9)));
+        });
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
 }
