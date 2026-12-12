@@ -213,7 +213,6 @@ fn compressed(inp: &mut In<'_>, st: &mut St) -> CompressedMetaBlock {
         if inp.done() || !command(inp, st, &mut mb, &mut produced) {
             mb.literals.truncate(nl);
             st.out.truncate(no);
-            produced = before;
             break;
         }
         // Output of the copy part only: a final copy must produce something.
