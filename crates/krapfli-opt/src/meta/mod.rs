@@ -1,0 +1,150 @@
+//! Meta-block structure optimization.
+//!
+//! The reference encoder ends meta-blocks only on size limits, never by
+//! cost. This stage revisits the boundaries of an optimized stream:
+//!
+//! - adjacent compressed meta-blocks are merged greedily when one meta-block
+//!   (sharing prefix codes and headers) is cheaper than two;
+//! - each compressed meta-block is split recursively when two meta-blocks
+//!   (each with its own codes, context maps, and distance parameters) are
+//!   cheaper than one;
+//! - the window size is lowered to 16 bits (the cheapest header) when the
+//!   stream still decodes to the same bytes with it.
+//!
+//! Candidates are built by [`surgery`] and scored by the entropy optimizer
+//! and exact serialized bits; blocks that changed are then re-parsed and
+//! re-optimized by the normal per-block pipeline, with the distance cache
+//! chained across all meta-blocks. Every step is deterministic, and the
+//! caller keeps the result only if the whole stream got smaller.
+
+mod runs;
+mod search;
+pub mod surgery;
+mod window;
+
+use crate::parse::{DictMatcher, end_cache, rebase_start_cache};
+use crate::pipeline::{optimize_block, optimize_stream_with, smaller};
+use crate::types::{Effort, Error};
+use krapfli::ir::{MetaBlock, Stream};
+use krapfli::{Limits, MetaBlockEnv};
+use search::{Ctx, Item, Plan};
+
+/// Which stages [`optimize`] runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stages {
+    /// Run the meta-block structure stage (merging, splitting, window).
+    pub structure: bool,
+    /// At effort levels above 1, also run the level-1 pipeline; if it is
+    /// smaller, run the higher level again from its result and keep the
+    /// smallest, so a higher level is never larger than level 1.
+    pub level_one_guard: bool,
+}
+
+impl Default for Stages {
+    fn default() -> Self {
+        Self {
+            structure: true,
+            level_one_guard: true,
+        }
+    }
+}
+
+/// [`crate::optimize_stream`] with a choice of stages.
+///
+/// # Errors
+/// As [`crate::optimize_stream`].
+pub fn optimize(
+    stream: &Stream,
+    data: &[u8],
+    effort: &Effort,
+    stages: Stages,
+) -> Result<Stream, Error> {
+    optimize_stream_with(stream, data, effort, stages)
+}
+
+/// Restructures the meta-blocks of `stream`, which must decode to `data`.
+/// The result decodes to `data`; the caller compares sizes.
+///
+/// # Errors
+/// Core errors for an invalid stream, or [`Error::InvariantViolated`] if the
+/// result does not decode to `data` (a bug).
+pub fn restructure(
+    stream: &Stream,
+    data: &[u8],
+    effort: &Effort,
+    dict: &dyn DictMatcher,
+) -> Result<Stream, Error> {
+    let (_, traces) = krapfli::interpret::execute(stream, &Limits::unlimited())?;
+    let items: Vec<Item> = stream
+        .meta_blocks
+        .iter()
+        .zip(&traces)
+        .map(|(block, t)| Item {
+            block: block.clone(),
+            start: t.start,
+            len: t.end.saturating_sub(t.start),
+            dirty: false,
+            caches: Some((t.cache_before.0, t.cache_after.0)),
+        })
+        .collect();
+    let ctx = Ctx {
+        data,
+        window_bits: stream.window_bits,
+        screen: Effort {
+            level: 1,
+            seed: effort.seed,
+        },
+        plan: Plan::for_effort(effort),
+    };
+    let items = if ctx.plan.merge {
+        search::merge_pass(items, &ctx)?
+    } else {
+        items
+    };
+    let items = search::split_pass(items, &ctx)?;
+    let mut out = finalize(items, &ctx, effort, dict)?;
+    if let Some(lowered) = window::lower(&out, data) {
+        out = smaller(out, lowered)?;
+    }
+    let decoded = krapfli::interpret(&out, &Limits::unlimited())?;
+    if decoded != data {
+        return Err(Error::InvariantViolated(
+            "restructured stream does not decode to the data",
+        ));
+    }
+    Ok(out)
+}
+
+/// Re-optimizes the changed meta-blocks and repairs the short distance
+/// codes of the others, chaining the distance cache through the stream.
+fn finalize(
+    items: Vec<Item>,
+    ctx: &Ctx<'_>,
+    effort: &Effort,
+    dict: &dyn DictMatcher,
+) -> Result<Stream, Error> {
+    let mut cache = krapfli::distance::DistanceCache::default().0;
+    let mut meta_blocks = Vec::with_capacity(items.len());
+    for mut item in items {
+        if let MetaBlock::Compressed(mb) = &mut item.block {
+            let env = MetaBlockEnv {
+                data: ctx.data,
+                start: item.start,
+                window_bits: ctx.window_bits,
+            };
+            cache = match item.caches {
+                _ if item.dirty => optimize_block(mb, &env, effort, (cache, dict))?,
+                Some((before, after)) if before == cache => after,
+                _ => {
+                    rebase_start_cache(mb, &env, cache)?;
+                    end_cache(mb, &env, cache)?
+                }
+            };
+        }
+        meta_blocks.push(item.block);
+    }
+    Ok(Stream {
+        window_bits: ctx.window_bits,
+        meta_blocks,
+    })
+}
