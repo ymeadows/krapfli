@@ -291,7 +291,7 @@ fn price_cut(
 
 /// Command indices that cut `mb` into `count + 1` parts of about equal
 /// nominal output length (deduplicated, each in `1..commands.len()`).
-fn candidate_cuts(mb: &CompressedMetaBlock, count: usize) -> Vec<usize> {
+pub(super) fn candidate_cuts(mb: &CompressedMetaBlock, count: usize) -> Vec<usize> {
     let total = mb.nominal_len();
     let parts = u64::try_from(count).unwrap_or(u64::MAX).saturating_add(1);
     let mut targets = (1..parts).map(|k| {

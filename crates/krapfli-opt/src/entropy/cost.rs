@@ -9,7 +9,7 @@ use krapfli::prefix::{MAX_CODE_LEN, encoded_code_cost, optimal_code, smooth_for_
 use krapfli::tables::{BLOCK_LENGTH, NUM_BLOCK_LENGTH_SYMBOLS, alphabet_bits, find_code};
 
 /// `x` as `f64` (exact below 2^53).
-pub(super) fn f64_of(x: u64) -> f64 {
+pub(crate) fn f64_of(x: u64) -> f64 {
     let hi = u32::try_from(x.wrapping_shr(32)).unwrap_or(u32::MAX);
     let lo = u32::try_from(x & 0xFFFF_FFFF).unwrap_or(0);
     f64::from(hi).mul_add(4_294_967_296.0, f64::from(lo))
@@ -30,7 +30,7 @@ fn nlog2n(n: u64) -> f64 {
 }
 
 /// Shannon cost in bits of coding `hist` with its own statistics.
-pub(super) fn entropy_bits(hist: &[u32]) -> f64 {
+pub(crate) fn entropy_bits(hist: &[u32]) -> f64 {
     let mut total = 0u64;
     let mut sum = 0.0;
     for &c in hist {

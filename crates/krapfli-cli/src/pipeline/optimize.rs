@@ -4,6 +4,7 @@
 use super::workers::{lock, map};
 use super::{Run, Slot};
 use crate::error::RunError;
+use crate::seeds::BASIN_GROUP;
 use krapfli::ir::Stream;
 use krapfli::{SerializeOptions, parse, serialize, serialize_with};
 use krapfli_opt::{Effort, optimize_stream_with_options, tier_chain};
@@ -13,18 +14,20 @@ use std::time::{Duration, Instant};
 
 /// The seed groups (see [`crate::seeds::Seed::group`]) that can hold a
 /// finalist, in increasing order.
-const GROUPS: [u32; 3] = [5, 100, 1000];
+const GROUPS: [u32; 4] = [5, BASIN_GROUP, 100, 1000];
 
 /// A seed is screened only if its stream is at most this many parts per
 /// thousand larger than the smallest seed stream of its group and the groups
 /// below (so the choice does not depend on the effort).
 const SCREEN_MARGIN_PER_MILLE: usize = 10;
 
-/// The seed group preset of `level`: 1, 5 (levels 2 to 10), 100, or 1000.
+/// The seed group preset of `level`: 1, 5 (levels 2 to 5), 10 (levels 6
+/// to 10), 100, or 1000.
 fn preset(level: u32) -> u32 {
     match level {
         0..=1 => 1,
-        2..=10 => 5,
+        2..=5 => 5,
+        6..=10 => BASIN_GROUP,
         11..=100 => 100,
         _ => 1000,
     }
@@ -108,7 +111,8 @@ pub(super) fn screen(run: &Run<'_>, slots: &mut [Slot]) -> Result<Kept, RunError
 }
 
 /// The seeds to screen: optimized, produced, not a duplicate, and not much
-/// larger than the smallest seed stream of the groups up to their own.
+/// larger than the smallest seed stream of the groups up to their own (basin
+/// seeds are screened whatever their size; see [`BASIN_GROUP`]).
 fn screened(run: &Run<'_>, slots: &mut [Slot]) -> Vec<usize> {
     let seeds = run.cfg.seeds;
     let candidates: Vec<(usize, u32, usize)> = slots
@@ -136,7 +140,7 @@ fn screened(run: &Run<'_>, slots: &mut [Slot]) -> Vec<usize> {
         if slot.report.duplicate_of.is_some() {
             continue;
         }
-        if len > limit {
+        if len > limit && group != BASIN_GROUP {
             slot.report.note = Some("not optimized: seed stream more than 1% larger".to_string());
         } else {
             list.push(i);
@@ -339,7 +343,8 @@ mod tests {
                 .map(|(i, _)| i)
                 .collect::<Vec<_>>()
         };
-        // Group 5 (levels 2 to 10): seed 1; group 100: seed 3; 1000 is above the effort.
+        // Group 5 (levels 2 to 5) and 10: seed 1; group 100: seed 3; 1000 is
+        // above the effort.
         assert_eq!(ids(forward), [1, 3]);
         assert_eq!(ids(backward), [1, 3]);
         let mut low = Kept::new(10);
@@ -353,7 +358,8 @@ mod tests {
         tie.offer(1, &(50, 2, stream()));
         assert_eq!(ids(tie), [2]);
         assert_eq!(preset(1), 1);
-        assert_eq!(preset(7), 5);
+        assert_eq!(preset(5), 5);
+        assert_eq!(preset(7), BASIN_GROUP);
         assert_eq!(preset(100), 100);
         assert_eq!(preset(101), 1000);
     }

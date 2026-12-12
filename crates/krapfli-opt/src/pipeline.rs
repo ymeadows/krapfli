@@ -165,6 +165,11 @@ fn run_tier(
         }
         _ => {}
     }
+    let pieces = tier::of(effort.level).pieces;
+    if stages.structure && !pieces.is_empty() && !ctx.budget.expired() {
+        let cut = crate::meta::split_pieces(&best, data, effort, pieces, ctx);
+        best = keep_restructured(best, cut)?;
+    }
     Ok(best)
 }
 
@@ -285,7 +290,57 @@ pub(crate) fn optimize_block(
             bits = now;
         }
     }
+    for &min_len in tier.basins {
+        if ctx.budget.expired() {
+            break;
+        }
+        let mut cand = mb.clone();
+        basin_parse(&mut cand, env, (effort, min_len), (&config, &inputs), len)?;
+        optimize_entropy(&mut cand, env, &step.entropy)?;
+        let now = refine(&mut cand, env, &step, (&config, &inputs))?;
+        if now < bits {
+            *mb = cand;
+            bits = now;
+        }
+    }
     end_cache(mb, env, start_cache)
+}
+
+/// A basin restart's first parse: `mb` re-parsed once (taken even if
+/// larger) with explicit matches shorter than `min_len` removed from the
+/// match frontiers (short distance codes and dictionary references stay),
+/// so the refinement that follows starts from a structurally different
+/// parse. On `world-atlas-2.0.2-land-110m.json` at effort 10, a minimum of
+/// 8 then three ordinary rounds gained 2.3%.
+fn basin_parse(
+    mb: &mut CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    (effort, min_len): (&Effort, u32),
+    (config, inputs): (&ParseConfig, &SourcedInputs<'_>),
+    len: usize,
+) -> Result<(), Error> {
+    let base = match_config(effort);
+    let finder = Config {
+        min_len: min_len.max(base.min_len),
+        nice_len: base.nice_len.map(|n| n.max(min_len)),
+        ..base
+    };
+    let table = match inputs.matches {
+        MatchSource::Table(_) => Some(build_match_table(env, len, finder)?),
+        MatchSource::Finder(_) => None,
+    };
+    let restricted = SourcedInputs {
+        matches: table
+            .as_ref()
+            .map_or(MatchSource::Finder(finder), MatchSource::Table),
+        ..*inputs
+    };
+    let forced = ParseConfig {
+        perturb: Some((effort.seed, 0.0)),
+        ..*config
+    };
+    reparse_sourced(mb, env, &forced, &restricted)?;
+    Ok(())
 }
 
 /// What one refinement does.
@@ -413,7 +468,7 @@ mod tests {
         let effort = |level| Effort { level, seed: 3 };
         let config = ParseConfig::from_effort(&effort(10));
         let run = |e: Effort| restarts(&e, &tier::of(e.level), &config, 0);
-        for level in [5, 10, 100, 1000] {
+        for level in [5, 100, 1000] {
             let r = run(effort(level));
             let first = r.first().unwrap();
             assert_eq!(first.cost_mode, CostMode::CodeLengths);
@@ -425,5 +480,57 @@ mod tests {
             }
         }
         assert_eq!(run(effort(1)), Vec::<ParseConfig>::new());
+        // Effort 10 restarts by perturbation only (the kick starts at 11).
+        let ten = run(effort(10));
+        assert_eq!(ten.len(), 1);
+        assert!(ten.iter().all(|c| c.cost_mode == config.cost_mode));
+    }
+
+    #[test]
+    fn basin_parse_drops_short_matches_and_decodes() {
+        let data: Vec<u8> = b"abcab the window, the time, the meta-block of time. "
+            .iter()
+            .copied()
+            .cycle()
+            .take(4000)
+            .collect();
+        let stream = reference(&data, 11);
+        let mb = stream
+            .meta_blocks
+            .iter()
+            .find_map(|b| match b {
+                MetaBlock::Compressed(mb) => Some(mb),
+                MetaBlock::Uncompressed(_) => None,
+            })
+            .unwrap();
+        let env = MetaBlockEnv {
+            data: &data,
+            start: 0,
+            window_bits: stream.window_bits,
+        };
+        let effort = Effort { level: 10, seed: 0 };
+        let len = meta_block_len(mb, &env).unwrap();
+        let table = build_match_table(&env, len, match_config(&effort)).unwrap();
+        let start_cache = krapfli::distance::DistanceCache::default().0;
+        let inputs = SourcedInputs {
+            start_cache,
+            matches: MatchSource::Table(&table),
+            dict: None,
+        };
+        let config = ParseConfig::from_effort(&effort);
+        for min_len in [4, 8, 64] {
+            let mut cand = (**mb).clone();
+            basin_parse(&mut cand, &env, (&effort, min_len), (&config, &inputs), len).unwrap();
+            assert!(end_cache(&cand, &env, start_cache).is_ok());
+            // Every explicit backward match is at least `min_len` long (short
+            // codes may still repeat a distance; dictionary references, whose
+            // distances lie beyond the data, stay).
+            let explicit = cand.commands.iter().filter(|c| {
+                c.copy_len > 0
+                    && c.dist_symbol == krapfli::ir::DistSymbol::Explicit
+                    && usize::try_from(c.distance).unwrap() <= data.len()
+            });
+            assert!(explicit.clone().all(|c| c.copy_len >= min_len));
+        }
     }
 }
