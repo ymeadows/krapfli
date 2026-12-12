@@ -97,8 +97,12 @@ pub struct Limits {
 impl Limits {
     /// Default output limit: 1 GiB.
     pub const DEFAULT_MAX_OUTPUT: usize = 1 << 30;
-    /// Default memory limit: 4 GiB.
-    pub const DEFAULT_MAX_MEMORY: usize = 1 << 32;
+    /// Default memory limit: 4 GiB (the whole address space on 32-bit targets,
+    /// where `1 << 32` does not fit in `usize`).
+    pub const DEFAULT_MAX_MEMORY: usize = match 1usize.checked_shl(32) {
+        Some(v) => v,
+        None => usize::MAX,
+    };
 
     /// Limits that only stop at the address space; for trusted input.
     #[must_use]
@@ -143,6 +147,16 @@ impl Budget {
         }
         self.used = total;
         Ok(())
+    }
+
+    /// Bytes charged so far.
+    pub(crate) const fn used(&self) -> usize {
+        self.used
+    }
+
+    /// Returns `bytes` of earlier charges whose allocations have been freed.
+    pub(crate) const fn release(&mut self, bytes: usize) {
+        self.used = self.used.saturating_sub(bytes);
     }
 
     /// Ensures `v` can hold `additional` more items, charging any growth.

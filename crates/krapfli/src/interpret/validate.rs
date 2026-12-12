@@ -3,7 +3,8 @@
 
 use crate::error::Error;
 use crate::ir::{BlockSplit, Command, CompressedMetaBlock, DistSymbol};
-use crate::tables::{COPY_LENGTH, INSERT_LENGTH, find_code};
+use crate::parse::header::UNBOUNDED_BLOCK;
+use crate::tables::{BLOCK_LENGTH, COPY_LENGTH, INSERT_LENGTH, find_code};
 
 /// Insert and copy length codes of a command (copy code 0 for insert-only).
 pub(crate) fn length_codes(cmd: &Command) -> Result<(u32, u32), Error> {
@@ -46,6 +47,17 @@ pub(crate) fn check_split(split: &BlockSplit, total: u64) -> Result<(), Error> {
     }
     if split.total() != total {
         return Err(Error::InvalidIr("block split does not cover the symbols"));
+    }
+    // A decoder counts the symbols of a single-type category down from
+    // 2^24 and fails on a block switch after that; with two or more types,
+    // every block count must be representable by a block count code.
+    let max_block = if split.num_types == 1 {
+        u64::from(UNBOUNDED_BLOCK)
+    } else {
+        BLOCK_LENGTH.last().map_or(0, |r| u64::from(r.max()))
+    };
+    if split.lengths.iter().any(|&l| u64::from(l) > max_block) {
+        return Err(Error::InvalidIr("block longer than a decoder allows"));
     }
     Ok(())
 }

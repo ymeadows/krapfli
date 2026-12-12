@@ -210,7 +210,8 @@ pub fn serialize_report(
     Ok((w.finish(), reports))
 }
 
-/// Exact size in bits of [`serialize_with`]'s output before final padding.
+/// Exact size in bits of [`serialize_with`]'s output, including the final
+/// padding (always a multiple of 8).
 ///
 /// # Errors
 /// As [`serialize_with`].

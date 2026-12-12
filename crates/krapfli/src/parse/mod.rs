@@ -140,6 +140,7 @@ fn switch_codes(h: &CategoryHeader) -> Option<BlockSwitchCodes> {
 }
 
 fn parse_compressed(st: &mut State<'_>, len: u32) -> Result<Option<CompressedMetaBlock>, Error> {
+    let mark = st.budget.used();
     let lit = read_category(&mut st.reader, &mut st.budget)?;
     let cmd = read_category(&mut st.reader, &mut st.budget)?;
     let dist = read_category(&mut st.reader, &mut st.budget)?;
@@ -168,6 +169,7 @@ fn parse_compressed(st: &mut State<'_>, len: u32) -> Result<Option<CompressedMet
         command,
         distance,
     };
+    let decoders_mark = st.budget.used();
     let mut body = Body {
         literal: SplitState::new(lit),
         command: SplitState::new(cmd),
@@ -180,6 +182,10 @@ fn parse_compressed(st: &mut State<'_>, len: u32) -> Result<Option<CompressedMet
         command_trees: decoders(&codes.command, &mut st.budget)?,
         distance_trees: decoders(&codes.distance, &mut st.budget)?,
     };
+    let decoder_bytes = st.budget.used().saturating_sub(decoders_mark);
+    // Everything charged so far belongs to this meta-block's header (codes,
+    // context maps, decoders) and is freed when it ends.
+    let header_bytes = st.budget.used().saturating_sub(mark);
     let mut machine = Machine {
         reader: &mut st.reader,
         exec: ExecState {
@@ -192,8 +198,14 @@ fn parse_compressed(st: &mut State<'_>, len: u32) -> Result<Option<CompressedMet
     };
     let rec = decode_body(&mut machine, &mut body, len)?;
     if !st.record {
+        // Without recording, the header allocations are freed on return (and
+        // nothing is allocated before then); releasing them keeps the budget
+        // a bound on live memory instead of a sum over all meta-blocks.
+        st.budget.release(header_bytes);
         return Ok(None);
     }
+    // The decoders are dropped on return; the IR keeps the codes themselves.
+    st.budget.release(decoder_bytes);
     let [literal_switch, command_switch, distance_switch] = switches;
     Ok(Some(CompressedMetaBlock {
         commands: rec.commands,
