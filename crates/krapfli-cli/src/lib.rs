@@ -3,11 +3,16 @@
 //!
 //! Compression reads the whole input, builds baseline candidates (the
 //! unmodified reference encoder at quality 11 as the stock `brotli -q 11 FILE`
-//! command line runs it, plus the lgwin 22 library default, plus more at higher
-//! effort), runs the optimizers on each, verifies every candidate by decoding
-//! it, and writes the smallest verified stream. The unmodified baselines are
-//! always candidates, so the output is never larger than either definition of
-//! reference quality 11 (or, for `--recompress`, than the input stream).
+//! command line runs it, the lgwin 22 library default, and more at higher
+//! effort), screens each distinct one with the cheapest optimizer tier, runs
+//! the remaining tiers on the best, verifies every candidate by decoding it,
+//! and writes the smallest verified stream. The unmodified baselines are
+//! candidates, so the output is never larger than stock quality 11 (or, for
+//! `--recompress`, than the input stream), and from effort 2 never larger
+//! than the lgwin 22 library default either. At effort 1 the lgwin 22 stream
+//! is a candidate only when it can be derived from the stock stream without
+//! a second encoder run (see [`seeds`]); the statistics list the baselines
+//! that were candidates.
 //!
 //! Interrupts: std offers no safe signal handling, so graceful interruption
 //! relies on `--time-limit`. A hard interrupt leaves no partial output because
@@ -24,6 +29,7 @@ pub mod pipeline;
 pub mod report;
 pub mod seeds;
 pub mod size;
+pub mod window;
 
 use args::{Command, InputSpec, Options, OutputSpec, StatsTarget, parse_args};
 use error::{CliError, RunError, UsageError};
@@ -52,12 +58,18 @@ OPTIONS:
     -o, --output FILE      output file (default: INPUT.br; never overwrites without --force)
     -c, --stdout           write to standard output
     -f, --force            replace an existing output file (never the input)
-        --effort N         effort level; presets 1, 10, 100, 1000 (default 10)
-        --iterations N     optimizer passes per candidate (default from effort)
+        --effort N         effort level; presets 1, 5, 10, 100, 1000 (default 10).
+                           Levels 2 to 5, 6 to 10, and 11 to 100 each do the same
+                           work; a higher preset is never larger than a lower one
+        --iterations N     passes of the top effort tier (default from effort)
         --threads N        worker threads (default: available cores, at most 8)
-        --time-limit SECS  stop starting new work after SECS seconds and keep the
-                           best verified candidate so far
-        --memory-limit SZ  memory budget, e.g. 512M or 2G; larger inputs are refused
+        --time-limit SECS  start no new work after SECS seconds (checked between
+                           seeds, tiers, meta-blocks, rounds, and restarts) and keep
+                           the best verified candidate so far; output then depends
+                           on timing
+        --memory-limit SZ  memory budget, e.g. 512M or 2G; larger inputs are refused,
+                           and each worker's parse graph and match tables are kept
+                           within its share
         --seed N           seed for randomized decisions (default 0)
         --lgwin N          largest window size exponent to use, 10 to 24
         --recompress       treat INPUT as a Brotli stream and recompress it
@@ -65,6 +77,17 @@ OPTIONS:
         --stats-json PATH  write machine-readable statistics (PATH '-' is standard output)
     -h, --help             print this help
     -V, --version          print the version
+
+GUARANTEES:
+    The output decodes to the input and is never larger than stock 'brotli -q 11'
+    (with --recompress, than the input stream). From effort 2 it is also never
+    larger than the reference library default (quality 11, lgwin 22). At effort 1
+    that stream is a candidate only when it can be derived from the stock stream
+    without running the encoder twice (inputs up to 4 MiB whose stock stream is a
+    single meta-block); the 'guarantees' field of --stats-json lists the baselines
+    that were candidates. Output is deterministic for a given --seed and does not
+    depend on --threads, except under --time-limit. An interrupted run (Ctrl-C)
+    never leaves a partial output file.
 
 EXIT CODES:
     0 success, 1 runtime error, 2 usage error
@@ -150,6 +173,15 @@ impl Budget {
                 usize::try_from(m).unwrap_or(usize::MAX)
             }),
         }
+    }
+
+    /// Memory budget of one optimizer run: an equal share of the limit per
+    /// worker thread.
+    fn optimizer_memory(&self, threads: usize) -> Option<usize> {
+        let share = self
+            .memory_limit?
+            .checked_div(u64::try_from(threads.max(1)).ok()?)?;
+        Some(usize::try_from(share).unwrap_or(usize::MAX))
     }
 
     /// Estimated working set for one worker.
@@ -318,7 +350,9 @@ fn compress(
         iterations: iterations(opts),
         threads,
         deadline: opts.time_limit.and_then(|d| started.checked_add(d)),
+        cancel: None,
         max_memory_bytes: budget.max_memory_bytes,
+        optimizer_memory: budget.optimizer_memory(threads),
     };
     pipeline::run(&cfg)
 }

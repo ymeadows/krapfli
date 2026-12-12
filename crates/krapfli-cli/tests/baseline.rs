@@ -193,34 +193,108 @@ fn small_inputs_do_not_declare_a_large_window() {
     }
 }
 
+/// The statistics of a run at `effort` on `path`.
+fn stats_text(dir: &Scratch, path: &Path, effort: &str) -> String {
+    let json = dir.0.join("s.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_krapfli"))
+        .args(["--effort", effort, "-f", "--stats-json"])
+        .arg(&json)
+        .arg("-o")
+        .arg(dir.0.join("o.br"))
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    fs::read_to_string(&json).unwrap()
+}
+
+fn field(text: &str, key: &str) -> Option<usize> {
+    text.split(&format!("\"{key}\":"))
+        .nth(1)
+        .unwrap()
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
 #[cfg(feature = "cref")]
 #[test]
 fn stats_report_stock_baseline_and_lgwin22_sizes() {
     let dir = Scratch::new();
+    // Incompressible: the stock stream is an uncompressed meta-block with a
+    // 7-bit window header, so the lgwin 22 stream cannot be derived from it.
+    // Effort 1 then guarantees only the stock size; effort 2 and up run the
+    // encoder for it.
     let data = random_bytes(3000, 7);
     let path = dir.write("d", &data);
-    let json = dir.0.join("s.json");
-    let out = Command::new(env!("CARGO_BIN_EXE_krapfli"))
-        .args(["--effort", "1", "--stats-json"])
-        .arg(&json)
-        .arg("-o")
-        .arg(dir.0.join("o.br"))
-        .arg(&path)
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    let text = fs::read_to_string(&json).unwrap();
-    let field = |key: &str| -> usize {
-        text.split(&format!("\"{key}\":"))
-            .nth(1)
-            .unwrap()
-            .trim_start()
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect::<String>()
-            .parse()
-            .unwrap()
-    };
-    assert_eq!(field("baseline_bytes"), stock_cli(&path).len());
-    assert!(field("lgwin22_bytes") > 0);
+    let one = stats_text(&dir, &path, "1");
+    assert_eq!(field(&one, "baseline_bytes"), Some(stock_cli(&path).len()));
+    assert_eq!(field(&one, "lgwin22_bytes"), None);
+    assert!(one.contains("\"guarantees\":[\"stock-cli-q11\"]"), "{one}");
+    let five = stats_text(&dir, &path, "5");
+    assert!(field(&five, "lgwin22_bytes").is_some_and(|n| n > 0));
+    // Compressible: derived from the stock stream even at effort 1.
+    let path = dir.write("t", &text_like(5000));
+    let one = stats_text(&dir, &path, "1");
+    assert!(field(&one, "lgwin22_bytes").is_some_and(|n| n > 0));
+    assert!(
+        one.contains("\"stock-cli-q11\",\"library-default-q11-lgwin22\""),
+        "{one}"
+    );
+}
+
+/// Seeds for a larger window are derived from the stock seed by rewriting
+/// its window header when the stock stream is a single meta-block; the
+/// derived stream must be byte-identical to what the encoder produces. Set
+/// `KRAPFLI_DERIVE_FILES` to a file listing more inputs (one path per line)
+/// to check them too.
+#[cfg(feature = "cref")]
+#[test]
+fn derived_windows_match_the_encoder() {
+    use krapfli_cli::seeds::{SeedKind, covering_lgwin, produce};
+    use krapfli_cli::window::derive;
+    let mut inputs: Vec<(String, Vec<u8>)> = vec![
+        ("empty".into(), Vec::new()),
+        ("one".into(), vec![b'x']),
+        ("rand1k".into(), random_bytes(1024, 3)),
+        ("text60k".into(), text_like(60_000)),
+        ("text100k".into(), text_like(100 * 1024)),
+        ("text300k".into(), text_like(300 * 1024)),
+        ("rand300k".into(), random_bytes(300 * 1024, 4)),
+        (
+            "b64-256k".into(),
+            random_bytes(1 << 18, 5)
+                .iter()
+                .map(|b| b'A' + b % 26)
+                .collect(),
+        ),
+    ];
+    if let Some(list) = std::env::var_os("KRAPFLI_DERIVE_FILES") {
+        for line in fs::read_to_string(list).unwrap().lines() {
+            let data = fs::read(line).unwrap();
+            if data.len() < (4 << 20) - 16 {
+                inputs.push((line.to_string(), data));
+            }
+        }
+    }
+    let mut derived = 0;
+    for (name, data) in &inputs {
+        let mut stock = krapfli_cref::Params::new(11, covering_lgwin(data.len())).unwrap();
+        stock.size_hint = u64::try_from(data.len()).ok().filter(|&n| n > 0);
+        let stock = produce(&SeedKind::Reference(Box::new(stock)), data, None).unwrap();
+        for lgwin in [22u8, 24] {
+            let Some(ours) = derive(&stock, lgwin, data, &Limits::default()) else {
+                continue;
+            };
+            let params = krapfli_cref::Params::new(11, lgwin).unwrap();
+            let encoded = produce(&SeedKind::Reference(Box::new(params)), data, None).unwrap();
+            assert!(ours == encoded, "{name} lgwin {lgwin}");
+            derived += 1;
+        }
+    }
+    eprintln!("{derived} derived of {} inputs", inputs.len());
+    assert!(derived >= 8, "only {derived} derived");
 }

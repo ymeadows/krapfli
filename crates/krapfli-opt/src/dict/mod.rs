@@ -48,6 +48,13 @@ use trie::{BodyTrie, ROOT};
 /// cost far more bits than the literals they replace.
 pub const MIN_MATCH_LEN: u32 = 3;
 
+/// 64-bit words of a bit set over all 3-byte strings.
+const TRIGRAM_WORDS: usize = 1 << 18;
+
+fn trigram(a: u8, b: u8, c: u8) -> usize {
+    (usize::from(a) << 16) | (usize::from(b) << 8) | usize::from(c)
+}
+
 /// One static dictionary reference matching the input.
 ///
 /// Field order gives the derived ordering: by `len`, then `copy_len`, then `word_offset`.
@@ -105,7 +112,41 @@ impl DictIndex {
     /// unexpected shape.
     pub fn new() -> Result<Self, Error> {
         let tables = Tables::new()?;
-        let trie = BodyTrie::build(&tables, MIN_MATCH_LEN)?;
+        let trie = BodyTrie::build(&tables, MIN_MATCH_LEN, None)?;
+        Ok(Self { tables, trie })
+    }
+
+    /// An index with only the bodies that can match somewhere in `data`:
+    /// [`Self::matches_at`] on `data` gives exactly the matches of the full
+    /// index. A body of 3 bytes or more is kept only if its first 3 bytes
+    /// occur in `data`, so for small inputs the build is much cheaper.
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn for_data(data: &[u8]) -> Result<Self, Error> {
+        let mut seen = Vec::new();
+        seen.try_reserve_exact(TRIGRAM_WORDS)
+            .map_err(|_| Error::AllocationFailed)?;
+        seen.resize(TRIGRAM_WORDS, 0u64);
+        for (i, a) in data.iter().enumerate() {
+            let Some([b, c]) = data.get(i.saturating_add(1)..i.saturating_add(3)) else {
+                break;
+            };
+            let t = trigram(*a, *b, *c);
+            if let Some(w) = seen.get_mut(t >> 6) {
+                *w |= 1u64 << (t & 63);
+            }
+        }
+        let keep = |body: &[u8]| match body {
+            [a, b, c, ..] => {
+                let t = trigram(*a, *b, *c);
+                seen.get(t >> 6)
+                    .is_some_and(|w| w & (1u64 << (t & 63)) != 0)
+            }
+            _ => true,
+        };
+        let tables = Tables::new()?;
+        let trie = BodyTrie::build(&tables, MIN_MATCH_LEN, Some(&keep))?;
         Ok(Self { tables, trie })
     }
 
@@ -279,6 +320,23 @@ fn usz(x: u32) -> usize {
 #[allow(clippy::arithmetic_side_effects, clippy::as_conversions)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn index_for_data_finds_the_same_matches() {
+        let data = b"The time of the Window, and THE people: <div class=\"x\">Hello World</div> \
+            ime e. the ok, \xc3\xa9t\xc3\xa9 an";
+        let full = DictIndex::shared().unwrap();
+        let part = DictIndex::for_data(data).unwrap();
+        let mut found = 0;
+        for pos in 0..data.len() {
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            full.matches_at(data, pos, &mut a);
+            part.matches_at(data, pos, &mut b);
+            assert_eq!(a, b, "position {pos}");
+            found += a.len();
+        }
+        assert!(found > 50, "{found}");
+    }
 
     #[test]
     fn finds_simple_words() {

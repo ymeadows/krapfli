@@ -83,8 +83,15 @@ fn common_prefix(a: &[u8], b: &[u8]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
 }
 
-/// Generates every useful body of every dictionary word.
-fn collect_bodies(tables: &Tables, min_len: u32) -> Result<(Vec<u8>, Vec<Body>), Error> {
+/// Which bodies an index keeps.
+pub(super) type Keep<'a> = Option<&'a dyn Fn(&[u8]) -> bool>;
+
+/// Generates every useful body of every dictionary word (that `keep` accepts).
+fn collect_bodies(
+    tables: &Tables,
+    min_len: u32,
+    keep: Keep<'_>,
+) -> Result<(Vec<u8>, Vec<Body>), Error> {
     let mut arena = Vec::new();
     try_reserve(&mut arena, DICT_BYTES.saturating_mul(NUM_OPS))?;
     let mut bodies = Vec::new();
@@ -95,7 +102,13 @@ fn collect_bodies(tables: &Tables, min_len: u32) -> Result<(Vec<u8>, Vec<Body>),
         for index in 0..count {
             let word = dictionary::word(len, index).ok_or(Error::InvariantViolated("word"))?;
             let index = u16::try_from(index).map_err(|_| Error::InvariantViolated("index"))?;
-            add_word_bodies(tables, min_len, word, index, (&mut arena, &mut bodies))?;
+            add_word_bodies(
+                tables,
+                (min_len, keep),
+                word,
+                index,
+                (&mut arena, &mut bodies),
+            )?;
         }
     }
     Ok((arena, bodies))
@@ -104,7 +117,7 @@ fn collect_bodies(tables: &Tables, min_len: u32) -> Result<(Vec<u8>, Vec<Body>),
 /// Appends the bodies of one word.
 fn add_word_bodies(
     tables: &Tables,
-    min_len: u32,
+    (min_len, keep): (u32, Keep<'_>),
     word: &[u8],
     index: u16,
     (arena, bodies): (&mut Vec<u8>, &mut Vec<Body>),
@@ -119,8 +132,11 @@ fn add_word_bodies(
         if len == 0 || len32.saturating_add(tables.max_affix(op)) < min_len {
             continue;
         }
-        let start = u32::try_from(arena.len()).map_err(|_| Error::AllocationFailed)?;
         let bytes = buf.get(..len).unwrap_or(&[]);
+        if keep.is_some_and(|k| !k(bytes)) {
+            continue;
+        }
+        let start = u32::try_from(arena.len()).map_err(|_| Error::AllocationFailed)?;
         try_reserve(arena, len)?;
         arena.extend_from_slice(bytes);
         try_reserve(bodies, 1)?;
@@ -234,8 +250,8 @@ fn link(arena: &[u8], bodies: &[Body]) -> Result<Built, Error> {
 
 impl BodyTrie {
     /// Builds the trie of every body that can yield a match of `min_len` bytes or more.
-    pub(super) fn build(tables: &Tables, min_len: u32) -> Result<Self, Error> {
-        let (arena, mut bodies) = collect_bodies(tables, min_len)?;
+    pub(super) fn build(tables: &Tables, min_len: u32, keep: Keep<'_>) -> Result<Self, Error> {
+        let (arena, mut bodies) = collect_bodies(tables, min_len, keep)?;
         bodies.sort_unstable_by(|a, b| {
             let order = a
                 .key
@@ -335,7 +351,7 @@ mod tests {
     #[test]
     fn finds_words_and_bodies() {
         let tables = Tables::new().unwrap();
-        let trie = BodyTrie::build(&tables, 3).unwrap();
+        let trie = BodyTrie::build(&tables, 3, None).unwrap();
         let time = lookup(&trie, b"time").unwrap();
         assert!(trie.entries(time).contains(&Entry { op: 0, index: 0 }));
         let upper = lookup(&trie, b"TIME").unwrap();
