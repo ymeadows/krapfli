@@ -50,3 +50,13 @@ description = "krapfli release build from the working tree, effort 1"
 [encoders.krapfli-wt-e10]
 cmd = "{root}/target/release/krapfli --effort 10 --threads 1 --force -o {out} {in}"
 description = "krapfli release build from the working tree, effort 10"
+
+# Second frozen snapshot (commit e96d202): stock CLI baseline seed, faster entropy stage,
+# meta-block stage, header-aware prefix codes.
+[encoders.krapfli2-e1]
+cmd = "{root}/third_party/build/krapfli-snap2/krapfli --effort 1 --threads 1 --force -o {out} {in}"
+description = "krapfli snapshot 2, effort 1"
+
+[encoders.krapfli2-e10]
+cmd = "{root}/third_party/build/krapfli-snap2/krapfli --effort 10 --threads 1 --force -o {out} {in}"
+description = "krapfli snapshot 2, effort 10"
