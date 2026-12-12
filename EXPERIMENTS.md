@@ -27,3 +27,44 @@ counts instead of estimated entropy.
 **Risks.** Optimizers that only polish a q11 parse may get stuck near its local optimum.
 Mitigation: krapfli's own parser regenerates the full command sequence from scratch under
 the learned cost model, so the seed influences only the initial statistics.
+
+## E-001: First end-to-end pipeline versus reference quality 11 (December 11, 2026)
+
+**Hypothesis.** Re-parsing a quality 11 stream with a cost model taken from its real
+statistics (block types, literal contexts, actual distance parameters), tracking several
+distance-cache states per position, offering all 121 dictionary transforms, and alternating
+with an entropy-stage optimizer scored in exact bits, beats reference quality 11.
+
+**Setup.** krapfli at commit 9384c3c (binary snapshot `third_party/build/krapfli-snap1`).
+Dev split, files up to 4 MB (94 files, 30,840,536 bytes). Baseline `ref-q11` (stock
+Brotli 1.2.1, quality 11, lgwin 22). `krapfli-e1` uses a single seed (q11, lgwin 22) so its
+gain is purely algorithmic. `krapfli-e10-w22` caps windows at 22 bits for the same reason.
+Every output was decoded by the unmodified reference decoder and compared byte for byte.
+Results: `bench/results/exp1-dev-small.json`, report `bench/reports/exp1-dev-small.md`.
+
+**Result.**
+
+| encoder | bytes | aggregate gain | median gain | files improved | worse | CPU s |
+|---|---:|---:|---:|---:|---:|---:|
+| ref-q11 | 6,569,507 | 0 | 0 | | | 26 |
+| krapfli-e1 | 6,476,933 | 1.409% | 1.170% | 87 of 94 | 0 | 145 |
+| krapfli-e10-w22 | 6,427,188 | 2.166% | 1.721% | 87 of 94 | 0 | 2,464 |
+
+By category at effort 10 (aggregate): binary 8.5%, repetitive 6.4%, wasm 4.6%, xml 3.1%,
+json 2.7%, css 2.6%, html 2.3%, svg 2.3%, text 2.1%, font 1.8%, js 1.3%, source 1.2%,
+incompressible 0%.
+
+**Verdict.** Retained. The proof-of-concept target (1%) is met on the dev split with a
+single seed. The 3% target is not met yet. Seven files are unchanged (random, tiny).
+
+**Open issues.**
+
+- Decompression throughput: the harness reports 70 to 72 MB/s for krapfli output versus
+  134 MB/s for ref-q11. The ref-q11 numbers were cached from an earlier, quieter run and
+  the small files are dominated by process start-up, so this is not a valid comparison yet.
+  It must be measured properly (same load, in-process timing) because more block switches
+  and more prefix trees can slow the decoder. The requirement is at most a 10% regression.
+- Effort calibration: effort 1 costs about 5.5 times the CPU of quality 11 and effort 10
+  about 95 times, so the presets are roughly one notch too expensive for their names.
+- JavaScript and source code gain the least.
+- Held-out split not run yet.
