@@ -165,4 +165,37 @@ mod tests {
             assert!(modes.iter().all(|&m| literal_context(m, p1, p2) < 64));
         }
     }
+
+    #[test]
+    fn utf8_overlapping_bits_are_ored() {
+        // RFC 7932 section 7.1: Lut0[p1] | Lut1[p2]. Lut0[0x81] = 1 and Lut1['b'] = 3 share bit 0.
+        assert_eq!(literal_context(ContextMode::Utf8, 0x81, b'b'), 3);
+        // Lut0[0xC0] = 2 and Lut1[0xC0] = 2 share bit 1.
+        assert_eq!(literal_context(ContextMode::Utf8, 0xC0, 0xC0), 2);
+        // Lut0[0xC1] = 3 and Lut1[0xE0] = 2 share bit 1.
+        assert_eq!(literal_context(ContextMode::Utf8, 0xC1, 0xE0), 3);
+        // Lut0['a'] = 56 and Lut1['b'] = 3 do not overlap.
+        assert_eq!(literal_context(ContextMode::Utf8, b'a', b'b'), 59);
+        // Lut0['!'] = 12 and Lut1['!'] = 1.
+        assert_eq!(literal_context(ContextMode::Utf8, b'!', b'!'), 13);
+    }
+
+    #[test]
+    fn signed_and_simple_modes_hand_values() {
+        // Lut2[0] = 0, Lut2[1] = 1, Lut2[16] = 2, Lut2[64] = 3, Lut2[128] = 4, Lut2[192] = 5.
+        assert_eq!(literal_context(ContextMode::Signed, 1, 0), 8);
+        assert_eq!(literal_context(ContextMode::Signed, 0, 1), 1);
+        assert_eq!(literal_context(ContextMode::Signed, 16, 64), (2 << 3) | 3);
+        assert_eq!(literal_context(ContextMode::Signed, 128, 192), (4 << 3) | 5);
+        assert_eq!(literal_context(ContextMode::Signed, 255, 0), 56);
+        assert_eq!(literal_context(ContextMode::Signed, 0, 255), 7);
+        assert_eq!(
+            literal_context(ContextMode::Lsb6, 0b1100_0101, 0xFF),
+            0b00_0101
+        );
+        assert_eq!(
+            literal_context(ContextMode::Msb6, 0b1100_0101, 0xFF),
+            0b11_0001
+        );
+    }
 }

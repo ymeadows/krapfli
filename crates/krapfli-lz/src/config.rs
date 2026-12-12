@@ -165,4 +165,50 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn constants_and_presets() {
+        assert_eq!(MAX_DISTANCE, 16_777_200);
+        assert_eq!(MIN_MATCH_LEN, 2);
+        assert_eq!(DEFAULT_MAX_LEN, 16_777_216);
+        let e = Config::exact();
+        assert_eq!(e.max_distance, MAX_DISTANCE);
+        assert_eq!((e.depth, e.nice_len), (None, None));
+        let p = Config::practical();
+        assert_eq!(p.depth, Some(512));
+        assert_eq!(p.nice_len, Some(1024));
+        assert_eq!(p.max_distance, MAX_DISTANCE);
+        assert_eq!((p.min_len, p.max_len), (MIN_MATCH_LEN, DEFAULT_MAX_LEN));
+    }
+
+    #[test]
+    fn exactness_needs_both_unbounded() {
+        let base = Config::exact();
+        let depth_only = Config {
+            depth: Some(3),
+            ..base
+        };
+        let nice_only = Config {
+            nice_len: Some(8),
+            ..base
+        };
+        assert!(!depth_only.is_exact());
+        assert!(!nice_only.is_exact());
+    }
+
+    #[test]
+    fn key_len_is_min_of_nice_and_max() {
+        let base = Config {
+            max_len: 100,
+            ..Config::exact()
+        };
+        assert_eq!(base.key_len(), 100);
+        let nice = |n| Config {
+            nice_len: Some(n),
+            ..base
+        };
+        assert_eq!(nice(40).key_len(), 40);
+        assert_eq!(nice(100).key_len(), 100);
+        assert_eq!(nice(500).key_len(), 100);
+    }
 }

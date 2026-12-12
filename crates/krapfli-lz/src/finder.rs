@@ -191,4 +191,37 @@ mod tests {
         assert!(f.heap_bytes() > 0);
         assert_eq!(f.config(), &Config::exact());
     }
+
+    #[test]
+    fn frontier_requires_strictly_increasing_distance() {
+        let mut out = vec![];
+        append_frontier(&[Visit { dist: 0, len: 5 }], 2, &mut out).unwrap();
+        assert_eq!(out, []);
+        let path = [
+            Visit { dist: 3, len: 4 },
+            Visit { dist: 3, len: 6 },
+            Visit { dist: 4, len: 6 },
+            Visit { dist: 5, len: 2 },
+        ];
+        append_frontier(&path, 2, &mut out).unwrap();
+        assert_eq!(out, [Match { len: 4, dist: 3 }, Match { len: 6, dist: 4 }]);
+    }
+
+    #[test]
+    fn config_and_heap_accessors_report_real_values() {
+        let cfg = Config::practical();
+        let data = b"abracadabra abracadabra abracadabra";
+        let mut f = MatchFinder::new(data, cfg).unwrap();
+        assert_eq!(f.config(), &cfg);
+        assert_eq!(f.config().depth, Some(512));
+        let before = f.heap_bytes();
+        // Bucket roots alone are 65536 u32 words.
+        assert!(before >= 4 * 65_536, "{before}");
+        let mut out = vec![];
+        for _ in 0..data.len() {
+            f.next_matches(&mut out).unwrap();
+        }
+        assert!(f.heap_bytes() > before);
+        assert_eq!(f.heap_bytes(), f.index.heap_bytes());
+    }
 }
