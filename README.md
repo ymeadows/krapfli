@@ -79,8 +79,10 @@ Guarantees, as printed by `krapfli --help`:
 ## Results
 
 Measured against stock `brotli -q 11` (v1.2.1) on an Apple Silicon laptop. "Dev" is a
-105-file development corpus. "Held-out" is 72 files that were never used for tuning. Savings
-are relative to the stock output size. CPU cost is relative to stock `brotli -q 11`.
+105-file development corpus (the 100 MB `enwik8` is excluded). "Held-out" is a separate set
+of 72 files; see the caveats below for how clean that separation is. Savings are relative to
+the stock output size. CPU cost is user plus system time summed over files, relative to
+stock `brotli -q 11`. "Up to 4 MB" means at most 4,000,000 bytes.
 
 | Split | Effort | Aggregate saving | Median saving | CPU cost |
 | --- | ---: | ---: | ---: | ---: |
@@ -89,13 +91,26 @@ are relative to the stock output size. CPU cost is relative to stock `brotli -q 
 | Dev, files up to 4 MB | 10 | 2.74% | 2.34% | 46.4x |
 | Held-out, all files | 1 | 2.80% | 1.42% | 4.3x |
 | Held-out, all files | 5 | 3.86% | 1.82% | 12.3x |
-| Held-out, files up to 4 MB | 10 | 8.51% | 1.98% | 42.0x |
+| Held-out, files up to 4 MB | 10 | 8.50% | 1.98% | 42.0x |
 
 These numbers are from experiment E-006 in `EXPERIMENTS.md`. In those runs there were zero
 failures, zero files larger than stock, and no file grew when the effort was raised. The
-held-out aggregate at effort 10 is dominated by a few highly compressible files, so the
-median is the better summary. Effort 5 is the best trade for most uses: effort 10 adds a
+held-out aggregate at effort 10 is dominated by one synthetic file (`counter-u32-1m`, 77% of
+the bytes saved); without it the aggregate is 2.10%. The median is the better summary. Effort 5 is the best trade for most uses: effort 10 adds a
 few tenths of a point of median at most, for more than three times the CPU.
+
+Caveats found by the adversarial audit in `docs/AUDIT_FINAL.md`:
+
+- The held-out set is not fully clean. One held-out file is a byte-for-byte duplicate of a
+  dev file, and 23 held-out files appeared in early tuning runs. Without those 24 files the
+  held-out medians are 1.40%, 1.76%, and 1.92% at efforts 1, 5, and 10.
+- Baseline CPU times were taken from an earlier cached run under lighter load. A recheck
+  under equal load gave ratios equal to or lower than the ones above.
+- Effort 10 was not benchmarked on files above 4 MB, and efforts 100 and 1000 have no
+  published measurements.
+- Large inputs are slow and memory hungry. At effort 5 a 51 MB file took about 15 minutes and
+  1.2 GB. At effort 10 a 1.4 MB WebAssembly file took about 4 minutes. Median peak memory is
+  3 to 5 times that of stock `brotli -q 11`.
 
 The original goal was a 3% median saving. The measured ceiling for this architecture is
 about 2.2% to 2.4% median (E-004 and E-005), because Brotli's quality 11 encoder is already
@@ -127,7 +142,9 @@ type: some structured files gain more than 5%, and already-dense files gain well
   krapfli output with every external decoder it finds (reference binary, Homebrew `brotli`,
   Node).
 - Three functions on the decode path (`update_cache`, `resolve_short_code`, `peek_bits`) are
-  proven against their compiled Rust with Anneal and Lean. See `VERIFICATION.md`.
+  proven with Anneal and Lean against compiler output captured from their Rust source on
+  Linux. The receipts are marked experimental, and correspondence between that output and
+  the shipped binary is not proven. See `VERIFICATION.md`.
 - `SECURITY_ANALYSIS.md` reviews recent Brotli vulnerabilities and how each class is ruled
   out here. `SECURITY.md` describes how to report a problem.
 
@@ -149,10 +166,17 @@ and `docs/QUALITY_BASELINE.md`.
 - The 3% median target is not met. See Results.
 - Function coverage and critical-module line coverage are below the 100% targets because of
   defensive branches that cannot be reached.
-- Effort 1 on inputs larger than 4 MiB guarantees "never larger than stock `brotli -q 11`"
-  only, not "never larger than the window 22 library default".
-- There is no signal handler. An interrupt ends the process; output is written atomically, so
-  no partial file is left.
+- Effort 1 guarantees "never larger than stock `brotli -q 11`" only. It can be a few bytes
+  larger than the window 22 library default, mostly on incompressible data of any size. From
+  effort 2 the output is never larger than either.
+- There is no signal handler. The named output file is never partial, because the result is
+  written to a hidden temporary file (`.krapfli-*.tmp`) and renamed. If the process is killed
+  during that final write, the temporary file is left behind in the output directory.
+- Without `--memory-limit` there is no overall memory cap. A tiny Brotli stream can expand to
+  gigabytes, so always pass `--memory-limit` when using `--recompress` on untrusted input.
+- The default effort is 10, which costs about 45 times stock quality 11. Effort 5 is the
+  better trade for most uses.
+- Mutation testing has been run on only part of the code. See `docs/QUALITY_BASELINE.md`.
 - The CI workflow in `.github/workflows/ci.yml` has not yet been run on a hosted runner.
 
 ## License

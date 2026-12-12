@@ -108,6 +108,9 @@ pub struct Io<'a> {
     pub stderr: &'a mut dyn Write,
     /// Whether standard output is a terminal.
     pub stdout_is_terminal: bool,
+    /// Identity of the file standard input is redirected from, if any (see
+    /// [`fsio::stdin_id`]); the output must not replace that file.
+    pub stdin_id: Option<fsio::FileId>,
 }
 
 fn say(out: &mut dyn Write, text: &str) {
@@ -228,7 +231,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> Result<(), CliError> {
     if opts.writes_to_stdout() && io.stdout_is_terminal {
         return Err(UsageError::TerminalOutput.into());
     }
-    let input = fsio::read_input(&opts.input, budget.read_cap, io.stdin)?;
+    let mut input = fsio::read_input(&opts.input, budget.read_cap, io.stdin)?;
+    if input.path.is_none() {
+        input.id = io.stdin_id;
+    }
     let sink = open_sink(opts, &input)?;
     let stats_guard = stats_path_check(opts, &input)?;
     let input_len = input.bytes.len();

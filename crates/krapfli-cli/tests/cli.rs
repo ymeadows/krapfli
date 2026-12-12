@@ -520,3 +520,22 @@ fn stats_json_to_stdout_is_valid_json() {
 
 #[path = "support/json.rs"]
 mod json;
+
+#[test]
+fn output_never_replaces_the_file_standard_input_is_redirected_from() {
+    let dir = Scratch::new();
+    let victim = dir.0.join("victim.txt");
+    let original = b"the same line, again and again\n".repeat(200);
+    fs::write(&victim, &original).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_krapfli"))
+        .args(["--effort", "1", "--force", "-o"])
+        .arg(&victim)
+        .arg("-")
+        .stdin(Stdio::from(fs::File::open(&victim).unwrap()))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(fs::read(&victim).unwrap(), original);
+}

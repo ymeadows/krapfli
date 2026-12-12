@@ -38,12 +38,32 @@ fn file_id(_meta: &Metadata) -> FileId {
     FileId { key: None }
 }
 
+/// Identity of the regular file that standard input is redirected from, if
+/// any (`None` for a pipe or a terminal).
+#[cfg(unix)]
+#[must_use]
+pub fn stdin_id() -> Option<FileId> {
+    use std::os::fd::AsFd;
+    let fd = io::stdin().as_fd().try_clone_to_owned().ok()?;
+    let meta = File::from(fd).metadata().ok()?;
+    meta.is_file().then(|| file_id(&meta))
+}
+
+/// Identity of the regular file that standard input is redirected from;
+/// unknown on this platform.
+#[cfg(not(unix))]
+#[must_use]
+pub fn stdin_id() -> Option<FileId> {
+    None
+}
+
 /// The fully read input.
 #[derive(Debug)]
 pub struct InputData {
     /// The bytes.
     pub bytes: Vec<u8>,
-    /// Identity of the input file, when it came from a file.
+    /// Identity of the input file, when it came from a file (for standard
+    /// input, the file it is redirected from).
     pub id: Option<FileId>,
     /// Path of the input file, when it came from a file.
     pub path: Option<PathBuf>,
