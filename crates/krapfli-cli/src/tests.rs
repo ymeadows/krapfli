@@ -149,3 +149,13 @@ fn iteration_defaults_scale_with_effort() {
     o.iterations = Some(9);
     assert_eq!(iterations(&o), 9);
 }
+
+#[test]
+fn optimizer_memory_is_an_equal_share_per_thread() {
+    assert_eq!(Budget::new(None).optimizer_memory(4), None);
+    let b = Budget::new(Some(6400));
+    assert_eq!(b.optimizer_memory(4), Some(1600));
+    assert_eq!(b.optimizer_memory(1), Some(6400));
+    // Zero threads count as one.
+    assert_eq!(b.optimizer_memory(0), Some(6400));
+}

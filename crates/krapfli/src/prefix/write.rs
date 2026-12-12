@@ -541,4 +541,36 @@ mod tests {
         write_encoding(&mut w, &simple(vec![1, 2, 3, 4], true, 8), 8);
         assert_eq!(w.bit_len(), 4 + 12 + 1);
     }
+
+    #[test]
+    fn token_costs_of_simple_and_complex_encodings() {
+        let simple = choose_encoding(&PrefixCode::Single(3), 8);
+        assert!(matches!(simple, PrefixCodeEncoding::Simple { .. }));
+        assert_eq!(simple.token_costs(), FLAT_COSTS);
+        let lengths: Vec<u8> = (0..64).map(|i| 5 + u8::from(i % 3 == 0)).collect();
+        let code = PrefixCode::Lengths(lengths);
+        let enc = choose_encoding(&code, 64);
+        assert!(matches!(enc, PrefixCodeEncoding::Complex(_)));
+        assert_ne!(enc.token_costs(), FLAT_COSTS);
+    }
+
+    #[test]
+    fn empty_token_sequences_still_produce_a_wellformed_encoding() {
+        let enc = complex(Vec::new());
+        assert_eq!(enc.tokens.len(), 0);
+        assert_eq!(enc.cl_bits, [0; NUM_CODE_LENGTH_SYMBOLS]);
+        let exact = complex_exact(Vec::new());
+        assert_eq!(exact, enc);
+        // A single repeated token needs a one-symbol code length code (zero bits per token).
+        let one = complex(Vec::from([(8, 0), (8, 0)]));
+        assert_eq!(one.cl_bits, [0; NUM_CODE_LENGTH_SYMBOLS]);
+        assert_eq!(
+            one.cl_lengths
+                .iter()
+                .map(|&l| u32::from(l == 3))
+                .sum::<u32>(),
+            1
+        );
+        assert_eq!(one.cl_lengths.get(8), Some(&3));
+    }
 }

@@ -262,3 +262,144 @@ pub fn verbose_text(s: &RunSummary<'_>) -> String {
     .ok();
     out
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
+mod tests {
+    use super::*;
+
+    fn report(index: usize, role: Role, status: Status) -> CandidateReport {
+        CandidateReport {
+            index,
+            label: format!("seed{index}"),
+            role,
+            seed_bytes: None,
+            derived: false,
+            duplicate_of: None,
+            screened_bytes: None,
+            finalist: false,
+            best_bytes: None,
+            optimized: false,
+            elapsed: Duration::from_millis(7),
+            status,
+            note: None,
+        }
+    }
+
+    fn summary(reports: &[CandidateReport], output_bytes: usize, hit: bool) -> RunSummary<'_> {
+        RunSummary {
+            recompress: false,
+            input_bytes: 100,
+            data_bytes: 100,
+            output_bytes,
+            effort: 3,
+            seed: 9,
+            iterations: 2,
+            threads: 4,
+            time_limit: None,
+            time_limit_hit: hit,
+            elapsed: Duration::from_millis(1500),
+            winner: 0,
+            reports,
+        }
+    }
+
+    #[test]
+    fn verbose_text_reports_every_candidate_detail() {
+        let mut stock = report(0, Role::StockCli, Status::Verified);
+        stock.seed_bytes = Some(200);
+        stock.best_bytes = Some(150);
+        stock.screened_bytes = Some(160);
+        stock.finalist = true;
+        stock.optimized = true;
+        stock.note = Some("contained".to_string());
+        let mut dup = report(1, Role::Extra, Status::Skipped("same as an earlier seed"));
+        dup.derived = true;
+        dup.duplicate_of = Some(0);
+        let failed = report(2, Role::Extra, Status::Failed("bad stream".to_string()));
+        let late = report(3, Role::Extra, Status::SkippedTimeLimit);
+        let reports = [stock, dup, failed, late];
+        let text = verbose_text(&summary(&reports, 150, true));
+        let expected = "\
+krapfli: 100 bytes in, 4 candidate(s), effort 3, seed 9, iterations 2, 4 thread(s)
+* [0] seed0: seed 200 -> best 150 bytes, 7 ms, verified, screened 160, full effort (optimizer improved) [contained]
+  [1] seed1: seed - -> best - bytes, 7 ms, skipped, derived from the stock seed, same stream as [0] [same as an earlier seed]
+  [2] seed2: seed - -> best - bytes, 7 ms, failed [bad stream]
+  [3] seed3: seed - -> best - bytes, 7 ms, skipped-time-limit
+krapfli: wrote 150 bytes (baseline 200, saved 25.00%) in 1500 ms, time limit reached
+";
+        assert_eq!(text, expected);
+    }
+
+    #[test]
+    fn verbose_text_without_a_baseline_says_so() {
+        let reports = [report(0, Role::Extra, Status::Verified)];
+        let text = verbose_text(&summary(&reports, 150, false));
+        assert!(
+            text.ends_with("krapfli: wrote 150 bytes (baseline -, saved n/a) in 1500 ms\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn stats_json_carries_status_detail_and_savings() {
+        let mut stock = report(0, Role::StockCli, Status::Verified);
+        stock.seed_bytes = Some(200);
+        stock.best_bytes = Some(150);
+        let mut lib = report(1, Role::LibraryDefault, Status::Verified);
+        lib.seed_bytes = Some(210);
+        let orig = report(2, Role::Extra, Status::Failed("oops".to_string()));
+        let skipped = report(3, Role::Extra, Status::Skipped("why"));
+        let reports = [stock, lib, orig, skipped];
+        let json = stats_json(&summary(&reports, 150, false));
+        assert!(json.ends_with("}\n"));
+        for needle in [
+            "\"mode\":\"compress\"",
+            "\"baseline_bytes\":200",
+            "\"baseline_source\":\"seed0\"",
+            "\"lgwin22_bytes\":210",
+            "\"guarantees\":[\"stock-cli-q11\",\"library-default-q11-lgwin22\"]",
+            "\"output_bytes\":150",
+            "\"percent_saved_vs_baseline\":25.00",
+            "\"time_limit_ms\":null",
+            "\"time_limit_reached\":false",
+            "\"elapsed_ms\":1500",
+            "\"winner\":{\"index\":0,\"label\":\"seed0\"}",
+            "\"status\":\"failed\",\"detail\":\"oops\"",
+            "\"status\":\"skipped\",\"detail\":\"why\"",
+            "\"status\":\"verified\",\"detail\":null",
+        ] {
+            assert!(json.contains(needle), "missing {needle} in {json}");
+        }
+        let mut s = summary(&reports, 150, true);
+        s.recompress = true;
+        s.time_limit = Some(Duration::from_secs(2));
+        s.winner = 99;
+        let json = stats_json(&s);
+        for needle in [
+            "\"mode\":\"recompress\"",
+            "\"time_limit_ms\":2000",
+            "\"time_limit_reached\":true",
+            "\"winner\":null",
+        ] {
+            assert!(json.contains(needle), "missing {needle} in {json}");
+        }
+    }
+
+    #[test]
+    fn savings_never_go_negative_or_divide_by_zero() {
+        let mut stock = report(0, Role::StockCli, Status::Verified);
+        stock.seed_bytes = Some(100);
+        let reports = [stock];
+        assert_eq!(summary(&reports, 120, false).saved_hundredths(), Some(0));
+        assert_eq!(summary(&reports, 99, false).saved_hundredths(), Some(100));
+        let mut empty = report(0, Role::StockCli, Status::Verified);
+        empty.seed_bytes = Some(0);
+        let reports = [empty];
+        assert_eq!(summary(&reports, 0, false).saved_hundredths(), Some(0));
+    }
+}

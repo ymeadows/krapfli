@@ -220,3 +220,136 @@ impl From<RunError> for CliError {
         Self::Run(e)
     }
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
+mod tests {
+    use super::*;
+    use std::error::Error as _;
+
+    fn io_err() -> io::Error {
+        io::Error::new(io::ErrorKind::NotFound, "gone")
+    }
+
+    #[test]
+    fn usage_messages() {
+        let cases: Vec<(UsageError, &str)> = vec![
+            (
+                UsageError::UnknownOption("--x".into()),
+                "unknown option '--x'",
+            ),
+            (
+                UsageError::MissingValue("--effort"),
+                "option --effort needs a value",
+            ),
+            (
+                UsageError::InvalidValue {
+                    option: "--effort",
+                    reason: "too big",
+                },
+                "invalid value for --effort: too big",
+            ),
+            (
+                UsageError::UnexpectedValue("--force"),
+                "option --force does not take a value",
+            ),
+            (
+                UsageError::MissingInput,
+                "no input file given (use '-' for standard input)",
+            ),
+            (UsageError::MultipleInputs, "more than one input file given"),
+            (UsageError::Conflict("a with b"), "a with b"),
+            (
+                UsageError::TerminalOutput,
+                "refusing to write compressed data to a terminal (use -o FILE or redirect output)",
+            ),
+        ];
+        for (error, text) in cases {
+            assert_eq!(error.to_string(), text);
+            assert_eq!(CliError::from(error).exit_code(), EXIT_USAGE);
+        }
+    }
+
+    #[test]
+    fn run_messages() {
+        let with_path = RunError::io("open", Some("a.br".into()), io_err());
+        assert_eq!(with_path.to_string(), "cannot open 'a.br': gone");
+        let without = RunError::io("read", None, io_err());
+        assert_eq!(without.to_string(), "cannot read: gone");
+        let truncated = format!(
+            "invalid or oversized brotli stream: {}",
+            krapfli::Error::Truncated
+        );
+        let cases: Vec<(RunError, &str)> = vec![
+            (
+                RunError::NotRegular { path: "p".into() },
+                "'p' is not a regular file",
+            ),
+            (
+                RunError::SameFile { output: "o".into() },
+                "output 'o' is the same file as the input",
+            ),
+            (
+                RunError::OutputExists { path: "o".into() },
+                "output 'o' already exists (use --force to replace it)",
+            ),
+            (
+                RunError::OutputUnsafe {
+                    path: "o".into(),
+                    reason: "is a link",
+                },
+                "output 'o': is a link",
+            ),
+            (
+                RunError::InputTooLarge { limit: 7 },
+                "input is larger than the supported maximum of 7 bytes",
+            ),
+            (
+                RunError::MemoryLimit {
+                    needed: 9,
+                    limit: 3,
+                },
+                "estimated working set of 9 bytes exceeds --memory-limit of 3 bytes",
+            ),
+            (
+                RunError::InvalidStream(krapfli::Error::Truncated),
+                &truncated,
+            ),
+            (RunError::OutOfMemory, "out of memory while reading input"),
+            (
+                RunError::NoCandidate,
+                "no verified candidate could be produced",
+            ),
+            (RunError::Worker("worker died"), "worker died"),
+        ];
+        for (error, text) in cases {
+            assert_eq!(error.to_string(), text);
+            let cli = CliError::from(error);
+            assert_eq!(cli.exit_code(), EXIT_RUNTIME);
+            assert!(cli.source().is_none());
+        }
+    }
+
+    #[test]
+    fn sources() {
+        assert_eq!(
+            RunError::io("open", None, io_err())
+                .source()
+                .unwrap()
+                .to_string(),
+            "gone"
+        );
+        let stream = RunError::InvalidStream(krapfli::Error::TrailingData);
+        assert_eq!(
+            stream.source().unwrap().to_string(),
+            krapfli::Error::TrailingData.to_string()
+        );
+        assert!(RunError::OutOfMemory.source().is_none());
+        assert_eq!(EXIT_RUNTIME, 1);
+        assert_eq!(EXIT_USAGE, 2);
+    }
+}

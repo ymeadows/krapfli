@@ -9,6 +9,8 @@ use crate::prefix::optimize::search_code_within;
 use crate::prefix::work::Work;
 use crate::prefix::{CodeEffort, MAX_CODE_LEN, optimal_code};
 
+#[cfg(test)]
+mod budget_tests;
 mod relabel;
 mod runs;
 

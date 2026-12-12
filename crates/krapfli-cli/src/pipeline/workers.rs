@@ -28,16 +28,14 @@ where
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<Option<T>>> = Mutex::new((0..count).map(|_| None).collect());
     let workers = threads.clamp(1, count.max(1));
-    let work = || {
-        loop {
-            let index = next.fetch_add(1, Ordering::Relaxed);
-            if index >= count {
-                return;
-            }
-            let value = f(index);
-            if let Some(slot) = lock(&results).get_mut(index) {
-                *slot = Some(value);
-            }
+    let work = || loop {
+        let index = next.fetch_add(1, Ordering::Relaxed);
+        if index >= count {
+            return;
+        }
+        let value = f(index);
+        if let Some(slot) = lock(&results).get_mut(index) {
+            *slot = Some(value);
         }
     };
     let mut failure: Option<RunError> = None;
@@ -73,6 +71,11 @@ where
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
 
@@ -83,5 +86,34 @@ mod tests {
             assert_eq!(out, (0..10).map(|i| i * i).collect::<Vec<_>>());
         }
         assert_eq!(map(0, 4, |i| i).unwrap(), Vec::<usize>::new());
+    }
+
+    #[test]
+    #[allow(
+        clippy::disallowed_macros,
+        reason = "the test provokes a worker panic on purpose"
+    )]
+    fn a_panicking_item_is_reported_as_a_worker_failure() {
+        let err = map(4, 2, |i| {
+            assert!(i != 2, "boom");
+            i
+        })
+        .unwrap_err();
+        assert!(matches!(err, RunError::Worker("a worker thread panicked")));
+    }
+
+    #[test]
+    fn lock_recovers_from_a_poisoned_mutex() {
+        let m = Mutex::new(5);
+        let joined = thread::scope(|s| {
+            s.spawn(|| {
+                let _guard = m.lock().unwrap();
+                panic!("poison");
+            })
+            .join()
+        });
+        assert!(joined.is_err());
+        assert!(m.is_poisoned());
+        assert_eq!(*lock(&m), 5);
     }
 }
