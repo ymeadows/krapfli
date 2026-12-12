@@ -2,8 +2,8 @@
 //! parse -> serialize (several option sets) -> decode equals the original,
 //! the reference accepts the serialized stream, and costs equal bits.
 use krapfli::ir::MetaBlock;
-use krapfli::{BlockEncoding, Limits, MetaBlockEnv, SerializeOptions};
-use krapfli_fuzz::{RefResult, ref_decode};
+use krapfli::{BlockEncoding, Limits, MetaBlockEnv};
+use krapfli_fuzz::{RefResult, assert_strongest_not_larger, ref_decode};
 use libfuzzer_sys::fuzz_target;
 
 const CAP: usize = 1 << 22;
@@ -17,10 +17,10 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let (_, traces) = krapfli::interpret::execute(&stream, &limits).expect("parsed IR executes");
-    for keep_codes in [true, false] {
-        for allow_uncompressed in [true, false] {
-            for refine_rounds in [0u8, 2] {
-                let opts = SerializeOptions { keep_codes, allow_uncompressed, refine_rounds, ..SerializeOptions::default() };
+    assert_strongest_not_larger(&stream);
+    for opts in krapfli_fuzz::options_for(data) {
+        {
+            {
                 let (bytes, reports) = krapfli::serialize_report(&stream, &opts)
                     .unwrap_or_else(|e| panic!("serialize failed {e:?} {opts:?}"));
                 let back = krapfli::decode(&bytes, &limits).expect("own decode of serialized");
