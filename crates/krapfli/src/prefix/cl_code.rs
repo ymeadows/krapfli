@@ -1,7 +1,8 @@
 //! Exact choice of the code length code (RFC 7932 section 3.5): a DP over
 //! the fixed storage order with the Kraft sum as state finds the complete
 //! code (lengths at most 5) minimizing its header bits plus token bits, for
-//! every `HSKIP`; the one-symbol form is compared as well.
+//! every `HSKIP`; the one-symbol form is compared as well. The DP runs
+//! backward from the last order position, so one table serves every `HSKIP`.
 
 use crate::checked;
 use crate::tables::{CODE_LENGTH_ORDER, NUM_CODE_LENGTH_SYMBOLS};
@@ -26,19 +27,28 @@ pub(crate) struct ClCode {
     pub(crate) data_bits: u64,
 }
 
-/// One DP cell: best cost and the length chosen to reach it.
+/// One DP cell: the cheapest completion from a state, and the length the
+/// state's position takes in it.
 #[derive(Debug, Clone, Copy)]
 struct Cell {
     cost: u64,
     len: u8,
-    from: u8,
 }
 
 const UNREACHED: Cell = Cell {
     cost: u64::MAX,
     len: 0,
-    from: 0,
 };
+
+/// States of the DP: Kraft sums `0..32` in units of 1/32 (a full sum ends the code).
+const SUMS: usize = 32;
+
+/// `cells[p][s]`: the cheapest header plus token bits of order positions
+/// `p..` when the lengths before `p` sum to `s` (in units of 1/32), and the
+/// length position `p` takes. The code ends at the position where the sum
+/// reaches 1, and every later symbol must be unused. One table serves every
+/// `HSKIP`, which only moves the first position.
+type Suffix = Vec<[Cell; SUMS]>;
 
 /// The code length code minimizing header plus token bits for `hist`, over
 /// every complete code with lengths at most 5, every `HSKIP`, and the
@@ -52,12 +62,13 @@ pub(crate) fn best_cl_code(hist: &[u32; NUM_CODE_LENGTH_SYMBOLS]) -> Option<ClCo
         [only] => single_cl_code(*only),
         _ => None,
     };
+    let table = suffix_table(hist)?;
     for hskip in [0u8, 2, 3] {
         let skipped = CODE_LENGTH_ORDER.iter().take(usize::from(hskip));
         if skipped.copied().any(|s| used.contains(&s)) {
             continue;
         }
-        if let Some(c) = complete_cl_code(hist, hskip)
+        if let Some(c) = complete_cl_code(&table, hist, hskip)
             && best.is_none_or(|b| c.header_bits.saturating_add(c.data_bits) < total(&b))
         {
             best = Some(c);
@@ -93,106 +104,79 @@ fn single_cl_code(only: usize) -> Option<ClCode> {
     })
 }
 
-/// One order position of the code length code DP.
-struct Position {
-    p: usize,
-    /// Tokens of this position's symbol.
-    count: u64,
-    /// No later position's symbol is used.
-    rest_unused: bool,
-}
-
-/// DP over order positions: `cells[p][s]` is the best cost after deciding
-/// positions before `p` with Kraft sum `s` (in units of 1/32).
-struct ClDp {
-    cells: Vec<[Cell; 33]>,
-    /// Best complete code: cost and its last written position.
-    best: Option<(u64, usize)>,
-}
-
-impl ClDp {
-    /// Gives `len` to the symbol at `at.p`, coming from sum `s` at cost `base`.
-    fn relax(&mut self, at: &Position, (s, base): (usize, u64), len: u8) -> Option<()> {
-        if len == 0 && at.count != 0 {
-            return Some(());
+/// The best cost from state `s` at position `p`, given the row of `p + 1`.
+fn best_cell(next: &[Cell; SUMS], s: usize, count: u64, rest_unused: bool) -> Cell {
+    let mut best = UNREACHED;
+    for len in 0..=5u8 {
+        if len == 0 && count != 0 {
+            continue;
         }
-        let add = if len == 0 { 0 } else { 32usize >> len };
+        let add = if len == 0 { 0 } else { SUMS >> len };
         let ns = s.saturating_add(add);
-        let complete = ns == 32 && len != 0;
-        if ns > 32 || (ns == 32 && !complete) || (complete && !at.rest_unused) {
-            return Some(());
+        let rest = if ns == SUMS && len != 0 && rest_unused {
+            0
+        } else if ns < SUMS {
+            next.get(ns).map_or(u64::MAX, |c| c.cost)
+        } else {
+            u64::MAX
+        };
+        if rest == u64::MAX {
+            continue;
         }
-        let header = u64::from(*CL_CODE_LENS.get(usize::from(len))?);
-        let cost = base
+        let header = u64::from(CL_CODE_LENS.get(usize::from(len)).copied().unwrap_or(0));
+        let cost = rest
             .saturating_add(header)
-            .saturating_add(at.count.saturating_mul(u64::from(len)));
-        let slot = self.cells.get_mut(at.p.saturating_add(1))?.get_mut(ns)?;
-        if cost < slot.cost {
-            *slot = Cell {
-                cost,
-                len,
-                from: u8::try_from(s).ok()?,
-            };
+            .saturating_add(count.saturating_mul(u64::from(len)));
+        if cost < best.cost {
+            best = Cell { cost, len };
         }
-        if complete && self.best.is_none_or(|(b, _)| cost < b) {
-            self.best = Some((cost, at.p));
-        }
-        Some(())
     }
+    best
+}
+
+/// The suffix table of `hist`.
+fn suffix_table(hist: &[u32; NUM_CODE_LENGTH_SYMBOLS]) -> Option<Suffix> {
+    let n = NUM_CODE_LENGTH_SYMBOLS;
+    let mut cells: Suffix = checked::filled(n.saturating_add(1), [UNREACHED; SUMS])?;
+    let mut rest_unused = true;
+    for p in (0..n).rev() {
+        let sym = *CODE_LENGTH_ORDER.get(p)?;
+        let count = u64::from(*hist.get(sym)?);
+        let next = *cells.get(p.saturating_add(1))?;
+        let row = cells.get_mut(p)?;
+        for (s, cell) in row.iter_mut().enumerate() {
+            *cell = best_cell(&next, s, count, rest_unused);
+        }
+        rest_unused = rest_unused && count == 0;
+    }
+    Some(cells)
 }
 
 /// The best complete code length code starting at order position `hskip`.
-fn complete_cl_code(hist: &[u32; NUM_CODE_LENGTH_SYMBOLS], hskip: u8) -> Option<ClCode> {
-    let n = NUM_CODE_LENGTH_SYMBOLS;
-    let start = usize::from(hskip);
-    let mut dp = ClDp {
-        cells: checked::filled(n.saturating_add(1), [UNREACHED; 33])?,
-        best: None,
-    };
-    *dp.cells.get_mut(start)?.get_mut(0)? = Cell {
-        cost: 0,
-        len: 0,
-        from: 0,
-    };
-    for p in start..n {
-        let sym = *CODE_LENGTH_ORDER.get(p)?;
-        let at = Position {
-            p,
-            count: u64::from(*hist.get(sym)?),
-            rest_unused: CODE_LENGTH_ORDER
-                .iter()
-                .skip(p.saturating_add(1))
-                .all(|&x| hist.get(x).is_some_and(|&h| h == 0)),
-        };
-        let row = *dp.cells.get(p)?;
-        let reached = row.iter().enumerate().filter(|(_, c)| c.cost != u64::MAX);
-        for (s, cell) in reached {
-            for len in 0..=5u8 {
-                dp.relax(&at, (s, cell.cost), len)?;
-            }
-        }
-    }
-    let (cost, last) = dp.best?;
-    rebuild_cl(&dp.cells, hist, (hskip, last), cost)
-}
-
-/// Recovers the code of the DP optimum ending at order position `last`.
-fn rebuild_cl(
-    dp: &[[Cell; 33]],
+fn complete_cl_code(
+    table: &Suffix,
     hist: &[u32; NUM_CODE_LENGTH_SYMBOLS],
-    (hskip, last): (u8, usize),
-    cost: u64,
+    hskip: u8,
 ) -> Option<ClCode> {
-    let mut lengths = [0u8; NUM_CODE_LENGTH_SYMBOLS];
-    let mut s = 32usize;
-    let mut p = last.saturating_add(1);
-    while p > usize::from(hskip) {
-        let cell = dp.get(p)?.get(s)?;
-        let sym = *CODE_LENGTH_ORDER.get(p.saturating_sub(1))?;
-        *lengths.get_mut(sym)? = cell.len;
-        s = usize::from(cell.from);
-        p = p.saturating_sub(1);
+    let start = usize::from(hskip);
+    let cost = table.get(start)?.first()?.cost;
+    if cost == u64::MAX {
+        return None;
     }
+    let mut lengths = [0u8; NUM_CODE_LENGTH_SYMBOLS];
+    let (mut s, mut p) = (0usize, start);
+    let last = loop {
+        let cell = table.get(p)?.get(s)?;
+        let sym = *CODE_LENGTH_ORDER.get(p)?;
+        *lengths.get_mut(sym)? = cell.len;
+        if cell.len != 0 {
+            s = s.saturating_add(SUMS >> cell.len);
+        }
+        if s >= SUMS {
+            break p;
+        }
+        p = p.saturating_add(1);
+    };
     let data_bits = lengths
         .iter()
         .zip(hist)
