@@ -14,8 +14,8 @@ use crate::dict::DictIndex;
 use crate::entropy::{exact_bits, optimize_entropy};
 use crate::meta::Stages;
 use crate::parse::{
-    DictMatcher, ParseConfig, ParseInputs, build_match_table, end_cache, meta_block_len,
-    rebase_start_cache, reparse_with,
+    DictMatcher, MatchSource, ParseConfig, SourcedInputs, build_match_table, end_cache,
+    meta_block_len, rebase_start_cache, reparse_sourced,
 };
 use crate::types::{Effort, Error};
 use krapfli::ir::{CompressedMetaBlock, MetaBlock, Stream};
@@ -24,6 +24,12 @@ use krapfli_lz::Config;
 
 /// Effort level from which the match finder runs in exact mode.
 const EXACT_MATCH_EFFORT: u32 = 100;
+
+/// Largest meta-block (in bytes) whose match table is built once and kept for
+/// all its parses (about 50 bytes per byte). Larger meta-blocks run the match
+/// finder again for every parse through a sliding window, which keeps memory
+/// bounded by the parse segment size.
+const TABLE_LIMIT: usize = 1 << 20;
 
 /// Optimizes every meta-block of `stream`, which must decode to `data`, then
 /// its meta-block structure (see [`crate::meta`]).
@@ -50,8 +56,7 @@ pub(crate) fn optimize_stream_with(
     if effort.level == 0 || data.is_empty() {
         return Ok(stream.clone());
     }
-    let decoded = krapfli::interpret(stream, &Limits::unlimited())?;
-    if decoded != data {
+    if krapfli::interpret(stream, &Limits::unlimited())? != data {
         return Err(Error::InvariantViolated(
             "stream does not decode to the data",
         ));
@@ -147,16 +152,23 @@ pub(crate) fn optimize_block(
 ) -> Result<[u32; 4], Error> {
     rebase_start_cache(mb, env, start_cache)?;
     let len = meta_block_len(mb, env)?;
-    let table = build_match_table(env, len, match_config(effort))?;
-    let inputs = ParseInputs {
+    let table = if len <= TABLE_LIMIT {
+        Some(build_match_table(env, len, match_config(effort))?)
+    } else {
+        None
+    };
+    let inputs = SourcedInputs {
         start_cache,
-        matches: &table,
+        matches: table.as_ref().map_or(
+            MatchSource::Finder(match_config(effort)),
+            MatchSource::Table,
+        ),
         dict: Some(dict),
     };
     let config = ParseConfig::from_effort(effort);
     let mut bits = exact_bits(mb, env)?;
     for _ in 0..rounds_for(effort) {
-        reparse_with(mb, env, &config, &inputs)?;
+        reparse_sourced(mb, env, &config, &inputs)?;
         optimize_entropy(mb, env, effort)?;
         let now = exact_bits(mb, env)?;
         if now >= bits {

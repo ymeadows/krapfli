@@ -29,14 +29,19 @@
 mod assemble;
 mod cand;
 mod codes;
+mod diag;
 mod dp;
+mod frontier;
 mod graph;
 mod layout;
 mod model;
 mod rebase;
 mod stream;
+#[cfg(test)]
+mod tests;
 mod verify;
 
+pub use diag::{Predicted, predict};
 pub use model::CostMode;
 pub use rebase::rebase_start_cache;
 pub use stream::reparse_stream;
@@ -44,7 +49,7 @@ pub use stream::reparse_stream;
 use crate::types::{Effort, Error, Outcome};
 use krapfli::ir::CompressedMetaBlock;
 use krapfli::{MetaBlockEnv, SerializeOptions, meta_block_cost};
-use krapfli_lz::{Config, MatchTable};
+use krapfli_lz::{Config, MatchTable, MatchWindow};
 use layout::{Layout, dictionary_refs, output_len, window_max};
 
 /// A static dictionary reference that reproduces the input at a position.
@@ -80,6 +85,29 @@ pub struct ParseInputs<'a> {
     pub dict: Option<&'a dyn DictMatcher>,
 }
 
+/// Where [`reparse_sourced`] reads match frontiers.
+#[derive(Debug, Clone, Copy)]
+pub enum MatchSource<'a> {
+    /// A table covering the meta-block (see [`build_match_table`]), reused
+    /// across calls.
+    Table(&'a MatchTable),
+    /// A match finder with this configuration (its distance clamped to the
+    /// window), run again by every parse through a sliding window, so memory
+    /// stays bounded by the segment size instead of the meta-block size.
+    Finder(Config),
+}
+
+/// Inputs of [`reparse_sourced`] besides the meta-block.
+#[derive(Clone, Copy)]
+pub struct SourcedInputs<'a> {
+    /// Distance cache at the start of the meta-block.
+    pub start_cache: [u32; 4],
+    /// Where match frontiers come from.
+    pub matches: MatchSource<'a>,
+    /// Optional static dictionary candidates.
+    pub dict: Option<&'a dyn DictMatcher>,
+}
+
 /// Parser settings. [`ParseConfig::from_effort`] picks them from an effort level.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ParseConfig {
@@ -99,8 +127,14 @@ pub struct ParseConfig {
     /// Extra bits charged to a symbol not used by the current statistics.
     pub missing_penalty: f64,
     /// Memory budget in bytes of the parse graph; `labels` is lowered (to at
-    /// least 1) so that `(len + 1) * labels` labels of 32 bytes fit.
+    /// least 1) so that `(segment + segment / 8 + 1) * labels` labels of 32
+    /// bytes fit.
     pub label_memory: usize,
+    /// Positions per parse segment (0: the whole meta-block). The parse runs
+    /// in segments of this many positions plus one eighth of lookahead, so its
+    /// memory is bounded by the segment size; decisions near a segment end
+    /// see at least the lookahead.
+    pub segment: usize,
 }
 
 impl ParseConfig {
@@ -108,8 +142,9 @@ impl ParseConfig {
     #[must_use]
     pub fn from_effort(effort: &Effort) -> Self {
         let (starts, labels, iterations, length_cap) = match effort.level {
-            0..=1 => (4, 1, 1, 150),
-            2..=10 => (8, 4, 1, 325),
+            0 => (4, 1, 1, 150),
+            1 => (4, 2, 1, 150),
+            2..=10 => (8, 4, 2, 325),
             11..=100 => (16, 8, 2, 1000),
             _ => (32, 16, 3, 4096),
         };
@@ -122,12 +157,18 @@ impl ParseConfig {
             cost_mode: CostMode::Shannon,
             missing_penalty: 2.0,
             label_memory: DEFAULT_LABEL_MEMORY,
+            segment: DEFAULT_SEGMENT,
         }
     }
 }
 
 /// Default memory budget of the parse graph: 1 GiB.
 pub const DEFAULT_LABEL_MEMORY: usize = 1 << 30;
+
+/// Default positions per parse segment: 64 KiB (about 15 MiB of parse
+/// memory at one label per position; 16 KiB segments already give the same
+/// parses as whole meta-blocks on the dev sample).
+pub const DEFAULT_SEGMENT: usize = 1 << 16;
 
 /// Output length of a compressed meta-block (dictionary references count
 /// their transformed length).
@@ -208,6 +249,24 @@ pub fn reparse_with(
     cfg: &ParseConfig,
     extra: &ParseInputs<'_>,
 ) -> Result<Outcome, Error> {
+    let sourced = SourcedInputs {
+        start_cache: extra.start_cache,
+        matches: MatchSource::Table(extra.matches),
+        dict: extra.dict,
+    };
+    reparse_sourced(mb, env, cfg, &sourced)
+}
+
+/// [`reparse_with`] with match frontiers from any [`MatchSource`].
+///
+/// # Errors
+/// As [`reparse_with`], plus match finder errors for [`MatchSource::Finder`].
+pub fn reparse_sourced(
+    mb: &mut CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    cfg: &ParseConfig,
+    extra: &SourcedInputs<'_>,
+) -> Result<Outcome, Error> {
     let opts = SerializeOptions {
         keep_codes: false,
         ..SerializeOptions::default()
@@ -236,7 +295,12 @@ pub fn reparse_with(
 
 /// The number of labels per position that fits the memory budget.
 fn labels_within(cfg: &ParseConfig, n: usize) -> usize {
-    let per_position = n
+    let span = if cfg.segment == 0 {
+        n
+    } else {
+        n.min(cfg.segment.saturating_add(cfg.segment / 8))
+    };
+    let per_position = span
         .saturating_add(1)
         .saturating_mul(core::mem::size_of::<graph::Label>());
     let fit = cfg
@@ -251,7 +315,7 @@ fn search(
     mb: &CompressedMetaBlock,
     env: &MetaBlockEnv<'_>,
     cfg: &ParseConfig,
-    extra: &ParseInputs<'_>,
+    extra: &SourcedInputs<'_>,
     lay: &Layout,
 ) -> Result<Option<(u64, CompressedMetaBlock)>, Error> {
     let opts = SerializeOptions {
@@ -272,26 +336,38 @@ fn search(
         labels: labels_within(cfg, lay.n),
         length_cap: cfg.length_cap.max(2),
         skip_len: cfg.skip_len.max(cfg.length_cap),
+        segment: cfg.segment,
     };
     let mut best: Option<(u64, CompressedMetaBlock)> = None;
     let mut source: Option<(CompressedMetaBlock, Layout)> = None;
-    for _ in 0..cfg.iterations.max(1) {
+    let iterations = cfg.iterations.max(1);
+    for iteration in 1..=iterations {
+        // Each parse reads block types and context maps from the meta-block
+        // its model comes from, so types renumbered by an earlier parse stay
+        // consistent.
         let (src, src_lay) = source.as_ref().map_or((mb, lay), |(m, l)| (m, l));
-        let cost_model = model::CostModel::build(src, src_lay, env, model_opts)?;
+        let cost_model = model::CostModel::build(src, env, model_opts)?;
         let inp = dp::DpInput {
             env: *env,
-            lay,
+            lay: src_lay,
             model: &cost_model,
-            table: extra.matches,
             dict: extra.dict,
             seed_dict: &seed_dict,
             start_cache: extra.start_cache,
             params,
         };
-        let plan = dp::run(&inp)?;
-        let cand = assemble::assemble(mb, lay, bytes, &plan)?;
+        let mut frontiers = frontiers(env, lay.n, extra.matches)?;
+        let plan = dp::run(&inp, &mut frontiers)?;
+        drop(frontiers);
+        let cand = assemble::assemble(src, src_lay, bytes, &plan)?;
         verify::replay(&cand, env, lay.n, extra.start_cache)?;
         let bits = meta_block_cost(&cand, env, &opts)?.total();
+        if iteration == iterations {
+            if best.as_ref().is_none_or(|(b, _)| bits < *b) {
+                best = Some((bits, cand));
+            }
+            break;
+        }
         if best.as_ref().is_none_or(|(b, _)| bits < *b) {
             best = Some((bits, cand.clone()));
         }
@@ -299,4 +375,30 @@ fn search(
         source = Some((cand, cand_lay));
     }
     Ok(best)
+}
+
+/// The frontier source of one parse of the meta-block of `len` bytes at `env.start`.
+fn frontiers<'a>(
+    env: &MetaBlockEnv<'a>,
+    len: usize,
+    matches: MatchSource<'a>,
+) -> Result<frontier::Frontiers<'a>, Error> {
+    match matches {
+        MatchSource::Table(t) => Ok(frontier::Frontiers::Table(t)),
+        MatchSource::Finder(config) => {
+            let end = env.start.saturating_add(len);
+            let data = env
+                .data
+                .get(..end)
+                .ok_or(Error::InvariantViolated("meta-block outside the data"))?;
+            let window = usize::try_from(window_max(env.window_bits)?).unwrap_or(usize::MAX);
+            let config = Config {
+                max_distance: config.max_distance.min(window),
+                ..config
+            };
+            Ok(frontier::Frontiers::Window(Box::new(MatchWindow::new(
+                data, env.start, config,
+            )?)))
+        }
+    }
 }

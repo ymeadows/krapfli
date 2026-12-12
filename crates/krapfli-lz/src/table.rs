@@ -7,8 +7,10 @@ use crate::{Config, Error, Match, MatchFinder};
 /// Frontiers for every position in `range`, stored as compressed sparse rows:
 /// `matches[offsets[k]..offsets[k + 1]]` is the frontier of position `range.start + k`.
 ///
-/// History before `range.start` is indexed (so matches may reach back into it) but
-/// not reported. Memory: 4 bytes per position in the range plus 8 bytes per match,
+/// History before `range.start` (from `range.start - max_distance` on) is indexed, so
+/// matches may reach back into it, but not reported. In exact and nice modes the
+/// result equals running the finder from position 0; in bounded mode the depth cut can
+/// differ because nodes older than the window are never in the tree. Memory: 4 bytes per position in the range plus 8 bytes per match,
 /// on top of the transient finder used while building.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchTable {
@@ -30,8 +32,12 @@ impl MatchTable {
         if range.start > range.end || range.end > data.len() {
             return Err(Error::OutOfRange);
         }
-        let mut finder = MatchFinder::new(data, config)?;
-        finder.skip(range.start)?;
+        // History older than the window can never match, so indexing starts
+        // `max_distance` bytes before the range.
+        let base = range.start.saturating_sub(config.max_distance);
+        let slice = data.get(base..).ok_or(Error::OutOfRange)?;
+        let mut finder = MatchFinder::new(slice, config)?;
+        finder.skip(range.start.saturating_sub(base))?;
         let count = range.end.saturating_sub(range.start);
         let mut offsets = Vec::new();
         offsets
@@ -45,7 +51,7 @@ impl MatchTable {
             offsets.push(end);
         }
         Ok(Self {
-            start: finder.position().saturating_sub(count),
+            start: base.saturating_add(finder.position()).saturating_sub(count),
             offsets,
             matches,
         })
