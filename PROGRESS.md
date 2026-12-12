@@ -62,21 +62,29 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 - `d194629` E-004 headroom analysis: modeling converged for a fixed parse, parse search saturates,
   estimated ceiling 2.2% to 2.4% median. Kick restart and boundary cuts added (e10 CPU now about 36x).
 
-## In flight (agents running as of Saturday, December 12, early afternoon)
+## Committed Saturday, December 12 (afternoon)
 
-- Skeptic review of the E-004 ceiling claim (may add files under `crates/krapfli-opt/examples/` only).
-- Optimizer crate lint migration, applying `docs/clippy-disallowed.patch` to `clippy.toml`, and getting
-  `scripts/check.sh` green. Output bytes must not change.
+- `d6bb63c` clippy disallowed lists on workspace-wide; `6829cc5` coverage and cross-decoder tests.
+- `f591b94` README.
+- `e481bef` E-006 tail fixes: quality 10 basin seed and from-scratch literal clustering at effort 10;
+  kick restart, basin restarts, and K-piece splits at effort 11 and up.
+- `bce969b` `--threads` is now honored inside the entropy stage (it used up to 8 threads before).
+- `48a7d25` lower-group finalists stop at their own tier (effort 10 CPU 55x to 46x on dev).
+- E-006 full-corpus numbers (snapshots 4 and 5): held-out medians 1.42% (e1, 4.3x), 1.82% (e5, 12.3x),
+  1.98% (e10, 42x). Zero failures, never larger than stock, monotone in effort.
+
+## In flight
+
+Nothing is running. No agents, no benchmarks.
 
 ## Next
 
-1. Integrate hand-backs: fmt, clippy `-D warnings`, tests, separate commits.
-2. Act on the skeptic's findings if any refute the ceiling; otherwise accept about 2% and record it.
-3. Done in E-006: the kick moved to effort 11 and up; effort 10 gained literal clustering and a
-   quality 10 basin seed; K-piece splits and basin restarts start at effort 11. Next: snapshot 4
-   on dev and held-out.
-4. Coverage and mutation thresholds per `docs/QUALITY_BASELINE.md`; rerun mutation shards; fuzz `ir_build`
-   needs a pruned corpus.
-5. README, final benchmark report with Pareto frontier, cross-decoder tests in the suite, browser decode test.
-6. Fresh adversarial audit of final claims (like `docs/AUDIT_E001.md`).
-7. Hard stop 9 pm Sunday, December 13, 2026. No extra usage. Pause on the 5-hour limit.
+1. Fresh adversarial audit of the final claims (README, E-006), like `docs/AUDIT_E001.md`.
+2. Final benchmark report with Pareto frontier; browser decode test.
+3. Mutation runs (optimizer crate, remaining core shards); prune the `ir_build` fuzz corpus and re-fuzz;
+   rerun full `scripts/check.sh`.
+4. Profiling and SIMD follow-ups per the user's instruction, if time permits.
+5. Decisions left for the user: the 3% median target is not met (ceiling about 2% to 2.4%); the 100%
+   function and critical-module line coverage targets need unreachable defensive branches removed or the
+   targets relaxed; a `LICENSE` file needs a copyright holder name.
+6. Hard stop 9 pm Sunday, December 13, 2026. No extra usage. Pause on the 5-hour limit.

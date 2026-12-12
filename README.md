@@ -84,15 +84,18 @@ are relative to the stock output size. CPU cost is relative to stock `brotli -q 
 
 | Split | Effort | Aggregate saving | Median saving | CPU cost |
 | --- | ---: | ---: | ---: | ---: |
-| Dev, all files | 1 | 2.43% | 1.54% | 4.6x |
-| Dev, all files | 5 | 3.09% | 1.95% | 12.6x |
-| Dev, files up to 4 MB | 10 | 2.47% | 2.19% | 19.9x |
-| Held-out, all files | 1 | 2.80% | 1.42% | 3.7x |
-| Held-out, all files | 5 | 3.72% | 1.74% | 10.5x |
-| Held-out, files up to 4 MB | 10 | (not recorded) | 1.87% | 17.6x |
+| Dev, all files | 1 | 2.43% | 1.54% | 4.8x |
+| Dev, all files | 5 | 3.20% | 1.99% | 13.0x |
+| Dev, files up to 4 MB | 10 | 2.74% | 2.34% | 46.4x |
+| Held-out, all files | 1 | 2.80% | 1.42% | 4.3x |
+| Held-out, all files | 5 | 3.86% | 1.82% | 12.3x |
+| Held-out, files up to 4 MB | 10 | 8.51% | 1.98% | 42.0x |
 
-These numbers are from experiment E-003 in `EXPERIMENTS.md`. In those runs there were zero
-failures, zero files larger than stock, and sizes were monotone in effort on every file.
+These numbers are from experiment E-006 in `EXPERIMENTS.md`. In those runs there were zero
+failures, zero files larger than stock, and no file grew when the effort was raised. The
+held-out aggregate at effort 10 is dominated by a few highly compressible files, so the
+median is the better summary. Effort 5 is the best trade for most uses: effort 10 adds about
+0.2 to 0.35 points of median for more than three times the CPU.
 
 The original goal was a 3% median saving. The measured ceiling for this architecture is
 about 2.2% to 2.4% median (E-004 and E-005), because Brotli's quality 11 encoder is already
