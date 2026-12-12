@@ -50,22 +50,32 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 - `a0ecd08` E-002: snapshot 2 (`third_party/build/krapfli-snap2/krapfli`) against stock `brotli -q 11`.
   Held-out median 1.2% (effort 1) and 1.8% (effort 10); dev 1.4% and 2.05%. Zero failures, zero worse.
 
-## In flight (agents running as of Saturday, December 12, about 1 am)
+## Committed Saturday, December 12 (through early afternoon)
 
-- Parser gains and peak memory (owns `crates/krapfli-opt/src/parse`, may edit `pipeline.rs`, `krapfli-lz`).
-- Optimizer crate test coverage (tests only, `crates/krapfli-opt`), includes a hang-guard test.
-- Critical-module mutation tests (tests only, `crates/krapfli` bit I/O, context, distance, validate; `krapfli-lz`).
-- `crates/krapfli-verified` plus Anneal proofs (owns that crate, `verification/`, VERIFICATION.md).
-  Uncommitted; its cross-check test did not compile at last check.
+- `53a18cb`, `fdd335f` mutation-killing and coverage tests; `0e84c4f` verified crate; `d62942b` verified
+  functions on the decode path and checked helpers in all crates except the optimizer.
+- `ee5b80f`, `c849c81` parser memory (sliding window, segmented DP) and speed; restarts.
+- `1074b31` bounded prefix code search; `36e4b7c` chained effort tiers (1, 5, 10), seed derivation and
+  dedupe, time and memory budgets.
+- `2aa9c3c` E-003 (snapshot 3, `third_party/build/krapfli-snap3/krapfli`): held-out medians 1.42% (e1, 3.7x CPU),
+  1.73% (e5, 10.5x), 1.87% (e10, 17.6x). Zero failures, never larger than stock `brotli -q 11`.
+- `d194629` E-004 headroom analysis: modeling converged for a fixed parse, parse search saturates,
+  estimated ceiling 2.2% to 2.4% median. Kick restart and boundary cuts added (e10 CPU now about 36x).
+
+## In flight (agents running as of Saturday, December 12, early afternoon)
+
+- Skeptic review of the E-004 ceiling claim (may add files under `crates/krapfli-opt/examples/` only).
+- Optimizer crate lint migration, applying `docs/clippy-disallowed.patch` to `clippy.toml`, and getting
+  `scripts/check.sh` green. Output bytes must not change.
 
 ## Next
 
-1. Integrate each agent hand-back: fmt, clippy `-D warnings`, tests, separate commit.
-2. After the parser work lands: snapshot 3, rerun E-002 runs as E-003, adversarial audit of the claims.
-3. Peak memory (2.7 GB at effort 1 on the largest dev file) and time/memory budgets in the optimizer API.
-4. Recalibrate effort presets (effort 1 is about 5x q11 CPU, effort 10 about 60x to 80x).
-5. Apply `docs/proposed-clippy-disallowed.toml` (145 non-test sites); get `scripts/check.sh` green.
-6. Coverage and mutation thresholds (see `docs/QUALITY_BASELINE.md`); rerun mutation shards.
-7. Integrate `krapfli-verified` into the core crate.
-8. README, final benchmark report with Pareto frontier, cross-decoder tests, browser decode test.
-9. Hard stop 9 pm Sunday, December 13, 2026. No extra usage. Pause on the 5-hour limit.
+1. Integrate hand-backs: fmt, clippy `-D warnings`, tests, separate commits.
+2. Act on the skeptic's findings if any refute the ceiling; otherwise accept about 2% and record it.
+3. Decide whether the effort 10 kick restart is worth its CPU (23x to 36x for +0.04 points); snapshot 4
+   and E-005 on dev and held-out.
+4. Coverage and mutation thresholds per `docs/QUALITY_BASELINE.md`; rerun mutation shards; fuzz `ir_build`
+   needs a pruned corpus.
+5. README, final benchmark report with Pareto frontier, cross-decoder tests in the suite, browser decode test.
+6. Fresh adversarial audit of final claims (like `docs/AUDIT_E001.md`).
+7. Hard stop 9 pm Sunday, December 13, 2026. No extra usage. Pause on the 5-hour limit.
