@@ -194,7 +194,11 @@ fn best_split(
     // price gives), so memory holds at most that many splits plus one.
     let top = ctx.plan.split_top.max(1);
     let mut cuts: Vec<Cut> = Vec::new();
-    for at in candidate_cuts(mb, ctx.plan.split_candidates) {
+    let mut ats = candidate_cuts(mb, ctx.plan.split_candidates);
+    ats.extend(super::cuts::boundary_cuts(mb, ctx.plan.split_candidates));
+    ats.sort_unstable();
+    ats.dedup();
+    for at in ats {
         if let Some(cut) = price_cut(mb, at, start, ctx)? {
             let slot = cuts.partition_point(|c| c.bits <= cut.bits);
             if slot < top {

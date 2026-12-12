@@ -20,8 +20,13 @@ pub(crate) struct Tier {
     /// Parse and entropy rounds per meta-block (the loop also stops at the
     /// first round without an exact gain).
     pub(crate) rounds: u32,
-    /// Perturbation restarts per meta-block.
+    /// Restarts per meta-block. The first one is a code-length kick (see
+    /// [`crate::pipeline`]) when `kick` is set, the others perturbation
+    /// restarts.
     pub(crate) restarts: u32,
+    /// Whether the first restart re-parses under the code lengths of the
+    /// converged statistics instead of perturbed costs.
+    pub(crate) kick: bool,
     /// Effort level of the meta-block structure stage, if it runs.
     pub(crate) structure: Option<u32>,
 }
@@ -46,6 +51,7 @@ pub(crate) fn of(level: u32) -> Tier {
             entropy_level: 1,
             rounds: 1,
             restarts: 0,
+            kick: false,
             structure: None,
         },
         2..=5 => Tier {
@@ -53,13 +59,15 @@ pub(crate) fn of(level: u32) -> Tier {
             entropy_level: 1,
             rounds: 1,
             restarts: 1,
+            kick: true,
             structure: None,
         },
         6..=10 => Tier {
             parse_level: 10,
             entropy_level: 10,
             rounds: 1,
-            restarts: 0,
+            restarts: 1,
+            kick: true,
             structure: Some(10),
         },
         11..=100 => Tier {
@@ -67,6 +75,7 @@ pub(crate) fn of(level: u32) -> Tier {
             entropy_level: 100,
             rounds: 4,
             restarts: 2,
+            kick: true,
             structure: Some(100),
         },
         _ => Tier {
@@ -74,6 +83,7 @@ pub(crate) fn of(level: u32) -> Tier {
             entropy_level: level,
             rounds: 8,
             restarts: 4,
+            kick: true,
             structure: Some(level),
         },
     }

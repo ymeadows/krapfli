@@ -184,3 +184,38 @@ Files up to 4 MB:
   Efforts 5 and 10 are never larger than either baseline.
 - Peak memory at effort 1 fell from 2.7 GB to under 1 GB on the largest files.
 - The 3% median target is still not met. A headroom analysis is in progress.
+
+## E-004: headroom accounting (December 12, 2026)
+
+**Question.** Tuning stalled near a 2% median. Which component could supply the missing
+point toward 3%?
+
+**Method.** 12 dev files at the effort 10 result, each a single meta-block. Actual bits per
+component from `serialize_detailed` with the strongest options. Lower bounds are empirical
+entropies with ideal fractional code lengths and free headers, with the parse held fixed.
+Tools: `crates/krapfli-opt/examples/headroom.rs`, `fixed_parse.rs`, `restart_eval.rs`.
+
+**Where the bits go** (median share of file bits): distance extra bits 29.2%, command
+symbols 22.3%, literal payload 18.7%, distance symbols 18.0%, insert and copy extra bits
+2.6%, all headers 1.9%. Extra bits (36.6% in total) are fixed by the parse.
+
+**Findings.**
+- With the parse fixed, modeling has converged. Running the entropy stage at level 100
+  twice on the effort 10 parse gains 0.00% median and at most 0.13%.
+- The optimistic free-header gap is 5.3% of file bits, but about 0.7 points of it is Huffman
+  integer loss that prefix codes cannot remove, about 2 points is literal clustering that can
+  only be won by paying for more trees, and the rest is header bits that cannot all vanish.
+- Of the effort 10 gain over q11, about 0.5 points come from the entropy stage and
+  serialization and about 1.4 points from the parse.
+- Parse search saturates: effort 100 adds 0.17 points median over effort 10 at about 5 times
+  the CPU, and effort 1000 adds 0 to 0.3 points more at about 6,000 times q11 CPU.
+
+**Kept from this round.** A code-length "kick" restart (reparse under the integer code
+lengths of the converged statistics) and meta-block cut candidates at block-type
+boundaries. On 31 dev files the median went from 1.80% to 1.90% at effort 5 at the same
+CPU, and from 1.95% to 1.99% at effort 10 with CPU rising from about 23x to about 36x q11.
+
+**Conclusion.** A 3% median over stock `brotli -q 11` is not reachable with this
+architecture inside the Brotli format. The estimated ceiling is about 2.2% to 2.4% median at
+extreme CPU. This estimate comes from dev files and one analysis; it has not been
+independently reviewed.

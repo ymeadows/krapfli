@@ -17,7 +17,7 @@ use crate::dict::DictIndex;
 use crate::entropy::{exact_bits, optimize_entropy};
 use crate::meta::Stages;
 use crate::parse::{
-    DictMatcher, MatchSource, ParseConfig, SourcedInputs, build_match_table, end_cache,
+    CostMode, DictMatcher, MatchSource, ParseConfig, SourcedInputs, build_match_table, end_cache,
     meta_block_len, rebase_start_cache, reparse_sourced,
 };
 use crate::tier::{self, Tier};
@@ -324,9 +324,15 @@ fn refine(
 const PERTURB_SCALE: f64 = 0.15;
 
 /// Parser settings of the restarts of a tier: each starts from the
-/// converged block, parses once under perturbed symbol costs (seeded by
-/// `Effort::seed`, the restart, and the block position) to leave the local
-/// optimum, and is refined again; the smallest result is kept.
+/// converged block, parses once under other symbol costs to leave the local
+/// optimum (always taken, even if larger), and is refined again; the
+/// smallest result is kept. The first restart of a tier with `kick` prices
+/// symbols by the code lengths of an optimal prefix code of the converged
+/// statistics (the integer costs the serializer really pays) instead of
+/// their Shannon costs: on the effort 10 results of 11 dev files this kick
+/// beat a 5% perturbation on 10 and one more plain round on all 11. The
+/// other restarts perturb the costs (seeded by `Effort::seed`, the restart,
+/// and the block position).
 fn restarts(effort: &Effort, tier: &Tier, config: &ParseConfig, start: usize) -> Vec<ParseConfig> {
     let position = u64::try_from(start).unwrap_or(u64::MAX);
     (1..=tier.restarts)
@@ -334,9 +340,17 @@ fn restarts(effort: &Effort, tier: &Tier, config: &ParseConfig, start: usize) ->
             let seed = effort.seed
                 ^ position.rotate_left(17)
                 ^ u64::from(k).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-            ParseConfig {
-                perturb: Some((seed, PERTURB_SCALE)),
-                ..*config
+            if k == 1 && tier.kick {
+                ParseConfig {
+                    cost_mode: CostMode::CodeLengths,
+                    perturb: Some((seed, 0.0)),
+                    ..*config
+                }
+            } else {
+                ParseConfig {
+                    perturb: Some((seed, PERTURB_SCALE)),
+                    ..*config
+                }
             }
         })
         .collect()
@@ -391,5 +405,24 @@ mod tests {
         assert_eq!(seeds(&a), seeds(&b));
         assert_ne!(seeds(&a), seeds(&c));
         assert_ne!(seeds(&a), seeds(&d));
+    }
+
+    #[test]
+    fn first_restart_is_a_code_length_kick() {
+        let effort = |level| Effort { level, seed: 3 };
+        let config = ParseConfig::from_effort(&effort(10));
+        let run = |e: Effort| restarts(&e, &tier::of(e.level), &config, 0);
+        for level in [5, 10, 100, 1000] {
+            let r = run(effort(level));
+            let first = r.first().unwrap();
+            assert_eq!(first.cost_mode, CostMode::CodeLengths);
+            // Taken even if larger, but with unperturbed costs.
+            assert_eq!(first.perturb.map(|p| p.1), Some(0.0));
+            for later in r.iter().skip(1) {
+                assert_eq!(later.cost_mode, config.cost_mode);
+                assert_eq!(later.perturb.map(|p| p.1), Some(PERTURB_SCALE));
+            }
+        }
+        assert_eq!(run(effort(1)), Vec::<ParseConfig>::new());
     }
 }
