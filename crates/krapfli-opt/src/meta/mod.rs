@@ -22,8 +22,9 @@ mod search;
 pub mod surgery;
 mod window;
 
+use crate::budget::Budget;
 use crate::parse::{DictMatcher, end_cache, rebase_start_cache};
-use crate::pipeline::{optimize_block, optimize_stream_with, smaller};
+use crate::pipeline::{Ctx as BlockCtx, optimize_block, optimize_stream_with, smaller};
 use crate::types::{Effort, Error};
 use krapfli::ir::{MetaBlock, Stream};
 use krapfli::{Limits, MetaBlockEnv};
@@ -34,9 +35,10 @@ use search::{Ctx, Item, Plan};
 pub struct Stages {
     /// Run the meta-block structure stage (merging, splitting, window).
     pub structure: bool,
-    /// At effort levels above 1, also run the level-1 pipeline; if it is
-    /// smaller, run the higher level again from its result and keep the
-    /// smallest, so a higher level is never larger than level 1.
+    /// At effort levels above 1, first run the lower tiers (level 1 and the
+    /// other presets below the level), each from the previous result, so a
+    /// higher level is never larger than level 1 or any lower preset.
+    /// Without it only the tier of the level runs.
     pub level_one_guard: bool,
 }
 
@@ -74,6 +76,23 @@ pub fn restructure(
     effort: &Effort,
     dict: &dyn DictMatcher,
 ) -> Result<Stream, Error> {
+    let budget = Budget::unlimited();
+    let ctx = BlockCtx {
+        dict,
+        budget: &budget,
+    };
+    restructure_with(stream, data, effort, effort, &ctx)
+}
+
+/// [`restructure`] searching with the plan of `plan_effort` and re-optimizing
+/// changed meta-blocks at `effort`, under the limits of `block_ctx`.
+pub(crate) fn restructure_with(
+    stream: &Stream,
+    data: &[u8],
+    plan_effort: &Effort,
+    effort: &Effort,
+    block_ctx: &BlockCtx<'_>,
+) -> Result<Stream, Error> {
     let (_, traces) = krapfli::interpret::execute(stream, &Limits::unlimited())?;
     let items: Vec<Item> = stream
         .meta_blocks
@@ -94,7 +113,7 @@ pub fn restructure(
             level: 1,
             seed: effort.seed,
         },
-        plan: Plan::for_effort(effort),
+        plan: Plan::for_effort(plan_effort),
     };
     let items = if ctx.plan.merge {
         search::merge_pass(items, &ctx)?
@@ -102,7 +121,7 @@ pub fn restructure(
         items
     };
     let items = search::split_pass(items, &ctx)?;
-    let mut out = finalize(items, &ctx, effort, dict)?;
+    let mut out = finalize(items, &ctx, effort, block_ctx)?;
     if let Some(lowered) = window::lower(&out, data) {
         out = smaller(out, lowered)?;
     }
@@ -115,13 +134,19 @@ pub fn restructure(
     Ok(out)
 }
 
+/// `stream` with the cheapest window header (16 bits) if that is not yet
+/// used and still decodes to `data`.
+pub(crate) fn lower_window(stream: &Stream, data: &[u8]) -> Option<Stream> {
+    window::lower(stream, data)
+}
+
 /// Re-optimizes the changed meta-blocks and repairs the short distance
 /// codes of the others, chaining the distance cache through the stream.
 fn finalize(
     items: Vec<Item>,
     ctx: &Ctx<'_>,
     effort: &Effort,
-    dict: &dyn DictMatcher,
+    block_ctx: &BlockCtx<'_>,
 ) -> Result<Stream, Error> {
     let mut cache = krapfli::distance::DistanceCache::default().0;
     let mut meta_blocks = Vec::with_capacity(items.len());
@@ -133,7 +158,7 @@ fn finalize(
                 window_bits: ctx.window_bits,
             };
             cache = match item.caches {
-                _ if item.dirty => optimize_block(mb, &env, effort, (cache, dict))?,
+                _ if item.dirty => optimize_block(mb, &env, effort, cache, block_ctx)?,
                 Some((before, after)) if before == cache => after,
                 _ => {
                     rebase_start_cache(mb, &env, cache)?;

@@ -5,8 +5,23 @@
 //! (smallest window whose backward limit `2^w - 16` covers the input, at most
 //! 24) and the input size as the size hint. In recompress mode the input
 //! stream itself comes first. The library default (lgwin 22, no size hint) is
-//! always added as a second guarantee, unoptimized at effort 1. Higher effort
-//! adds more reference parameter choices.
+//! a second guarantee; higher effort adds more reference parameter choices.
+//!
+//! # Seeds without a second encoder run
+//!
+//! At quality 11 the reference encoder ignores the size hint, and for two
+//! windows that both cover the input it makes the same choices as long as the
+//! stream holds one meta-block: the window only bounds distances (which the
+//! input already does), sets the input block size (the whole input is one
+//! block below 128 KiB, and 256 KiB blocks from lgwin 18 up), and sets when a
+//! meta-block is flushed early (`2^(w-2)` literals or commands, a threshold
+//! that only grows with the window, so a stream without an early flush at the
+//! smaller window has none at the larger one either). Such a seed is
+//! therefore derived from the stock seed by rewriting the window header
+//! ([`Derive::Window`]); the pipeline falls back to the encoder (or, at
+//! effort 1, skips the seed) when the stock stream has more than one
+//! meta-block. The test `derived_windows_match_the_encoder` checks this
+//! against the encoder.
 
 use crate::checked;
 use core::num::NonZeroUsize;
@@ -43,6 +58,19 @@ pub enum SeedKind {
     },
 }
 
+impl SeedKind {
+    /// The window size exponent the seed declares, if fixed by the plan.
+    #[must_use]
+    pub fn lgwin(&self) -> Option<u8> {
+        match self {
+            Self::Original => None,
+            #[cfg(feature = "cref")]
+            Self::Reference(p) => Some(p.lgwin),
+            Self::Builtin { lgwin } => Some(*lgwin),
+        }
+    }
+}
+
 /// Why a seed is in the plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -56,6 +84,20 @@ pub enum Role {
     Extra,
 }
 
+/// Whether a seed can be produced without running the encoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Derive {
+    /// Always run the encoder (or build the stream) as `kind` says.
+    Never,
+    /// Rewrite the window header of the stock seed (valid when that stream
+    /// has at most one meta-block; see the module docs); otherwise run the
+    /// encoder if `encode` is set, else skip the seed.
+    Window {
+        /// Run the encoder when the stream cannot be derived.
+        encode: bool,
+    },
+}
+
 /// A named seed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seed {
@@ -67,10 +109,14 @@ pub struct Seed {
     pub role: Role,
     /// Whether the optimizers run on this seed (otherwise it is only a fallback).
     pub optimize: bool,
+    /// The lowest effort preset (1, 5, 100, or 1000) whose plan has this
+    /// seed. The best screened seed of each group up to the effort gets the
+    /// full effort, so a higher effort never loses a lower effort's choice.
+    pub group: u32,
+    /// Whether it can be produced without the encoder.
+    pub derive: Derive,
 }
 
-/// Largest input for which the library default fallback is always added.
-const FALLBACK_MAX_LEN: usize = 64 << 20;
 /// Largest size hint the stock command line passes.
 const MAX_SIZE_HINT: u64 = 1 << 30;
 
@@ -81,8 +127,24 @@ pub fn stock_size_hint(len: usize) -> Option<u64> {
     (len > 0).then_some(len.min(MAX_SIZE_HINT))
 }
 
+/// The parameters that change the stream: the size hint does not at quality
+/// 10 and 11 (the reference encoder reads it only below quality 10).
+fn same_output(a: &SeedKind, b: &SeedKind) -> bool {
+    match (a, b) {
+        #[cfg(feature = "cref")]
+        (SeedKind::Reference(x), SeedKind::Reference(y)) if x.quality >= 10 => {
+            let plain = |p: &krapfli_cref::Params| krapfli_cref::Params {
+                size_hint: None,
+                ..(*p).clone()
+            };
+            plain(x) == plain(y)
+        }
+        _ => a == b,
+    }
+}
+
 fn add(seeds: &mut Vec<Seed>, seed: Seed) {
-    if !seeds.iter().any(|s| s.kind == seed.kind) {
+    if !seeds.iter().any(|s| same_output(&s.kind, &seed.kind)) {
         seeds.push(seed);
     }
 }
@@ -112,6 +174,8 @@ pub fn plan(len: usize, effort: u32, cap: u8, original_window: Option<u8>) -> Ve
             kind: SeedKind::Original,
             role: Role::Original,
             optimize: true,
+            group: 1,
+            derive: Derive::Never,
         });
     }
     #[cfg(feature = "cref")]
@@ -123,14 +187,14 @@ pub fn plan(len: usize, effort: u32, cap: u8, original_window: Option<u8>) -> Ve
 
 #[cfg(not(feature = "cref"))]
 fn builtin_seeds(seeds: &mut Vec<Seed>, len: usize, effort: u32, cap: u8) {
-    let mut windows = vec![(covering_lgwin(len), Role::StockCli, true)];
-    if len <= FALLBACK_MAX_LEN || effort >= 10 {
-        windows.push((DEFAULT_LGWIN, Role::LibraryDefault, effort >= 10));
+    let mut windows = Vec::from([
+        (covering_lgwin(len), Role::StockCli, 1),
+        (DEFAULT_LGWIN, Role::LibraryDefault, 5),
+    ]);
+    if effort >= 2 {
+        windows.push((MAX_LGWIN, Role::Extra, 5));
     }
-    if effort >= 10 {
-        windows.push((MAX_LGWIN, Role::Extra, true));
-    }
-    for (w, role, optimize) in windows {
+    for (w, role, group) in windows {
         let lgwin = w.min(cap).max(MIN_LGWIN);
         add(
             seeds,
@@ -138,7 +202,9 @@ fn builtin_seeds(seeds: &mut Vec<Seed>, len: usize, effort: u32, cap: u8) {
                 label: format!("builtin lgwin{lgwin}"),
                 kind: SeedKind::Builtin { lgwin },
                 role,
-                optimize,
+                optimize: effort >= group,
+                group,
+                derive: Derive::Never,
             },
         );
     }
@@ -147,8 +213,8 @@ fn builtin_seeds(seeds: &mut Vec<Seed>, len: usize, effort: u32, cap: u8) {
 #[cfg(feature = "cref")]
 mod reference {
     use super::{
-        DEFAULT_LGWIN, FALLBACK_MAX_LEN, MAX_LGWIN, MIN_LGWIN, Role, Seed, SeedKind, add,
-        covering_lgwin, stock_size_hint,
+        DEFAULT_LGWIN, Derive, MAX_LGWIN, MIN_LGWIN, Role, Seed, SeedKind, add, covering_lgwin,
+        stock_size_hint,
     };
     use krapfli_cref::{Mode, Params};
 
@@ -167,54 +233,87 @@ mod reference {
         }
     }
 
-    fn push(seeds: &mut Vec<Seed>, len: usize, spec: Spec, cap: u8, how: (Role, bool)) {
-        let (role, optimize) = how;
+    /// How a seed is placed in the plan.
+    struct How {
+        role: Role,
+        optimize: bool,
+        group: u32,
+        /// Run the encoder when the seed cannot be derived.
+        encode: bool,
+    }
+
+    fn push(seeds: &mut Vec<Seed>, len: usize, spec: Spec, cap: u8, how: &How) {
         let p = params(len, spec, cap);
-        let text = match role {
+        let text = match how.role {
             Role::StockCli => format!("stock cli q11 lgwin{}", p.lgwin),
             Role::LibraryDefault => format!("library default q11 lgwin{}", p.lgwin),
             Role::Original | Role::Extra => label(p.lgwin, spec.1, spec.2, spec.3),
         };
+        // Same parameters as the stock command line except a window that
+        // also covers the input: derivable from the stock seed.
+        let derivable = how.role != Role::StockCli
+            && spec.1 == Mode::Generic
+            && spec.2 == 0
+            && p.lgwin >= covering_lgwin(len).min(cap).max(MIN_LGWIN);
         add(
             seeds,
             Seed {
                 label: text,
                 kind: SeedKind::Reference(Box::new(p)),
-                role,
-                optimize,
+                role: how.role,
+                optimize: how.optimize,
+                group: how.group,
+                derive: if derivable {
+                    Derive::Window { encode: how.encode }
+                } else {
+                    Derive::Never
+                },
             },
         );
     }
 
     pub(super) fn extend(seeds: &mut Vec<Seed>, len: usize, effort: u32, cap: u8) {
         let covering = covering_lgwin(len);
+        let stock = How {
+            role: Role::StockCli,
+            optimize: true,
+            group: 1,
+            encode: true,
+        };
         // The stock command line: size-derived window plus the size hint.
-        push(
-            seeds,
-            len,
-            (covering, Mode::Generic, 0, true),
-            cap,
-            (Role::StockCli, true),
-        );
-        // The library default window, so the output is never larger than either
-        // definition of "quality 11 default".
-        if len <= FALLBACK_MAX_LEN || effort >= 10 {
-            let spec = (DEFAULT_LGWIN, Mode::Generic, 0, false);
-            push(seeds, len, spec, cap, (Role::LibraryDefault, effort >= 10));
+        push(seeds, len, (covering, Mode::Generic, 0, true), cap, &stock);
+        // The library default window, so the output is never larger than
+        // either definition of "quality 11 default". At effort 1 it is only
+        // added when it can be derived without a second encoder run.
+        let library = How {
+            role: Role::LibraryDefault,
+            optimize: effort >= 2,
+            group: 5,
+            encode: effort >= 2,
+        };
+        let spec = (DEFAULT_LGWIN, Mode::Generic, 0, false);
+        push(seeds, len, spec, cap, &library);
+        let mut specs: Vec<(Spec, u32)> = Vec::new();
+        if effort >= 2 {
+            // Up to 4 MiB this is derived from the stock seed and optimized
+            // only once with it; above, the larger window can change where
+            // the encoder ends meta-blocks.
+            specs.push(((MAX_LGWIN, Mode::Generic, 0, false), 5));
         }
-        let mut specs: Vec<Spec> = Vec::new();
-        if effort >= 10 {
-            specs.push((MAX_LGWIN, Mode::Generic, 0, false));
-            specs.push((covering, Mode::Generic, 0, false));
-        }
-        if effort >= 100 {
+        if effort >= 11 {
             tier_100(&mut specs, covering);
         }
-        if effort >= 1000 {
+        if effort >= 101 {
             tier_1000(&mut specs, covering);
         }
-        for spec in specs {
-            push(seeds, len, spec, cap, (Role::Extra, true));
+        for (spec, group) in specs {
+            let extra = How {
+                role: Role::Extra,
+                optimize: true,
+                group,
+                encode: true,
+            };
+            push(seeds, len, spec, cap, &extra);
         }
     }
 
@@ -230,21 +329,22 @@ mod reference {
 
     const MODES: [Mode; 3] = [Mode::Generic, Mode::Text, Mode::Font];
 
-    fn tier_100(specs: &mut Vec<Spec>, covering: u8) {
+    fn tier_100(specs: &mut Vec<(Spec, u32)>, covering: u8) {
         for win in [DEFAULT_LGWIN, covering, MAX_LGWIN] {
-            specs.extend(MODES.iter().map(|&m| (win, m, 0, false)));
+            specs.extend(MODES.iter().map(|&m| ((win, m, 0, false), 100)));
         }
-        specs.extend([16, 18, 20, 22, 24].map(|lb| (DEFAULT_LGWIN, Mode::Generic, lb, false)));
-        specs.push((DEFAULT_LGWIN, Mode::Generic, 0, true));
+        specs.extend(
+            [16, 18, 20, 22, 24].map(|lb| ((DEFAULT_LGWIN, Mode::Generic, lb, false), 100)),
+        );
     }
 
-    fn tier_1000(specs: &mut Vec<Spec>, covering: u8) {
+    fn tier_1000(specs: &mut Vec<(Spec, u32)>, covering: u8) {
         for win in 16..=MAX_LGWIN {
-            specs.extend(MODES.iter().map(|&m| (win, m, 0, false)));
+            specs.extend(MODES.iter().map(|&m| ((win, m, 0, false), 1000)));
         }
         for win in [covering, DEFAULT_LGWIN, MAX_LGWIN] {
             for mode in [Mode::Generic, Mode::Text] {
-                specs.extend([16, 18, 20, 24].map(|lb| (win, mode, lb, false)));
+                specs.extend([16, 18, 20, 24].map(|lb| ((win, mode, lb, false), 1000)));
             }
         }
     }

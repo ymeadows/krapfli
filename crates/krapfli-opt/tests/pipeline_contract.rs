@@ -176,10 +176,10 @@ fn hang_guard_on_ten_kib_inputs() {
 }
 
 /// Bytes whose first 40 of every 64 are a ramp and the rest random. On this
-/// input the level-10 per-block pipeline alone ends one byte larger than
-/// level 1, so the level-one guard must take over.
+/// input the level-10 tier alone ends 18 bytes larger than level 1, so the
+/// level-one guard must take over.
 fn ramp_with_noise() -> Vec<u8> {
-    let mut rng = ir_gen::Rng::new(30);
+    let mut rng = ir_gen::Rng::new(38);
     let n = 2000 + rng.range(0, 30000) as usize;
     (0..n)
         .map(|i| {

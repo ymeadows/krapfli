@@ -310,7 +310,9 @@ fn output_is_deterministic_across_runs_and_thread_counts() {
     let dir = Scratch::new();
     let data = fs::read(corpus("alice29.txt")).unwrap();
     let input = dir.path("part.txt");
-    fs::write(&input, &data[..30_000]).unwrap();
+    // Effort 100 has many seeds, screening on several threads, and two
+    // finalists; 8 KB keeps all of that while staying fast under coverage.
+    fs::write(&input, &data[..8_000]).unwrap();
     let mut outputs = Vec::new();
     for (i, threads) in ["1", "4", "4", "2"].into_iter().enumerate() {
         let out = dir.path(&format!("det{i}.br"));

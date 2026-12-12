@@ -56,6 +56,24 @@ impl RunSummary<'_> {
             .and_then(|r| r.seed_bytes)
     }
 
+    /// The baselines the output is guaranteed not to exceed: those whose
+    /// unmodified stream was produced, verified, and kept as a candidate.
+    fn guarantees(&self) -> Json {
+        let names = self
+            .reports
+            .iter()
+            .filter(|r| r.seed_bytes.is_some())
+            .filter_map(|r| match r.role {
+                Role::Original => Some("input-stream"),
+                Role::StockCli => Some("stock-cli-q11"),
+                Role::LibraryDefault => Some("library-default-q11-lgwin22"),
+                Role::Extra => None,
+            })
+            .map(|n| Json::Str(n.to_string()))
+            .collect();
+        Json::Arr(names)
+    }
+
     fn baseline_bytes(&self) -> Option<usize> {
         self.baseline().and_then(|r| r.seed_bytes)
     }
@@ -88,6 +106,7 @@ fn status_text(status: &Status) -> (&'static str, Option<&str>) {
     match status {
         Status::Verified => ("verified", None),
         Status::SkippedTimeLimit => ("skipped-time-limit", None),
+        Status::Skipped(why) => ("skipped", Some(*why)),
         Status::Failed(msg) => ("failed", Some(msg.as_str())),
     }
 }
@@ -103,6 +122,10 @@ fn candidate_json(r: &CandidateReport) -> Json {
             detail.map_or(Json::Null, |d| Json::Str(d.to_string())),
         ),
         ("seed_bytes", opt_uint(r.seed_bytes)),
+        ("derived", Json::Bool(r.derived)),
+        ("duplicate_of", opt_uint(r.duplicate_of)),
+        ("screened_bytes", opt_uint(r.screened_bytes)),
+        ("finalist", Json::Bool(r.finalist)),
         ("best_bytes", opt_uint(r.best_bytes)),
         ("optimized", Json::Bool(r.optimized)),
         ("note", r.note.clone().map_or(Json::Null, Json::Str)),
@@ -141,6 +164,7 @@ pub fn stats_json(s: &RunSummary<'_>) -> String {
         ("baseline_bytes", opt_uint(s.baseline_bytes())),
         ("baseline_source", baseline_source),
         ("lgwin22_bytes", opt_uint(s.library_default_bytes())),
+        ("guarantees", s.guarantees()),
         ("output_bytes", uint(s.output_bytes)),
         (
             "percent_saved_vs_baseline",
@@ -199,6 +223,18 @@ pub fn verbose_text(s: &RunSummary<'_>) -> String {
             millis(r.elapsed)
         )
         .ok();
+        if r.derived {
+            out.push_str(", derived from the stock seed");
+        }
+        if let Some(first) = r.duplicate_of {
+            write!(out, ", same stream as [{first}]").ok();
+        }
+        if let Some(n) = r.screened_bytes {
+            write!(out, ", screened {n}").ok();
+        }
+        if r.finalist {
+            out.push_str(", full effort");
+        }
         if r.optimized {
             out.push_str(" (optimizer improved)");
         }

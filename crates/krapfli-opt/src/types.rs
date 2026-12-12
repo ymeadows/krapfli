@@ -1,6 +1,10 @@
 //! Types shared by all optimizers.
 
+use krapfli::ir::Stream;
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 /// How much work the optimizers may spend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +20,45 @@ impl Default for Effort {
     fn default() -> Self {
         Self { level: 10, seed: 0 }
     }
+}
+
+/// Limits and choices of one [`crate::optimize_stream_with_options`] run.
+///
+/// The default has no limits and runs the whole chain of tiers, which is what
+/// [`crate::optimize_stream`] does.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Start no new tier, meta-block, round, or restart after this instant,
+    /// and return the best valid stream so far. Work already started is
+    /// finished first. Output under a deadline depends on timing, so it is
+    /// deterministic only without one.
+    pub deadline: Option<Instant>,
+    /// When set (for example from an interrupt handler), stop as if the
+    /// deadline had passed.
+    pub cancel: Option<Arc<AtomicBool>>,
+    /// Memory budget in bytes for the parser graph and the match tables of
+    /// one meta-block (`None`: the built-in defaults, about 1 GiB of parse
+    /// graph and match tables for meta-blocks up to 1 MiB). Smaller budgets
+    /// lower the parser's labels per position and run the match finder per
+    /// parse instead of keeping a table.
+    pub memory_bytes: Option<usize>,
+    /// Run only the tier of the effort level, not the lower tiers first. The
+    /// result is then not guaranteed to be no larger than a lower level's.
+    pub single_tier: bool,
+    /// The static dictionary index to use: [`crate::dict::DictIndex::for_data`]
+    /// of this data gives the same matches as the default (the shared full
+    /// index) and is much cheaper to build for small inputs.
+    pub dict: Option<Arc<crate::dict::DictIndex>>,
+}
+
+/// The result of [`crate::optimize_stream_with_options`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Optimized {
+    /// The best stream found; it decodes to the data and is never larger
+    /// than the input stream.
+    pub stream: Stream,
+    /// Whether the deadline or the cancel flag cut the work short.
+    pub stopped: bool,
 }
 
 /// Exact serialized size of a meta-block before and after an optimizer ran.

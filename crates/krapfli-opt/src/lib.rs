@@ -5,12 +5,14 @@
 //! serialized cost is not larger than before. Gains are always measured with
 //! [`krapfli::meta_block_cost`], never with estimated entropy alone.
 
+mod budget;
 pub mod dict;
 pub mod entropy;
 pub mod meta;
 pub mod parse;
 mod pipeline;
+mod tier;
 mod types;
 
-pub use pipeline::optimize_stream;
-pub use types::{Effort, Error, Outcome};
+pub use pipeline::{optimize_stream, optimize_stream_with_options, tier_chain};
+pub use types::{Effort, Error, Optimized, Options, Outcome};

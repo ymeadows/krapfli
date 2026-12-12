@@ -78,14 +78,24 @@ fn mixed_regimes_are_split_at_every_effort_band() {
     }
 }
 
-/// The full pipeline keeps the split and never ends larger than level 1.
+/// The full pipeline is no larger than level 1 or than the split the
+/// structure stage finds from the level-1 result. (Here the lower tiers make
+/// the single meta-block smaller than any split, so the count is not fixed.)
 #[test]
 fn optimize_stream_keeps_the_split() {
     let data = regimes(0, 5000);
     let stream = reference(&data);
     let one = krapfli_opt::optimize_stream(&stream, &data, &Effort { level: 1, seed: 0 }).unwrap();
     let ten = krapfli_opt::optimize_stream(&stream, &data, &Effort::default()).unwrap();
-    assert!(one.meta_blocks.len() > 1);
+    let split = restructure(
+        &one,
+        &data,
+        &Effort::default(),
+        DictIndex::shared().unwrap(),
+    )
+    .unwrap();
+    assert!(split.meta_blocks.len() > 1);
+    assert!(size(&ten) <= size(&split));
     assert!(size(&ten) <= size(&one));
     assert!(size(&ten) < size(&stream));
 }

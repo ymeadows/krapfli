@@ -3,13 +3,16 @@
 //! Every compressed meta-block is optimized in stream order by alternating the
 //! optimal parser ([`crate::parse`]) and the entropy-stage optimizer
 //! ([`crate::entropy`]) until a round brings no exact gain or the round budget
-//! derived from the effort level is spent. At levels above 1 the level-1
-//! pipeline also runs, and when it wins the higher level is re-run from its
-//! result (the entropy optimizer is not monotone in effort: on 1 MiB of
-//! consecutive u32 values, its level-10 command block split search misses a
-//! split that level 1 finds, ending about 5 times larger). The meta-block
-//! structure stage ([`crate::meta`]) runs last.
+//! of the effort tier is spent, with perturbation restarts at some tiers.
+//! The meta-block structure stage ([`crate::meta`]) runs last in the tiers
+//! that have it. A run at a level goes through the lower tiers first, each
+//! starting from the previous result (see [`crate::tier`]); this replaced a
+//! guard that ran only level 1 besides (the entropy optimizer is not
+//! monotone in effort: on 1 MiB of consecutive u32 values, its level-10
+//! command block split search misses a split that level 1 finds, ending
+//! about 5 times larger).
 
+use crate::budget::Budget;
 use crate::dict::DictIndex;
 use crate::entropy::{exact_bits, optimize_entropy};
 use crate::meta::Stages;
@@ -17,26 +20,25 @@ use crate::parse::{
     DictMatcher, MatchSource, ParseConfig, SourcedInputs, build_match_table, end_cache,
     meta_block_len, rebase_start_cache, reparse_sourced,
 };
-use crate::types::{Effort, Error};
+use crate::tier::{self, Tier};
+use crate::types::{Effort, Error, Optimized, Options};
 use krapfli::ir::{CompressedMetaBlock, MetaBlock, Stream};
 use krapfli::{Limits, MetaBlockEnv, SerializeOptions, stream_bits};
 use krapfli_lz::Config;
 
+/// Largest input a 16-bit window covers.
+const SMALL_WINDOW_INPUT: usize = (1 << 16) - 16;
+
 /// Effort level from which the match finder runs in exact mode.
 const EXACT_MATCH_EFFORT: u32 = 100;
 
-/// Largest meta-block (in bytes) whose match table is built once and kept for
-/// all its parses (about 50 bytes per byte). Larger meta-blocks run the match
-/// finder again for every parse through a sliding window, which keeps memory
-/// bounded by the parse segment size.
-const TABLE_LIMIT: usize = 1 << 20;
-
 /// Optimizes every meta-block of `stream`, which must decode to `data`, then
-/// its meta-block structure (see [`crate::meta`]).
+/// its meta-block structure (see [`crate::meta`]), going through the tiers
+/// below the effort level first (see [`tier_chain`]).
 ///
-/// The result decodes to the same bytes and is never larger than the
-/// per-block pipeline alone, nor (at levels above 1) than the level-1
-/// result. The output is a pure function of the arguments.
+/// The result decodes to the same bytes and is never larger than the input
+/// nor than the result of a lower level. The output is a pure function of
+/// the arguments.
 ///
 /// # Errors
 ///
@@ -46,12 +48,58 @@ pub fn optimize_stream(stream: &Stream, data: &[u8], effort: &Effort) -> Result<
     optimize_stream_with(stream, data, effort, Stages::default())
 }
 
-/// [`optimize_stream`] running only the given `stages`.
+/// [`optimize_stream`] under the limits and choices of `options`. When the
+/// deadline passes (or the cancel flag is set) no new stage, meta-block,
+/// round, or restart starts, and the best valid stream so far is returned
+/// with [`Optimized::stopped`] set.
+///
+/// # Errors
+///
+/// As [`optimize_stream`].
+pub fn optimize_stream_with_options(
+    stream: &Stream,
+    data: &[u8],
+    effort: &Effort,
+    options: &Options,
+) -> Result<Optimized, Error> {
+    let stages = Stages {
+        structure: true,
+        level_one_guard: !options.single_tier,
+    };
+    let budget = Budget::new(options);
+    let out = run(stream, data, effort, stages, &budget)?;
+    Ok(Optimized {
+        stream: out,
+        stopped: budget.stopped(),
+    })
+}
+
+/// The effort levels a run at `level` goes through, in order: the top preset
+/// of each lower tier (1, 5, 10, 100), then `level` itself. Running these one
+/// at a time with [`Options::single_tier`], each from the previous result,
+/// gives the same stream as one run at `level`.
+#[must_use]
+pub fn tier_chain(level: u32) -> Vec<u32> {
+    tier::chain(level, 0)
+}
+
+/// [`optimize_stream`] running only the given `stages`; without the
+/// level-one guard only the tier of the effort level runs.
 pub(crate) fn optimize_stream_with(
     stream: &Stream,
     data: &[u8],
     effort: &Effort,
     stages: Stages,
+) -> Result<Stream, Error> {
+    run(stream, data, effort, stages, &Budget::unlimited())
+}
+
+fn run(
+    stream: &Stream,
+    data: &[u8],
+    effort: &Effort,
+    stages: Stages,
+    budget: &Budget,
 ) -> Result<Stream, Error> {
     if effort.level == 0 || data.is_empty() {
         return Ok(stream.clone());
@@ -61,22 +109,60 @@ pub(crate) fn optimize_stream_with(
             "stream does not decode to the data",
         ));
     }
-    let dict = DictIndex::shared()?;
-    let mut best = optimize_blocks(stream, data, effort, dict)?;
-    if stages.level_one_guard && effort.level > 1 {
-        let one = Effort {
-            level: 1,
-            seed: effort.seed,
-        };
-        let low = optimize_blocks(stream, data, &one, dict)?;
-        if bytes(&low)? < bytes(&best)? {
-            let chained = optimize_blocks(&low, data, effort, dict)?;
-            best = smaller(low, chained)?;
+    let dict: &DictIndex = match &budget.dict {
+        Some(d) => d,
+        None => DictIndex::shared()?,
+    };
+    let ctx = Ctx { dict, budget };
+    let levels = if stages.level_one_guard {
+        tier::chain(effort.level, 0)
+    } else {
+        Vec::from([effort.level])
+    };
+    let mut best = stream.clone();
+    for level in levels {
+        if budget.expired() {
+            break;
         }
+        best = run_tier(&best, data, &tier::at(effort, level), stages, &ctx)?;
     }
-    if stages.structure {
-        let restructured = crate::meta::restructure(&best, data, effort, dict);
-        best = keep_restructured(best, restructured)?;
+    Ok(best)
+}
+
+/// Shared inputs of the per-block pipeline.
+pub(crate) struct Ctx<'a> {
+    /// The static dictionary matcher.
+    pub(crate) dict: &'a dyn DictMatcher,
+    /// Time and memory limits.
+    pub(crate) budget: &'a Budget,
+}
+
+/// One tier: the per-block pipeline, then the structure stage if the tier
+/// has one. Never larger than `stream`.
+fn run_tier(
+    stream: &Stream,
+    data: &[u8],
+    effort: &Effort,
+    stages: Stages,
+    ctx: &Ctx<'_>,
+) -> Result<Stream, Error> {
+    let blocks = optimize_blocks(stream, data, effort, ctx)?;
+    let mut best = smaller(stream.clone(), blocks)?;
+    match tier::of(effort.level).structure {
+        Some(level) if stages.structure && !ctx.budget.expired() => {
+            let structure = tier::at(effort, level);
+            let restructured = crate::meta::restructure_with(&best, data, &structure, effort, ctx);
+            best = keep_restructured(best, restructured)?;
+        }
+        // Without the structure stage, still try its cheapest part: the
+        // 1-bit window header, which only inputs that fit a 16-bit window
+        // can use.
+        _ if data.len() <= SMALL_WINDOW_INPUT => {
+            if let Some(lowered) = crate::meta::lower_window(&best, data) {
+                best = smaller(best, lowered)?;
+            }
+        }
+        _ => {}
     }
     Ok(best)
 }
@@ -105,11 +191,13 @@ pub(crate) fn smaller(a: Stream, b: Stream) -> Result<Stream, Error> {
 }
 
 /// Runs the per-block pipeline on every compressed meta-block of `stream`.
+/// Once the budget expires, the remaining meta-blocks are kept as they are
+/// (with their distance codes repaired for the new distance cache).
 fn optimize_blocks(
     stream: &Stream,
     data: &[u8],
     effort: &Effort,
-    dict: &dyn DictMatcher,
+    ctx: &Ctx<'_>,
 ) -> Result<Stream, Error> {
     let (_, traces) = krapfli::interpret::execute(stream, &Limits::unlimited())?;
     let mut out = stream.clone();
@@ -124,19 +212,14 @@ fn optimize_blocks(
             start: trace.start,
             window_bits,
         };
-        cache = optimize_block(mb, &env, effort, (cache, dict))?;
+        cache = if ctx.budget.expired() {
+            rebase_start_cache(mb, &env, cache)?;
+            end_cache(mb, &env, cache)?
+        } else {
+            optimize_block(mb, &env, effort, cache, ctx)?
+        };
     }
     Ok(out)
-}
-
-/// Number of parse and entropy rounds for an effort level.
-fn rounds_for(effort: &Effort) -> u32 {
-    match effort.level {
-        0..=1 => 1,
-        2..=10 => 2,
-        11..=100 => 4,
-        _ => 8,
-    }
 }
 
 /// Match finder configuration for an effort level.
@@ -148,16 +231,26 @@ fn match_config(effort: &Effort) -> Config {
     }
 }
 
+/// Parser settings of a tier under the memory budget.
+fn parse_config(effort: &Effort, tier: &Tier, budget: &Budget) -> ParseConfig {
+    let config = ParseConfig::from_effort(&tier::at(effort, tier.parse_level));
+    ParseConfig {
+        label_memory: config.label_memory.min(budget.label_memory()),
+        ..config
+    }
+}
+
 /// Optimizes one meta-block and returns the distance cache at its end.
 pub(crate) fn optimize_block(
     mb: &mut CompressedMetaBlock,
     env: &MetaBlockEnv<'_>,
     effort: &Effort,
-    (start_cache, dict): ([u32; 4], &dyn DictMatcher),
+    start_cache: [u32; 4],
+    ctx: &Ctx<'_>,
 ) -> Result<[u32; 4], Error> {
     rebase_start_cache(mb, env, start_cache)?;
     let len = meta_block_len(mb, env)?;
-    let table = if len <= TABLE_LIMIT {
+    let table = if ctx.budget.keeps_table(len) {
         Some(build_match_table(env, len, match_config(effort))?)
     } else {
         None
@@ -168,15 +261,24 @@ pub(crate) fn optimize_block(
             MatchSource::Finder(match_config(effort)),
             MatchSource::Table,
         ),
-        dict: Some(dict),
+        dict: Some(ctx.dict),
     };
-    let config = ParseConfig::from_effort(effort);
-    let mut bits = refine(mb, env, effort, (&config, &inputs))?;
-    for variant in restarts(effort, &config, env.start) {
+    let tier = tier::of(effort.level);
+    let config = parse_config(effort, &tier, ctx.budget);
+    let step = Step {
+        tier,
+        entropy: tier::at(effort, tier.entropy_level),
+        budget: ctx.budget,
+    };
+    let mut bits = refine(mb, env, &step, (&config, &inputs))?;
+    for variant in restarts(effort, &tier, &config, env.start) {
+        if ctx.budget.expired() {
+            break;
+        }
         let mut cand = mb.clone();
         reparse_sourced(&mut cand, env, &variant, &inputs)?;
-        optimize_entropy(&mut cand, env, &entropy_effort(effort))?;
-        let now = refine(&mut cand, env, effort, (&config, &inputs))?;
+        optimize_entropy(&mut cand, env, &step.entropy)?;
+        let now = refine(&mut cand, env, &step, (&config, &inputs))?;
         if now < bits {
             *mb = cand;
             bits = now;
@@ -185,18 +287,29 @@ pub(crate) fn optimize_block(
     end_cache(mb, env, start_cache)
 }
 
+/// What one refinement does.
+struct Step<'a> {
+    tier: Tier,
+    entropy: Effort,
+    budget: &'a Budget,
+}
+
 /// Alternates parsing and entropy optimization until a round brings no
-/// exact gain or the round budget is spent; returns the exact bits.
+/// exact gain, the round budget is spent, or the time budget expires;
+/// returns the exact bits.
 fn refine(
     mb: &mut CompressedMetaBlock,
     env: &MetaBlockEnv<'_>,
-    effort: &Effort,
+    step: &Step<'_>,
     (config, inputs): (&ParseConfig, &SourcedInputs<'_>),
 ) -> Result<u64, Error> {
     let mut bits = exact_bits(mb, env)?;
-    for _ in 0..rounds_for(effort) {
+    for round in 0..step.tier.rounds {
+        if round > 0 && step.budget.expired() {
+            break;
+        }
         reparse_sourced(mb, env, config, inputs)?;
-        optimize_entropy(mb, env, &entropy_effort(effort))?;
+        optimize_entropy(mb, env, &step.entropy)?;
         let now = exact_bits(mb, env)?;
         if now >= bits {
             break;
@@ -206,30 +319,17 @@ fn refine(
     Ok(bits)
 }
 
-/// The effort of the entropy stage inside the per-block loop.
-fn entropy_effort(effort: &Effort) -> Effort {
-    Effort {
-        level: effort.level,
-        seed: effort.seed,
-    }
-}
-
 /// Relative size of the symbol cost perturbation of a restart (5%, 15% and
 /// 30% gave the same median gain on the dev sample).
 const PERTURB_SCALE: f64 = 0.15;
 
-/// Parser settings of the restarts at an effort level: each starts from the
+/// Parser settings of the restarts of a tier: each starts from the
 /// converged block, parses once under perturbed symbol costs (seeded by
 /// `Effort::seed`, the restart, and the block position) to leave the local
 /// optimum, and is refined again; the smallest result is kept.
-fn restarts(effort: &Effort, config: &ParseConfig, start: usize) -> Vec<ParseConfig> {
-    let count: u32 = match effort.level {
-        0..=10 => 0,
-        11..=100 => 2,
-        _ => 4,
-    };
+fn restarts(effort: &Effort, tier: &Tier, config: &ParseConfig, start: usize) -> Vec<ParseConfig> {
     let position = u64::try_from(start).unwrap_or(u64::MAX);
-    (1..=count)
+    (1..=tier.restarts)
         .map(|k| {
             let seed = effort.seed
                 ^ position.rotate_left(17)
@@ -278,11 +378,13 @@ mod tests {
     fn restarts_are_seeded_per_effort_and_block() {
         let effort = |level, seed| Effort { level, seed };
         let config = ParseConfig::from_effort(&effort(1, 0));
-        assert_eq!(restarts(&effort(1, 0), &config, 0).len(), 0);
-        let a = restarts(&effort(100, 5), &config, 0);
-        let b = restarts(&effort(100, 5), &config, 0);
-        let c = restarts(&effort(100, 6), &config, 0);
-        let d = restarts(&effort(100, 5), &config, 1 << 16);
+        let run = |e: Effort, start| restarts(&e, &tier::of(e.level), &config, start);
+        assert_eq!(run(effort(1, 0), 0).len(), 0);
+        assert_eq!(run(effort(5, 0), 0).len(), 1);
+        let a = run(effort(100, 5), 0);
+        let b = run(effort(100, 5), 0);
+        let c = run(effort(100, 6), 0);
+        let d = run(effort(100, 5), 1 << 16);
         assert_eq!(a.len(), 2);
         let seeds =
             |v: &[ParseConfig]| v.iter().map(|c| c.perturb.map(|p| p.0)).collect::<Vec<_>>();
