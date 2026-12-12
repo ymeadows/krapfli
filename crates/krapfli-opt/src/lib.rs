@@ -7,6 +7,7 @@
 
 pub mod dict;
 pub mod entropy;
+pub mod meta;
 pub mod parse;
 mod pipeline;
 mod types;

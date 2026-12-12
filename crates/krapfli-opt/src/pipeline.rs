@@ -3,43 +3,105 @@
 //! Every compressed meta-block is optimized in stream order by alternating the
 //! optimal parser ([`crate::parse`]) and the entropy-stage optimizer
 //! ([`crate::entropy`]) until a round brings no exact gain or the round budget
-//! derived from the effort level is spent.
+//! derived from the effort level is spent. At levels above 1 the level-1
+//! pipeline also runs, and when it wins the higher level is re-run from its
+//! result (the entropy optimizer is not monotone in effort: on 1 MiB of
+//! consecutive u32 values, its level-10 command block split search misses a
+//! split that level 1 finds, ending about 5 times larger). The meta-block
+//! structure stage ([`crate::meta`]) runs last.
 
 use crate::dict::DictIndex;
 use crate::entropy::{exact_bits, optimize_entropy};
+use crate::meta::Stages;
 use crate::parse::{
     DictMatcher, ParseConfig, ParseInputs, build_match_table, end_cache, meta_block_len,
     rebase_start_cache, reparse_with,
 };
 use crate::types::{Effort, Error};
 use krapfli::ir::{CompressedMetaBlock, MetaBlock, Stream};
-use krapfli::{Limits, MetaBlockEnv};
+use krapfli::{Limits, MetaBlockEnv, SerializeOptions, stream_bits};
 use krapfli_lz::Config;
 
 /// Effort level from which the match finder runs in exact mode.
 const EXACT_MATCH_EFFORT: u32 = 100;
 
-/// Optimizes every meta-block of `stream`, which must decode to `data`.
+/// Optimizes every meta-block of `stream`, which must decode to `data`, then
+/// its meta-block structure (see [`crate::meta`]).
 ///
-/// The result decodes to the same bytes. Each meta-block's exact serialized
-/// cost is never larger than on entry. The output is a pure function of the
-/// arguments.
+/// The result decodes to the same bytes and is never larger than the
+/// per-block pipeline alone, nor (at levels above 1) than the level-1
+/// result. The output is a pure function of the arguments.
 ///
 /// # Errors
 ///
 /// Returns an error if the stream is invalid, does not decode to `data`, or an
 /// optimizer fails.
 pub fn optimize_stream(stream: &Stream, data: &[u8], effort: &Effort) -> Result<Stream, Error> {
+    optimize_stream_with(stream, data, effort, Stages::default())
+}
+
+/// [`optimize_stream`] running only the given `stages`.
+pub(crate) fn optimize_stream_with(
+    stream: &Stream,
+    data: &[u8],
+    effort: &Effort,
+    stages: Stages,
+) -> Result<Stream, Error> {
     if effort.level == 0 || data.is_empty() {
         return Ok(stream.clone());
     }
-    let (decoded, traces) = krapfli::interpret::execute(stream, &Limits::unlimited())?;
+    let decoded = krapfli::interpret(stream, &Limits::unlimited())?;
     if decoded != data {
         return Err(Error::InvariantViolated(
             "stream does not decode to the data",
         ));
     }
     let dict = DictIndex::shared()?;
+    let mut best = optimize_blocks(stream, data, effort, dict)?;
+    if stages.level_one_guard && effort.level > 1 {
+        let one = Effort {
+            level: 1,
+            seed: effort.seed,
+        };
+        let low = optimize_blocks(stream, data, &one, dict)?;
+        if bytes(&low)? < bytes(&best)? {
+            let chained = optimize_blocks(&low, data, effort, dict)?;
+            best = smaller(low, chained)?;
+        }
+    }
+    if stages.structure {
+        // The stage is an optional improvement: an error (which would be a
+        // bug, reported by the tests) leaves the per-block result in place.
+        if let Ok(restructured) = crate::meta::restructure(&best, data, effort, dict) {
+            best = smaller(best, restructured)?;
+        }
+    }
+    Ok(best)
+}
+
+/// Exact serialized size of `stream` in bytes (default serializer options).
+fn bytes(stream: &Stream) -> Result<u64, Error> {
+    let bits = stream_bits(stream, &SerializeOptions::default())?;
+    Ok(bits.div_ceil(8))
+}
+
+/// The smaller of two streams by exact serialized size (`a` on a tie).
+pub(crate) fn smaller(a: Stream, b: Stream) -> Result<Stream, Error> {
+    if bytes(&b)? < bytes(&a)? {
+        Ok(b)
+    } else {
+        Ok(a)
+    }
+}
+
+/// Runs the per-block pipeline on every compressed meta-block of `stream`.
+fn optimize_blocks(
+    stream: &Stream,
+    data: &[u8],
+    effort: &Effort,
+    dict: &dyn DictMatcher,
+) -> Result<Stream, Error> {
+    let (_, traces) = krapfli::interpret::execute(stream, &Limits::unlimited())?;
     let mut out = stream.clone();
     let window_bits = out.window_bits;
     let mut cache = krapfli::distance::DistanceCache::default().0;
@@ -77,7 +139,7 @@ fn match_config(effort: &Effort) -> Config {
 }
 
 /// Optimizes one meta-block and returns the distance cache at its end.
-fn optimize_block(
+pub(crate) fn optimize_block(
     mb: &mut CompressedMetaBlock,
     env: &MetaBlockEnv<'_>,
     effort: &Effort,
