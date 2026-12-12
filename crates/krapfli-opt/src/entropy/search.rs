@@ -6,6 +6,7 @@ use super::engine::{self, Config, Layout, Source};
 use super::memo::LayoutMemo;
 use super::plan::{Plan, Rng};
 use super::streams::Streams;
+use crate::checked;
 use crate::types::Error;
 use krapfli::ir::{CompressedMetaBlock, DistanceParams};
 
@@ -39,7 +40,7 @@ pub(super) fn candidates(
     if incoming.num_types > 2 {
         for &k in &plan.coarse_types {
             if k < incoming.num_types {
-                jobs.push((category::coarse_layout(src, incoming, k), cfg));
+                jobs.push((category::coarse_layout(src, incoming, k)?, cfg));
             }
         }
     }
@@ -76,7 +77,7 @@ pub(super) fn candidates(
             .collect();
         pool.extend(run_all(src, &polish, plan)?);
     }
-    pool.sort_by(|a, b| a.0.total_cmp(&b.0));
+    checked::sort_by_total(&mut pool, |a, b| a.0.total_cmp(&b.0));
     pool.dedup_by(|a, b| a.1 == b.1);
     Ok(pool
         .into_iter()
@@ -96,7 +97,7 @@ fn run_all(
 ) -> Result<Vec<(f64, Layout)>, Error> {
     // Index of the shared start of every job.
     let mut leaders: Vec<usize> = Vec::new();
-    let mut start_of: Vec<usize> = Vec::with_capacity(jobs.len());
+    let mut start_of: Vec<usize> = checked::with_capacity(jobs.len());
     for (i, (layout, cfg)) in jobs.iter().enumerate() {
         let found = leaders.iter().position(|&l| {
             jobs.get(l)
@@ -136,7 +137,7 @@ pub(super) fn rank_distance_params(
     mb: &CompressedMetaBlock,
 ) -> Result<Vec<DistanceParams>, Error> {
     let n = streams.distances.len();
-    let layout = category::layout_of(Kind::Distance, mb, n);
+    let layout = category::layout_of(Kind::Distance, mb, n)?;
     let mut scored: Vec<(f64, DistanceParams)> = Vec::new();
     for npostfix in 0..=3u8 {
         for field in 0..=15u8 {
@@ -153,6 +154,6 @@ pub(super) fn rank_distance_params(
             scored.push((cost, params));
         }
     }
-    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+    checked::sort_by_total(&mut scored, |a, b| a.0.total_cmp(&b.0));
     Ok(scored.into_iter().map(|(_, p)| p).collect())
 }

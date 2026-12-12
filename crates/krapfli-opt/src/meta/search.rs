@@ -9,6 +9,7 @@
 //! (marked `dirty`).
 
 use super::surgery::{merge, split};
+use crate::checked;
 use crate::entropy::{exact_bits, optimize_entropy};
 use crate::parse::meta_block_len;
 use crate::types::{Effort, Error};
@@ -107,7 +108,7 @@ impl<'a> Ctx<'a> {
 /// Greedily merges each compressed meta-block into the one before it when
 /// the merged, entropy-optimized block is smaller than the two apart.
 pub(super) fn merge_pass(items: Vec<Item>, ctx: &Ctx<'_>) -> Result<Vec<Item>, Error> {
-    let mut out: Vec<Item> = Vec::with_capacity(items.len());
+    let mut out: Vec<Item> = checked::with_capacity(items.len());
     for item in items {
         if let Some(last) = out.last_mut()
             && try_merge(last, &item, ctx)?
@@ -148,7 +149,7 @@ fn try_merge(last: &mut Item, next: &Item, ctx: &Ctx<'_>) -> Result<bool, Error>
 /// Recursively splits every compressed meta-block where two meta-blocks are
 /// cheaper than one.
 pub(super) fn split_pass(items: Vec<Item>, ctx: &Ctx<'_>) -> Result<Vec<Item>, Error> {
-    let mut out = Vec::with_capacity(items.len());
+    let mut out = checked::with_capacity(items.len());
     for item in items {
         split_rec(item, ctx, ctx.plan.split_depth, &mut out)?;
     }
@@ -202,7 +203,7 @@ fn best_split(
         if let Some(cut) = price_cut(mb, at, start, ctx)? {
             let slot = cuts.partition_point(|c| c.bits <= cut.bits);
             if slot < top {
-                cuts.insert(slot, cut);
+                checked::insert(&mut cuts, slot, cut)?;
                 cuts.truncate(top);
             }
         }
@@ -317,6 +318,11 @@ fn candidate_cuts(mb: &CompressedMetaBlock, count: usize) -> Vec<usize> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 mod tests {
     use super::*;
     use krapfli::ir::{BlockSplit, Command, ContextMode, DistSymbol, DistanceParams};

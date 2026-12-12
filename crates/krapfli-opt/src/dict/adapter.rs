@@ -25,6 +25,11 @@ impl DictMatcher for DictIndex {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 mod tests {
     use super::*;
 

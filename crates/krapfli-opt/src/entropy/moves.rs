@@ -6,6 +6,8 @@
 use super::cluster::{Units, compact, fill_empty, tree_hists};
 use super::cost::header_estimate_iter;
 use super::kernel::{Sparse, xlog};
+use crate::checked;
+use crate::types::Error;
 use krapfli::tables::alphabet_bits;
 
 /// Running statistics of one tree.
@@ -32,8 +34,8 @@ fn cost_of(total: u64, slog: f64, header: f64) -> f64 {
 
 impl Tree {
     fn new(hist: Vec<u32>) -> Self {
-        let total = hist.iter().map(|&c| u64::from(c)).sum();
-        let slog = hist.iter().map(|&c| xlog(u64::from(c))).sum();
+        let total = checked::sum_u64_saturating(hist.iter().map(|&c| u64::from(c)));
+        let slog = checked::sum_f64(hist.iter().map(|&c| xlog(u64::from(c))));
         let header = header_estimate_iter(hist.iter().copied(), hist.len());
         let used = hist.iter().filter(|&&c| c != 0).count();
         Self {
@@ -110,19 +112,23 @@ impl Tree {
 /// A unit whose last evaluation moved nothing is re-evaluated only against
 /// the trees changed since then (unless its own tree changed): the others
 /// give the same costs as before, none of which was low enough to move.
-pub(super) fn local_search(units: &Units, assign: &mut [u8], passes: usize) -> usize {
+pub(super) fn local_search(
+    units: &Units,
+    assign: &mut [u8],
+    passes: usize,
+) -> Result<usize, Error> {
     let trees = compact(assign);
     let mut search = Search {
-        state: tree_hists(units, assign, trees)
+        state: tree_hists(units, assign, trees)?
             .into_iter()
             .map(Tree::new)
             .collect(),
-        changed_at: vec![0; trees],
+        changed_at: checked::filled(trees, 0)?,
         clock: 0,
     };
     let sparse = Sparse::of(&units.counts, units.alphabet);
     // Clock time of the last evaluation of every unit that moved nothing.
-    let mut seen: Vec<Option<u64>> = vec![None; assign.len()];
+    let mut seen: Vec<Option<u64>> = checked::filled(assign.len(), None)?;
     for _ in 0..passes {
         let mut moved = false;
         for ((u, slot), last) in assign.iter_mut().enumerate().zip(&mut seen) {
@@ -144,7 +150,7 @@ pub(super) fn local_search(units: &Units, assign: &mut [u8], passes: usize) -> u
         }
     }
     fill_empty(units, assign);
-    compact(assign)
+    Ok(compact(assign))
 }
 
 /// One unit's counts, dense and sparse.
@@ -211,6 +217,11 @@ impl Search {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 mod tests {
     use super::*;
 
@@ -222,7 +233,7 @@ mod tests {
         };
         // Unit 2 resembles unit 0 but starts with unit 1.
         let mut assign = vec![0, 1, 1];
-        local_search(&u, &mut assign, 5);
+        local_search(&u, &mut assign, 5).unwrap();
         assert_eq!(assign[0], assign[2]);
     }
 }

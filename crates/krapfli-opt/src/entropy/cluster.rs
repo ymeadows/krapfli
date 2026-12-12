@@ -11,6 +11,8 @@ use super::cost::{bit_table, context_map_bits};
 use super::kernel::{Sparse, dot_below};
 use super::merge::add_into;
 pub(super) use super::merge::{MergeRule, merge_greedy};
+use crate::checked;
+use crate::types::Error;
 
 /// Unit histograms stored densely, one row of `alphabet` counts per unit.
 #[derive(Debug, Clone)]
@@ -39,19 +41,23 @@ impl Units {
 }
 
 /// Histograms of the trees of `assign` (`trees` rows).
-pub(super) fn tree_hists(units: &Units, assign: &[u8], trees: usize) -> Vec<Vec<u32>> {
-    let mut out = vec![vec![0u32; units.alphabet]; trees.max(1)];
+pub(super) fn tree_hists(
+    units: &Units,
+    assign: &[u8],
+    trees: usize,
+) -> Result<Vec<Vec<u32>>, Error> {
+    let mut out = checked::filled(trees.max(1), checked::filled(units.alphabet, 0u32)?)?;
     for (u, &t) in assign.iter().enumerate() {
         if let Some(h) = out.get_mut(usize::from(t)) {
             add_into(h, units.row(u));
         }
     }
-    out
+    Ok(out)
 }
 
 /// Renumbers trees in first-occurrence order and drops unused ones; returns the tree count.
 pub(super) fn compact(assign: &mut [u8]) -> usize {
-    let (n, _) = super::split::renumber(assign, 256);
+    let (n, _) = super::split::renumber(assign);
     n
 }
 
@@ -68,11 +74,16 @@ pub(super) fn fill_empty(units: &Units, assign: &mut [u8]) {
 
 /// One Lloyd pass: every non-empty unit moves to its cheapest tree.
 /// Returns whether anything moved.
-fn reassign_pass(units: &Units, sparse: &Sparse, assign: &mut [u8], trees: usize) -> bool {
-    let hists = tree_hists(units, assign, trees);
+fn reassign_pass(
+    units: &Units,
+    sparse: &Sparse,
+    assign: &mut [u8],
+    trees: usize,
+) -> Result<bool, Error> {
+    let hists = tree_hists(units, assign, trees)?;
     let a = units.alphabet.max(1);
-    let mut tables = vec![0.0f64; trees.saturating_mul(a)];
-    for (h, out) in hists.iter().zip(tables.chunks_exact_mut(a)) {
+    let mut tables = checked::filled(trees.saturating_mul(a), 0.0f64)?;
+    for (h, out) in hists.iter().zip(checked::chunks_exact_mut(&mut tables, a)) {
         bit_table(h, out);
     }
     let mut moved = false;
@@ -83,12 +94,12 @@ fn reassign_pass(units: &Units, sparse: &Sparse, assign: &mut [u8], trees: usize
         }
         let current = usize::from(*slot);
         let mut best = (current, f64::INFINITY);
-        if let Some(t) = tables.chunks_exact(a).nth(current) {
+        if let Some(t) = checked::chunks_exact(&tables, a).nth(current) {
             best.1 = dot_below(syms, counts, t, f64::INFINITY).unwrap_or(f64::INFINITY);
         }
         // Costs are sums of non-negative terms, so a partial sum past the
         // incumbent ends a candidate early with the same outcome.
-        for (t, table) in tables.chunks_exact(a).enumerate() {
+        for (t, table) in checked::chunks_exact(&tables, a).enumerate() {
             if t == current {
                 continue;
             }
@@ -101,31 +112,35 @@ fn reassign_pass(units: &Units, sparse: &Sparse, assign: &mut [u8], trees: usize
             moved = true;
         }
     }
-    moved
+    Ok(moved)
 }
 
 /// Reassigns units to their cheapest trees until nothing moves (at most
 /// `iters` passes). Returns the tree count after compaction.
-pub(super) fn refine(units: &Units, assign: &mut [u8], iters: usize) -> usize {
+pub(super) fn refine(units: &Units, assign: &mut [u8], iters: usize) -> Result<usize, Error> {
     let mut trees = compact(assign);
     let sparse = Sparse::of(&units.counts, units.alphabet);
     for _ in 0..iters {
-        if !reassign_pass(units, &sparse, assign, trees) {
+        if !reassign_pass(units, &sparse, assign, trees)? {
             break;
         }
         trees = compact(assign);
     }
     fill_empty(units, assign);
-    compact(assign)
+    Ok(compact(assign))
 }
 
 /// Merges the current trees of `assign` greedily (see [`merge_greedy`]),
 /// scoring with the real context map when `rule.map_aware`. Returns the new tree count.
-pub(super) fn merge_trees(units: &Units, assign: &mut [u8], rule: MergeRule) -> usize {
+pub(super) fn merge_trees(
+    units: &Units,
+    assign: &mut [u8],
+    rule: MergeRule,
+) -> Result<usize, Error> {
     let trees = compact(assign);
-    let hists = tree_hists(units, assign, trees);
+    let hists = tree_hists(units, assign, trees)?;
     let before: Vec<u8> = assign.to_vec();
-    let score = |of_tree: &[usize]| -> f64 {
+    let score = |of_tree: &[usize]| -> Result<f64, Error> {
         let map: Vec<u8> = before
             .iter()
             .map(|&t| {
@@ -135,14 +150,14 @@ pub(super) fn merge_trees(units: &Units, assign: &mut [u8], rule: MergeRule) -> 
             .collect();
         let mut m = map;
         let k = compact(&mut m);
-        super::cost::f64_of(context_map_bits(&m, k))
+        Ok(super::cost::f64_of(context_map_bits(&m, k)?))
     };
-    let labels = merge_greedy(hists, rule, score);
+    let labels = merge_greedy(hists, rule, score)?;
     for a in assign.iter_mut() {
         let c = labels.get(usize::from(*a)).copied().unwrap_or(0);
         *a = u8::try_from(c).unwrap_or(u8::MAX);
     }
-    compact(assign)
+    Ok(compact(assign))
 }
 
 /// Clusters units from scratch: batches of `batch` units merge while it
@@ -150,11 +165,16 @@ pub(super) fn merge_trees(units: &Units, assign: &mut [u8], rule: MergeRule) -> 
 ///
 /// Batching stops once at most `global` clusters remain (more global
 /// merging is slower but better).
-pub(super) fn from_scratch(units: &Units, batch: usize, global: usize, rule: MergeRule) -> Vec<u8> {
+pub(super) fn from_scratch(
+    units: &Units,
+    batch: usize,
+    global: usize,
+    rule: MergeRule,
+) -> Result<Vec<u8>, Error> {
     let n = units.len();
     let mut members: Vec<Vec<usize>> = (0..n)
         .filter(|&u| !units.is_empty_unit(u))
-        .map(|u| vec![u])
+        .map(|u| Vec::from([u]))
         .collect();
     let batch = batch.max(4);
     let mut stalled = false;
@@ -165,14 +185,14 @@ pub(super) fn from_scratch(units: &Units, batch: usize, global: usize, rule: Mer
             map_aware: false,
         };
         let mut next: Vec<Vec<usize>> = Vec::new();
-        for chunk in members.chunks(batch) {
-            next.extend(merge_group(units, chunk, local));
+        for chunk in checked::chunks(&members, batch) {
+            next.extend(merge_group(units, chunk, local)?);
         }
         members = next;
         stalled = members.len().saturating_mul(10) > before.saturating_mul(9);
     }
-    let mut assign = vec![0u8; n];
-    let final_groups = merge_group(units, &members, rule);
+    let mut assign = checked::filled(n, 0u8)?;
+    let final_groups = merge_group(units, &members, rule)?;
     for (c, group) in final_groups.iter().enumerate() {
         for &u in group {
             if let Some(a) = assign.get_mut(u) {
@@ -182,37 +202,46 @@ pub(super) fn from_scratch(units: &Units, batch: usize, global: usize, rule: Mer
     }
     fill_empty(units, &mut assign);
     compact(&mut assign);
-    assign
+    Ok(assign)
 }
 
 /// Merges a group of clusters (each a list of units); returns the merged groups.
-fn merge_group(units: &Units, groups: &[Vec<usize>], rule: MergeRule) -> Vec<Vec<usize>> {
+fn merge_group(
+    units: &Units,
+    groups: &[Vec<usize>],
+    rule: MergeRule,
+) -> Result<Vec<Vec<usize>>, Error> {
     let hists: Vec<Vec<u32>> = groups
         .iter()
         .map(|g| {
-            let mut h = vec![0u32; units.alphabet];
+            let mut h = checked::filled(units.alphabet, 0u32)?;
             for &u in g {
                 add_into(&mut h, units.row(u));
             }
-            h
+            Ok(h)
         })
-        .collect();
-    let labels = merge_greedy(hists, rule, |_| 0.0);
+        .collect::<Result<_, Error>>()?;
+    let labels = merge_greedy(hists, rule, |_| Ok(0.0))?;
     let k = labels
         .iter()
         .copied()
         .max()
         .map_or(0, |m| m.saturating_add(1));
-    let mut out: Vec<Vec<usize>> = vec![Vec::new(); k];
+    let mut out: Vec<Vec<usize>> = checked::filled(k, Vec::new())?;
     for (g, &l) in groups.iter().zip(&labels) {
         if let Some(o) = out.get_mut(l) {
             o.extend_from_slice(g);
         }
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 #[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
@@ -228,7 +257,7 @@ mod tests {
     fn refine_moves_units() {
         let u = units(&[[50, 0, 0, 1], [0, 0, 60, 1], [40, 0, 0, 2], [0, 0, 0, 0]]);
         let mut assign = vec![0, 0, 1, 1];
-        let k = refine(&u, &mut assign, 10);
+        let k = refine(&u, &mut assign, 10).unwrap();
         assert_eq!(k, 2);
         assert_eq!(assign[0], assign[2]);
         assert_ne!(assign[0], assign[1]);
@@ -243,16 +272,16 @@ mod tests {
             max_clusters: 256,
             map_aware: true,
         };
-        let a = from_scratch(&u, 64, 256, rule);
+        let a = from_scratch(&u, 64, 256, rule).unwrap();
         assert_eq!(a[0], a[1]);
         assert_ne!(a[0], a[2]);
         let mut b = vec![0, 1, 2, 2];
-        let k = merge_trees(&u, &mut b, rule);
+        let k = merge_trees(&u, &mut b, rule).unwrap();
         assert_eq!(k, 2);
         let forced = MergeRule {
             max_clusters: 1,
             map_aware: false,
         };
-        assert_eq!(merge_trees(&u, &mut b, forced), 1);
+        assert_eq!(merge_trees(&u, &mut b, forced).unwrap(), 1);
     }
 }

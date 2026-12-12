@@ -1,6 +1,6 @@
 //! Checked replacements for standard library calls that can panic or abort,
 //! which the workspace `clippy.toml` disallows (`disallowed-methods` and
-//! `disallowed-macros`, see `docs/clippy-disallowed.patch`).
+//! `disallowed-macros`, see `docs/QUALITY_BASELINE.md`).
 //!
 //! Allocation helpers report failure as `None` instead of aborting. The few
 //! disallowed calls that remain live in this module only, each behind a check

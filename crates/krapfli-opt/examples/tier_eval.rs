@@ -11,6 +11,11 @@
 //! reported. `KRAPFLI_TIER_<level>` overrides a tier's settings (see
 //! `krapfli_opt` tier docs) when that experiment hook is compiled in.
 #![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "an experiment tool for local runs, not library code; it builds buffers and sorts results directly"
+)]
+#![allow(
     clippy::print_stdout,
     clippy::print_stderr,
     reason = "a command-line measurement tool"

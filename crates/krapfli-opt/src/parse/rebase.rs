@@ -25,8 +25,8 @@ fn pushing_symbol(cache: [u32; 4], distance: u32) -> DistSymbol {
 /// the symbol before it).
 fn insert_symbol(split: &mut BlockSplit, at: u64) {
     if split.lengths.is_empty() {
-        split.types = vec![0];
-        split.lengths = vec![1];
+        split.types = Vec::from([0]);
+        split.lengths = Vec::from([1]);
         return;
     }
     let mut seen = 0u64;

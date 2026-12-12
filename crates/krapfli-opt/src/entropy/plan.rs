@@ -164,10 +164,10 @@ impl Plan {
             refine_iters: 4,
             move_passes: 1,
             global: 512,
-            switch_scales: vec![0.2, 1.0],
-            switch_scales_cheap: vec![0.15, 0.4, 1.0],
+            switch_scales: Vec::from([0.2, 1.0]),
+            switch_scales_cheap: Vec::from([0.15, 0.4, 1.0]),
             fresh_types: seeds(&[], 0),
-            coarse_types: vec![],
+            coarse_types: Vec::new(),
             fresh_types_cheap: seeds(&[8, 32], 0),
             lloyd: 0,
             dist_top: 2,
@@ -186,10 +186,10 @@ impl Plan {
             refine_iters: 10,
             move_passes: 2,
             global: 1024,
-            switch_scales: vec![0.15, 0.25, 0.4, 0.6, 1.0, 1.6],
-            switch_scales_cheap: vec![0.1, 0.15, 0.25, 0.4, 0.6, 1.0, 1.6],
+            switch_scales: Vec::from([0.15, 0.25, 0.4, 0.6, 1.0, 1.6]),
+            switch_scales_cheap: Vec::from([0.1, 0.15, 0.25, 0.4, 0.6, 1.0, 1.6]),
             fresh_types: seeds(&[1, 8], 4),
-            coarse_types: vec![64, 16],
+            coarse_types: Vec::from([64, 16]),
             fresh_types_cheap: seeds(&[1, 4, 16, 32, 64], 4),
             lloyd: 4,
             dist_top: 4,
@@ -208,14 +208,14 @@ impl Plan {
             refine_iters: 20,
             move_passes: 6,
             global: 2048,
-            switch_scales: vec![
+            switch_scales: Vec::from([
                 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.25, 1.6, 2.2,
-            ],
-            switch_scales_cheap: vec![
+            ]),
+            switch_scales_cheap: Vec::from([
                 0.08, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.3, 1.6, 2.2,
-            ],
+            ]),
             fresh_types: seeds(&[1, 2, 4, 8, 16, 32], 8),
-            coarse_types: vec![128, 64, 32, 16, 8, 4],
+            coarse_types: Vec::from([128, 64, 32, 16, 8, 4]),
             fresh_types_cheap: seeds(&[1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128], 8),
             lloyd: 8,
             dist_top: 12,
@@ -234,15 +234,15 @@ impl Plan {
             refine_iters: 40,
             move_passes: 20,
             global: 4096,
-            switch_scales: vec![
+            switch_scales: Vec::from([
                 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.85, 1.0, 1.2, 1.4, 1.7, 2.0, 2.5, 3.2,
-            ],
-            switch_scales_cheap: vec![
+            ]),
+            switch_scales_cheap: Vec::from([
                 0.05, 0.08, 0.1, 0.12, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.85,
                 1.0, 1.2, 1.4, 1.7, 2.0, 2.5, 3.2,
-            ],
+            ]),
             fresh_types: seeds(&[1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128], 12),
-            coarse_types: vec![256, 192, 128, 96, 64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2],
+            coarse_types: Vec::from([256, 192, 128, 96, 64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2]),
             fresh_types_cheap: seeds(
                 &[1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256],
                 12,
@@ -315,6 +315,11 @@ impl Rng {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 mod tests {
     use super::*;
 

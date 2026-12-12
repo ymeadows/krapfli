@@ -21,6 +21,11 @@
 //!   forgetting factor per context, to show non-stationarity a better
 //!   block split could exploit.
 #![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "an experiment tool for local runs, not library code; it builds buffers and sorts results directly"
+)]
+#![allow(
     clippy::print_stdout,
     clippy::print_stderr,
     clippy::arithmetic_side_effects,

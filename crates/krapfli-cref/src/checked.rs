@@ -1,6 +1,6 @@
 //! Checked replacements for standard library calls that can panic or abort,
 //! which the workspace `clippy.toml` disallows (see
-//! `docs/clippy-disallowed.patch`). A disallowed call that remains lives
+//! `docs/QUALITY_BASELINE.md`). A disallowed call that remains lives
 //! here, behind a type that rules out its panic condition, with the reason in
 //! its `#[allow]`.
 

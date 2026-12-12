@@ -7,6 +7,11 @@
 //! meta-block under several parser settings (no static dictionary matcher;
 //! only the seed's own dictionary references are offered). Every result is
 //! serialized and decoded back before its size is reported.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "an experiment tool for local runs, not library code; it builds buffers and sorts results directly"
+)]
 
 use krapfli::MetaBlockEnv;
 use krapfli::ir::{MetaBlock, Stream};

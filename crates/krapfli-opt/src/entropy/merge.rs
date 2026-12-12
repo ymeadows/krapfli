@@ -6,6 +6,8 @@
 //! to the first row and then the first column, as a full scan would.
 
 use super::kernel::{estimate, estimate_sum, mask_of, or_into};
+use crate::checked;
+use crate::types::Error;
 use core::cmp::Ordering;
 
 /// A set of clusters being merged.
@@ -35,21 +37,24 @@ pub(super) fn add_into(dst: &mut [u32], src: &[u32]) {
 }
 
 impl Pool {
-    fn new(hists: Vec<Vec<u32>>) -> Self {
-        let masks: Vec<Vec<u64>> = hists.iter().map(|h| mask_of(h)).collect();
+    fn new(hists: Vec<Vec<u32>>) -> Result<Self, Error> {
+        let masks: Vec<Vec<u64>> = hists
+            .iter()
+            .map(|h| mask_of(h))
+            .collect::<Result<_, Error>>()?;
         let cost = hists
             .iter()
             .zip(&masks)
             .map(|(h, m)| estimate(h, m))
             .collect();
         let n = hists.len();
-        Self {
+        Ok(Self {
             hists,
             masks,
             cost,
-            alive: vec![true; n],
+            alive: checked::filled(n, true)?,
             of_item: (0..n).collect(),
-        }
+        })
     }
 
     fn alive_count(&self) -> usize {
@@ -103,7 +108,7 @@ impl Pool {
     }
 
     fn total(&self) -> f64 {
-        self.cost.iter().sum()
+        checked::sum_f64(self.cost.iter().copied())
     }
 }
 
@@ -121,10 +126,10 @@ struct PairTable {
 }
 
 impl PairTable {
-    fn new(pool: &Pool) -> Self {
+    fn new(pool: &Pool) -> Result<Self, Error> {
         let n = pool.hists.len();
-        let mut delta = vec![f64::INFINITY; n.saturating_mul(n)];
-        for (i, row) in delta.chunks_exact_mut(n.max(1)).enumerate() {
+        let mut delta = checked::filled(n.saturating_mul(n), f64::INFINITY)?;
+        for (i, row) in checked::chunks_exact_mut(&mut delta, n.max(1)).enumerate() {
             for (j, d) in row.iter_mut().enumerate().skip(i.saturating_add(1)) {
                 *d = pool.delta(i, j);
             }
@@ -132,12 +137,12 @@ impl PairTable {
         let mut table = Self {
             n,
             delta,
-            row_min: vec![(f64::INFINITY, n); n],
+            row_min: checked::filled(n, (f64::INFINITY, n))?,
         };
         for i in 0..n {
             table.rescan(i);
         }
-        table
+        Ok(table)
     }
 
     /// Recomputes the minimum of row `i`.
@@ -223,17 +228,21 @@ impl PairTable {
 /// `score` maps an item partition to a context map cost (never negative);
 /// it is used only when `rule.map_aware` is set, and only when it can
 /// matter (the tree costs alone must beat the best total so far).
-pub(super) fn merge_greedy<F>(hists: Vec<Vec<u32>>, rule: MergeRule, score: F) -> Vec<usize>
+pub(super) fn merge_greedy<F>(
+    hists: Vec<Vec<u32>>,
+    rule: MergeRule,
+    score: F,
+) -> Result<Vec<usize>, Error>
 where
-    F: Fn(&[usize]) -> f64,
+    F: Fn(&[usize]) -> Result<f64, Error>,
 {
-    let mut pool = Pool::new(hists);
-    let mut table = PairTable::new(&pool);
+    let mut pool = Pool::new(hists)?;
+    let mut table = PairTable::new(&pool)?;
     let mut best_total = f64::INFINITY;
     let mut best: Vec<usize> = pool.of_item.clone();
     loop {
         let forced = pool.alive_count() > rule.max_clusters;
-        if !forced && let Some(total) = total_below(&pool, rule, &score, best_total) {
+        if !forced && let Some(total) = total_below(&pool, rule, &score, best_total)? {
             best_total = total;
             best.clone_from(&pool.of_item);
         }
@@ -256,27 +265,27 @@ where
 /// The total cost of the current partition (trees plus, if map-aware, the
 /// context map score) if it is below `bound`. The score is not negative,
 /// so it is not computed when the trees alone reach `bound`.
-fn total_below<F>(pool: &Pool, rule: MergeRule, score: &F, bound: f64) -> Option<f64>
+fn total_below<F>(pool: &Pool, rule: MergeRule, score: &F, bound: f64) -> Result<Option<f64>, Error>
 where
-    F: Fn(&[usize]) -> f64,
+    F: Fn(&[usize]) -> Result<f64, Error>,
 {
     let trees = pool.total();
     if trees >= bound {
-        return None;
+        return Ok(None);
     }
     let total = if rule.map_aware {
-        trees + score(&pool.of_item)
+        trees + score(&pool.of_item)?
     } else {
         trees
     };
-    (total < bound).then_some(total)
+    Ok((total < bound).then_some(total))
 }
 
 /// Relabels cluster ids to `0..k` in first-occurrence order.
-fn dense_labels(of_item: &[usize]) -> Vec<usize> {
-    let mut map: Vec<Option<usize>> = vec![None; of_item.len()];
+fn dense_labels(of_item: &[usize]) -> Result<Vec<usize>, Error> {
+    let mut map: Vec<Option<usize>> = checked::filled(of_item.len(), None)?;
     let mut next = 0usize;
-    of_item
+    Ok(of_item
         .iter()
         .map(|&c| match map.get_mut(c) {
             Some(Some(v)) => *v,
@@ -288,5 +297,5 @@ fn dense_labels(of_item: &[usize]) -> Vec<usize> {
             }
             None => 0,
         })
-        .collect()
+        .collect())
 }

@@ -4,6 +4,7 @@
 
 use super::codes::{NUM_LEN_CODES, command_symbol, copy_extra, insert_extra};
 use super::layout::Layout;
+use crate::checked;
 use crate::types::Error;
 use krapfli::context::literal_context;
 use krapfli::ir::{CompressedMetaBlock, ContextMode, DistanceParams, PrefixCode};
@@ -43,11 +44,11 @@ fn log2_u32(v: u32) -> f64 {
 }
 
 /// Per-symbol costs of one histogram.
-fn symbol_costs(hist: &[u32], mode: CostMode, missing_penalty: f64) -> Vec<f64> {
+fn symbol_costs(hist: &[u32], mode: CostMode, missing_penalty: f64) -> Result<Vec<f64>, Error> {
     let total = hist.iter().fold(0u32, |a, &c| a.saturating_add(c));
     let alphabet = u32::try_from(hist.len()).unwrap_or(u32::MAX).max(1);
     if total == 0 {
-        return vec![log2_u32(alphabet); hist.len()];
+        return checked::filled(hist.len(), log2_u32(alphabet));
     }
     let used = hist.iter().filter(|&&c| c != 0).count();
     let missing = log2_u32(total.saturating_add(1)) + missing_penalty;
@@ -59,7 +60,8 @@ fn symbol_costs(hist: &[u32], mode: CostMode, missing_penalty: f64) -> Vec<f64> 
         _ => None,
     };
     let lt = log2_u32(total);
-    hist.iter()
+    Ok(hist
+        .iter()
         .enumerate()
         .map(|(sym, &c)| {
             if c == 0 {
@@ -75,7 +77,7 @@ fn symbol_costs(hist: &[u32], mode: CostMode, missing_penalty: f64) -> Vec<f64> 
                 bits
             }
         })
-        .collect()
+        .collect())
 }
 
 /// Symbol cost of a command cell, if the cell exists.
@@ -87,9 +89,9 @@ fn cell_symbol_cost(costs: &[f64], ins: usize, cc: usize, implicit: bool) -> f64
 
 /// Command costs (symbol plus extra bits) of one command tree.
 fn command_tables(costs: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
-    let mut explicit = Vec::with_capacity(CELLS);
-    let mut implicit = Vec::with_capacity(CELLS);
-    let mut final_cost = Vec::with_capacity(NUM_LEN_CODES);
+    let mut explicit = checked::with_capacity(CELLS);
+    let mut implicit = checked::with_capacity(CELLS);
+    let mut final_cost = checked::with_capacity(NUM_LEN_CODES);
     for ins in 0..NUM_LEN_CODES {
         let ins_bits = f64::from(insert_extra(ins));
         let mut fin = f64::INFINITY;
@@ -153,12 +155,12 @@ impl CostModel {
             .literal
             .iter()
             .map(|t| symbol_costs(t, opts.mode, pen))
-            .collect();
+            .collect::<Result<_, Error>>()?;
         let mut cmd_explicit = Vec::new();
         let mut cmd_implicit = Vec::new();
         let mut final_cost = Vec::new();
         for t in &h.command {
-            let (e, i, f) = command_tables(&symbol_costs(t, opts.mode, pen));
+            let (e, i, f) = command_tables(&symbol_costs(t, opts.mode, pen)?);
             cmd_explicit.push(e);
             cmd_implicit.push(i);
             final_cost.push(f);
@@ -167,7 +169,7 @@ impl CostModel {
             .distance
             .iter()
             .map(|t| symbol_costs(t, opts.mode, pen))
-            .collect();
+            .collect::<Result<_, Error>>()?;
         let mut lit = lit;
         let mut dist: Vec<Vec<f64>> = dist;
         if let Some((seed, scale)) = opts.perturb {
@@ -317,6 +319,11 @@ impl LiteralPrefix {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 mod tests {
     use super::*;
 

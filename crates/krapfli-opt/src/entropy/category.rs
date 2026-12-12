@@ -5,6 +5,7 @@ use super::engine::{self, Config, Ctx, Layout, Source};
 use super::plan::{Pass, Plan, Rng};
 use super::split::from_split;
 use super::streams::{MODES, Streams, mode_index};
+use crate::checked;
 use crate::types::Error;
 use krapfli::ir::{BlockSplit, CompressedMetaBlock};
 
@@ -61,7 +62,7 @@ pub(super) fn source<'a>(
 }
 
 /// The current layout of category `kind` in `mb`.
-pub(super) fn layout_of(kind: Kind, mb: &CompressedMetaBlock, n: usize) -> Layout {
+pub(super) fn layout_of(kind: Kind, mb: &CompressedMetaBlock, n: usize) -> Result<Layout, Error> {
     let (split, map, modes): (&BlockSplit, Vec<u8>, Vec<u8>) = match kind {
         Kind::Literal => (
             &mb.literal_split,
@@ -86,14 +87,14 @@ pub(super) fn layout_of(kind: Kind, mb: &CompressedMetaBlock, n: usize) -> Layou
         types: from_split(split, n),
         num_types,
         modes: if modes.is_empty() {
-            vec![0; num_types]
+            checked::filled(num_types, 0)?
         } else {
             modes
         },
         map,
     };
-    engine::normalize(&mut layout);
-    layout
+    engine::normalize(&mut layout)?;
+    Ok(layout)
 }
 
 fn index_u8(m: krapfli::ir::ContextMode) -> u8 {
@@ -189,10 +190,10 @@ pub(super) fn fresh_layout(
     let mut layout = Layout {
         types: seed_types(n, k, rng),
         num_types: k,
-        modes: vec![0; k],
+        modes: checked::filled(k, 0)?,
         map: (0..k).map(|t| u8::try_from(t).unwrap_or(u8::MAX)).collect(),
     };
-    engine::normalize(&mut layout);
+    engine::normalize(&mut layout)?;
     for _ in 0..lloyd {
         if !engine::resplit(&order0, &mut layout, switch)? {
             break;
@@ -201,7 +202,7 @@ pub(super) fn fresh_layout(
     let c = src.contexts();
     let mode = incoming.modes.first().copied().unwrap_or(0);
     let t = layout.num_types;
-    layout.modes = vec![mode; t];
+    layout.modes = checked::filled(t, mode)?;
     layout.map = (0..t.saturating_mul(c))
         .map(|u| u8::try_from(u.checked_div(c).unwrap_or(0)).unwrap_or(u8::MAX))
         .collect();
@@ -219,7 +220,7 @@ fn seed_types(n: usize, k: usize, rng: Option<&mut Rng>) -> Vec<u8> {
         }
         bounds.sort_unstable();
     }
-    let mut out = Vec::with_capacity(n);
+    let mut out = checked::with_capacity(n);
     let mut t = 0u8;
     let mut next = bounds.iter().peekable();
     for i in 0..n {
@@ -242,9 +243,13 @@ pub(super) fn run(src: &Source<'_>, start: &Layout, cfg: &Config) -> Result<(Lay
 /// The incoming split with block types merged into at most `k` groups by
 /// greedy clustering of their order-0 histograms. Each group keeps the
 /// context mode and map row of its first member.
-pub(super) fn coarse_layout(src: &Source<'_>, incoming: &Layout, k: usize) -> Layout {
+pub(super) fn coarse_layout(
+    src: &Source<'_>,
+    incoming: &Layout,
+    k: usize,
+) -> Result<Layout, Error> {
     let t = incoming.num_types;
-    let mut hists = vec![vec![0u32; src.alphabet]; t.max(1)];
+    let mut hists = checked::filled(t.max(1), checked::filled(src.alphabet, 0u32)?)?;
     for (&sym, &ty) in src.symbols.iter().zip(&incoming.types) {
         let slot = hists
             .get_mut(usize::from(ty))
@@ -257,7 +262,7 @@ pub(super) fn coarse_layout(src: &Source<'_>, incoming: &Layout, k: usize) -> La
         max_clusters: k.max(1),
         map_aware: false,
     };
-    let labels = super::cluster::merge_greedy(hists, rule, |_| 0.0);
+    let labels = super::cluster::merge_greedy(hists, rule, |_| Ok(0.0))?;
     let mut out = incoming.clone();
     for ty in &mut out.types {
         let l = labels.get(usize::from(*ty)).copied().unwrap_or(0);
@@ -269,15 +274,15 @@ pub(super) fn coarse_layout(src: &Source<'_>, incoming: &Layout, k: usize) -> La
         .max()
         .map_or(1, |m| m.saturating_add(1));
     let c = src.contexts();
-    let mut map = vec![0u8; groups.saturating_mul(c)];
-    let mut modes = vec![0u8; groups];
+    let mut map = checked::filled(groups.saturating_mul(c), 0u8)?;
+    let mut modes = checked::filled(groups, 0u8)?;
     for (old, &g) in labels.iter().enumerate().rev() {
         let row = incoming
             .map
             .get(old.saturating_mul(c)..old.saturating_add(1).saturating_mul(c));
         let dst = map.get_mut(g.saturating_mul(c)..g.saturating_add(1).saturating_mul(c));
         if let (Some(r), Some(d)) = (row, dst) {
-            d.copy_from_slice(r);
+            checked::copy_exact(d, r);
         }
         if let (Some(m), Some(d)) = (incoming.modes.get(old), modes.get_mut(g)) {
             *d = *m;
@@ -286,6 +291,6 @@ pub(super) fn coarse_layout(src: &Source<'_>, incoming: &Layout, k: usize) -> La
     out.num_types = groups;
     out.map = map;
     out.modes = modes;
-    engine::normalize(&mut out);
-    out
+    engine::normalize(&mut out)?;
+    Ok(out)
 }

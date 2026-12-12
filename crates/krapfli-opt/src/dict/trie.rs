@@ -17,6 +17,7 @@ use krapfli::dictionary::{self, MAX_WORD_LEN, MIN_WORD_LEN};
 
 use super::shape::{MAX_BODY_LEN, NUM_OPS, Tables, try_reserve};
 use crate::Error;
+use crate::checked;
 
 /// The root node id.
 pub(super) const ROOT: u32 = 0;
@@ -252,7 +253,7 @@ impl BodyTrie {
     /// Builds the trie of every body that can yield a match of `min_len` bytes or more.
     pub(super) fn build(tables: &Tables, min_len: u32, keep: Keep<'_>) -> Result<Self, Error> {
         let (arena, mut bodies) = collect_bodies(tables, min_len, keep)?;
-        bodies.sort_unstable_by(|a, b| {
+        checked::sort_unstable_by_total(&mut bodies, |a, b| {
             let order = a
                 .key
                 .cmp(&b.key)
@@ -340,6 +341,11 @@ impl BodyTrie {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 #[allow(clippy::arithmetic_side_effects, clippy::as_conversions)]
 mod tests {
     use super::*;

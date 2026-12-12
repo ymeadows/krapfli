@@ -9,6 +9,11 @@
 //! parse of one encoder can be compared with another's under the same
 //! entropy stage, and the convergence of the entropy stage can be checked.
 #![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "an experiment tool for local runs, not library code; it builds buffers and sorts results directly"
+)]
+#![allow(
     clippy::print_stdout,
     clippy::print_stderr,
     reason = "a command-line measurement tool"

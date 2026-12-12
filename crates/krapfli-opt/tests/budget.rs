@@ -1,6 +1,11 @@
 //! Time limits, cancellation, and the tier chain of
 //! `optimize_stream_with_options`.
 #![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
+#![allow(
     missing_docs,
     clippy::unwrap_used,
     clippy::arithmetic_side_effects,

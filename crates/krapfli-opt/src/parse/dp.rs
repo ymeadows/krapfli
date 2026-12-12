@@ -107,8 +107,8 @@ fn segment(
         hi,
     };
     let mut ev = Evaluator::new(inp, &seg, data, window);
-    let mut queue = StartQueue::new(inp.params.starts);
-    queue.push(root_start(inp, prefix, cur));
+    let mut queue = StartQueue::new(inp.params.starts)?;
+    queue.push(root_start(inp, prefix, cur))?;
     let mut starts: Vec<Start> = Vec::new();
     let mut fresh: Vec<Start> = Vec::new();
     let mut skip_until = 0usize;
@@ -121,7 +121,7 @@ fn segment(
             starts.extend_from_slice(&fresh);
         }
         for st in &fresh {
-            queue.push(*st);
+            queue.push(*st)?;
         }
         if skip {
             continue;

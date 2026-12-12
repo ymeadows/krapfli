@@ -6,6 +6,11 @@
 //!
 //! Usage:
 //! `cargo run --release -p krapfli-opt --example entropy_eval -- [--levels 1,10,100] [--ablate LEVEL] [--breakdown] [--hash] [--threads N] [FILES...]`
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "an experiment tool for local runs, not library code; it builds buffers and sorts results directly"
+)]
 
 use krapfli::ir::{MetaBlock, Stream};
 use krapfli::{CostBreakdown, Limits, MetaBlockEnv, SerializeOptions};
