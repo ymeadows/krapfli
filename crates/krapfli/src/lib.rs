@@ -22,8 +22,8 @@ pub mod tables;
 pub mod transform;
 
 pub use encode::{
-    BlockEncoding, BlockReport, CostBreakdown, Histograms, MetaBlockEnv, SerializeOptions,
-    meta_block_cost, serialize, serialize_report, serialize_with, stream_bits,
+    BlockEncoding, BlockReport, CodeEffort, CostBreakdown, Histograms, MetaBlockEnv,
+    SerializeOptions, meta_block_cost, serialize, serialize_report, serialize_with, stream_bits,
 };
 pub use error::{Error, Limits};
 pub use interpret::interpret;

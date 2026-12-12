@@ -22,13 +22,13 @@ pub struct MetaBlockEnv<'a> {
 /// Receives the symbols of a meta-block in stream order.
 pub(crate) trait Visitor {
     /// A block switch for `category` (0 literal, 1 command, 2 distance) into block `index`.
-    fn switch(&mut self, category: usize, index: usize);
+    fn switch(&mut self, category: usize, index: usize) -> Result<(), Error>;
     /// A command symbol in command block type `block_type`.
-    fn command(&mut self, block_type: u8, symbols: &CommandSymbols);
+    fn command(&mut self, block_type: u8, symbols: &CommandSymbols) -> Result<(), Error>;
     /// A literal coded with literal tree `tree`.
-    fn literal(&mut self, tree: u8, byte: u8);
+    fn literal(&mut self, tree: u8, byte: u8) -> Result<(), Error>;
     /// A distance symbol coded with distance tree `tree`.
-    fn distance(&mut self, tree: u8, coded: &Coded);
+    fn distance(&mut self, tree: u8, coded: &Coded) -> Result<(), Error>;
 }
 
 /// Mutable traversal state.
@@ -59,9 +59,9 @@ pub(crate) fn walk<V: Visitor>(
     for cmd in &mb.commands {
         let (cmd_type, started) = cur.command.next_symbol()?;
         if let Some(index) = started {
-            v.switch(1, index);
+            v.switch(1, index)?;
         }
-        v.command(cmd_type, &command_symbols(cmd, final_symbol)?);
+        v.command(cmd_type, &command_symbols(cmd, final_symbol)?)?;
         walk_literals(mb, env, &mut cur, cmd.insert_len, v)?;
         if cmd.copy_len == 0 {
             continue;
@@ -69,7 +69,7 @@ pub(crate) fn walk<V: Visitor>(
         if has_explicit_distance(cmd) {
             let (dist_type, started) = cur.distance.next_symbol()?;
             if let Some(index) = started {
-                v.switch(2, index);
+                v.switch(2, index)?;
             }
             let ctx = crate::tables::distance_context(cmd.copy_len);
             let at = usize::from(dist_type).saturating_mul(4).saturating_add(ctx);
@@ -77,7 +77,7 @@ pub(crate) fn walk<V: Visitor>(
                 .distance_context_map
                 .get(at)
                 .ok_or(Error::InvalidIr("distance context map size"))?;
-            v.distance(tree, &distance_symbol(cmd, mb.distance_params)?);
+            v.distance(tree, &distance_symbol(cmd, mb.distance_params)?)?;
         }
         let pos32 = u32::try_from(cur.pos).unwrap_or(u32::MAX);
         let max_distance = pos32.min(max_backward);
@@ -101,7 +101,7 @@ fn walk_literals<V: Visitor>(
     for _ in 0..count {
         let (lit_type, started) = cur.literal.next_symbol()?;
         if let Some(index) = started {
-            v.switch(0, index);
+            v.switch(0, index)?;
         }
         let mode = *mb
             .context_modes
@@ -129,7 +129,7 @@ fn walk_literals<V: Visitor>(
             .literals
             .get(cur.lit)
             .ok_or(Error::InvalidIr("literal count"))?;
-        v.literal(tree, byte);
+        v.literal(tree, byte)?;
         cur.lit = cur.lit.saturating_add(1);
         cur.pos = cur.pos.saturating_add(1);
     }

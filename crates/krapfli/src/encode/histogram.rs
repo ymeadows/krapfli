@@ -35,36 +35,42 @@ struct Counter<'h> {
     index: usize,
 }
 
-fn bump(table: &mut [Vec<u32>], tree: usize, symbol: usize) {
-    if let Some(slot) = table.get_mut(tree).and_then(|t| t.get_mut(symbol)) {
-        *slot = slot.saturating_add(1);
-    }
+fn bump(table: &mut [Vec<u32>], tree: usize, symbol: usize) -> Result<(), Error> {
+    let slot = table
+        .get_mut(tree)
+        .and_then(|t| t.get_mut(symbol))
+        .ok_or(Error::InvalidIr("symbol outside its histogram"))?;
+    *slot = slot.saturating_add(1);
+    Ok(())
 }
 
 impl Visitor for Counter<'_> {
-    fn switch(&mut self, _category: usize, _index: usize) {}
+    fn switch(&mut self, _category: usize, _index: usize) -> Result<(), Error> {
+        Ok(())
+    }
 
-    fn command(&mut self, block_type: u8, symbols: &CommandSymbols) {
+    fn command(&mut self, block_type: u8, symbols: &CommandSymbols) -> Result<(), Error> {
         if self.skip != Some(self.index) {
             bump(
                 &mut self.h.command,
                 usize::from(block_type),
                 usize::from(symbols.symbol),
-            );
+            )?;
         }
         self.index = self.index.saturating_add(1);
+        Ok(())
     }
 
-    fn literal(&mut self, tree: u8, byte: u8) {
-        bump(&mut self.h.literal, usize::from(tree), usize::from(byte));
+    fn literal(&mut self, tree: u8, byte: u8) -> Result<(), Error> {
+        bump(&mut self.h.literal, usize::from(tree), usize::from(byte))
     }
 
-    fn distance(&mut self, tree: u8, coded: &Coded) {
+    fn distance(&mut self, tree: u8, coded: &Coded) -> Result<(), Error> {
         bump(
             &mut self.h.distance,
             usize::from(tree),
             usize::from(coded.symbol),
-        );
+        )
     }
 }
 
@@ -113,7 +119,7 @@ impl Histograms {
             let table = h.command.get(block_type).map_or(&[][..], Vec::as_slice);
             let sym = final_symbol_by_histogram(ins_code, table)
                 .ok_or(Error::InvalidIr("final command"))?;
-            bump(&mut h.command, block_type, usize::from(sym));
+            bump(&mut h.command, block_type, usize::from(sym))?;
             h.final_symbol = Some(sym);
         }
         Ok(h)

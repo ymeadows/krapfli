@@ -4,13 +4,16 @@
 use crate::encode::code_table::CodeTable;
 use crate::encode::context_map::{ContextMapEncoding, encode_context_map};
 use crate::encode::histogram::{Histograms, num_trees};
-use crate::encode::symbols::{SwitchPlan, final_symbol_with_code, plan_switches};
+use crate::encode::symbols::{
+    SwitchPlan, TypeOrder, final_symbol_with_code, plan_switches, plan_switches_ordered,
+};
 use crate::encode::walk::MetaBlockEnv;
 use crate::error::Error;
 use crate::interpret::validate::length_codes;
 use crate::ir::{BlockSplit, BlockSwitchCodes, CompressedMetaBlock, PrefixCode, PrefixCodes};
 use crate::prefix::build::data_cost;
-use crate::prefix::{MAX_CODE_LEN, is_valid_code, optimal_code, smooth_for_rle};
+use crate::prefix::optimize::search_code;
+use crate::prefix::{CodeEffort, MAX_CODE_LEN, is_valid_code, optimal_code, smooth_for_rle};
 use crate::tables::{NUM_BLOCK_LENGTH_SYMBOLS, NUM_COMMAND_SYMBOLS, NUM_LITERAL_SYMBOLS};
 
 /// Block switch plan and codes of one category.
@@ -68,7 +71,10 @@ fn switch_histograms(plan: &SwitchPlan, num_types: u16) -> (Vec<u32>, Vec<u32>) 
     (types, counts)
 }
 
-fn context_maps(mb: &CompressedMetaBlock) -> Result<[Option<ContextMapEncoding>; 2], Error> {
+fn context_maps(
+    mb: &CompressedMetaBlock,
+    effort: CodeEffort,
+) -> Result<[Option<ContextMapEncoding>; 2], Error> {
     let mut out = [None, None];
     for (slot, map) in out
         .iter_mut()
@@ -77,7 +83,9 @@ fn context_maps(mb: &CompressedMetaBlock) -> Result<[Option<ContextMapEncoding>;
         let n = num_trees(map);
         if n >= 2 {
             let trees = u32::try_from(n).map_err(|_| Error::Overflow)?;
-            *slot = Some(encode_context_map(map, trees).ok_or(Error::InvalidIr("context map"))?);
+            *slot = Some(
+                encode_context_map(map, trees, effort).ok_or(Error::InvalidIr("context map"))?,
+            );
         }
     }
     Ok(out)
@@ -88,35 +96,54 @@ fn optimal(hist: &[u32]) -> Result<PrefixCode, Error> {
 }
 
 /// The code minimizing definition plus data bits among the candidates:
-/// optimal lengths for `hist`, and for its RLE-smoothed version.
-pub(crate) fn best_table(hist: &[u32], alphabet: u32) -> Result<CodeTable, Error> {
-    let mut best = CodeTable::new(optimal(hist)?, alphabet);
+/// optimal lengths for `hist`, and for its RLE-smoothed version (with
+/// [`CodeEffort::Search`], the result of the header-aware search).
+pub(crate) fn best_table(
+    hist: &[u32],
+    alphabet: u32,
+    effort: CodeEffort,
+) -> Result<CodeTable, Error> {
+    if effort == CodeEffort::Search {
+        let code = search_code(hist, alphabet).ok_or(Error::InvalidIr("histogram too large"))?;
+        return Ok(CodeTable::with_effort(code, alphabet, effort));
+    }
+    let mut best = CodeTable::with_effort(optimal(hist)?, alphabet, effort);
     let Some(smoothed) = smooth_for_rle(hist) else {
         return Ok(best);
     };
-    let total = |t: &CodeTable| {
-        t.data_bits(hist)
-            .map_or(u64::MAX, |d| d.saturating_add(t.encoding_bits()))
-    };
-    let candidate = CodeTable::new(optimal(&smoothed)?, alphabet);
-    if total(&candidate) < total(&best) {
+    let candidate = CodeTable::with_effort(optimal(&smoothed)?, alphabet, effort);
+    if candidate.total_bits(hist) < best.total_bits(hist) {
         best = candidate;
     }
     Ok(best)
 }
 
 /// Builds a plan with optimal codes for the data (codes in `mb` are ignored).
-pub(crate) fn plan_built(mb: &CompressedMetaBlock, env: &MetaBlockEnv<'_>) -> Result<Plan, Error> {
+pub(crate) fn plan_built(
+    mb: &CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    effort: CodeEffort,
+) -> Result<Plan, Error> {
+    plan_built_ordered(mb, env, effort, TypeOrder::Next)
+}
+
+/// As [`plan_built`], with block type symbols initially chosen by `order`.
+pub(crate) fn plan_built_ordered(
+    mb: &CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    effort: CodeEffort,
+    order: TypeOrder,
+) -> Result<Plan, Error> {
     let hist = Histograms::collect(mb, env)?;
     let mut switches = [None, None, None];
     for (slot, split) in switches.iter_mut().zip(splits(mb)) {
         if split.num_types < 2 {
             continue;
         }
-        let plan = plan_switches(split, None)?;
+        let plan = plan_switches_ordered(split, None, order)?;
         let (th, ch) = switch_histograms(&plan, split.num_types);
-        let types = best_table(&th, u32::from(split.num_types).saturating_add(2))?;
-        let counts = best_table(&ch, 26)?;
+        let types = best_table(&th, u32::from(split.num_types).saturating_add(2), effort)?;
+        let counts = best_table(&ch, 26, effort)?;
         *slot = Some(SwitchSide {
             plan,
             types,
@@ -125,9 +152,9 @@ pub(crate) fn plan_built(mb: &CompressedMetaBlock, env: &MetaBlockEnv<'_>) -> Re
     }
     let [la, ca, da] = alphabets(mb);
     let tables = |hs: &[Vec<u32>], alphabet: u32| -> Result<Vec<CodeTable>, Error> {
-        hs.iter().map(|h| best_table(h, alphabet)).collect()
+        hs.iter().map(|h| best_table(h, alphabet, effort)).collect()
     };
-    let [literal_map, distance_map] = context_maps(mb)?;
+    let [literal_map, distance_map] = context_maps(mb, effort)?;
     Ok(Plan {
         switches,
         literal: tables(&hist.literal, la)?,
@@ -162,7 +189,11 @@ fn usable_trees(list: &[PrefixCode], count: usize, alphabet: u32) -> Option<&[Pr
         .then_some(trees)
 }
 
-fn kept_switches(mb: &CompressedMetaBlock, codes: &PrefixCodes) -> Option<[Option<SwitchSide>; 3]> {
+fn kept_switches(
+    mb: &CompressedMetaBlock,
+    codes: &PrefixCodes,
+    effort: CodeEffort,
+) -> Option<[Option<SwitchSide>; 3]> {
     let mut out = [None, None, None];
     for (i, (slot, split)) in out.iter_mut().zip(splits(mb)).enumerate() {
         if split.num_types < 2 {
@@ -173,11 +204,12 @@ fn kept_switches(mb: &CompressedMetaBlock, codes: &PrefixCodes) -> Option<[Optio
         let (th, ch) = switch_histograms(&plan, split.num_types);
         data_cost(&th, &side.types)?;
         data_cost(&ch, &side.counts)?;
-        let types = CodeTable::new(
+        let types = CodeTable::with_effort(
             side.types.clone(),
             u32::from(split.num_types).saturating_add(2),
+            effort,
         );
-        let counts = CodeTable::new(side.counts.clone(), 26);
+        let counts = CodeTable::with_effort(side.counts.clone(), 26, effort);
         *slot = Some(SwitchSide {
             plan,
             types,
@@ -192,6 +224,7 @@ pub(crate) fn plan_kept(
     mb: &CompressedMetaBlock,
     env: &MetaBlockEnv<'_>,
     codes: &PrefixCodes,
+    effort: CodeEffort,
 ) -> Result<Option<Plan>, Error> {
     crate::interpret::validate::validate_structure(mb)?;
     let [la, ca, da] = alphabets(mb);
@@ -203,7 +236,7 @@ pub(crate) fn plan_kept(
     ) else {
         return Ok(None);
     };
-    let Some(switches) = kept_switches(mb, codes) else {
+    let Some(switches) = kept_switches(mb, codes, effort) else {
         return Ok(None);
     };
     let final_symbol = match mb.commands.last().filter(|c| c.copy_len == 0) {
@@ -232,10 +265,10 @@ pub(crate) fn plan_kept(
     }
     let tables = |cs: &[PrefixCode], alphabet: u32| -> Vec<CodeTable> {
         cs.iter()
-            .map(|c| CodeTable::new(c.clone(), alphabet))
+            .map(|c| CodeTable::with_effort(c.clone(), alphabet, effort))
             .collect()
     };
-    let [literal_map, distance_map] = context_maps(mb)?;
+    let [literal_map, distance_map] = context_maps(mb, effort)?;
     Ok(Some(Plan {
         switches,
         literal: tables(lit, la),
@@ -271,6 +304,7 @@ pub(crate) fn plan_rebuilt(
     mb: &CompressedMetaBlock,
     env: &MetaBlockEnv<'_>,
     plan: &Plan,
+    effort: CodeEffort,
 ) -> Result<Plan, Error> {
     let hist = Histograms::collect_with(mb, env, Some(plan.final_symbol))?;
     let mut switches = [None, None, None];
@@ -279,8 +313,8 @@ pub(crate) fn plan_rebuilt(
             continue;
         };
         let (th, ch) = switch_histograms(&old.plan, split.num_types);
-        let types = best_table(&th, u32::from(split.num_types).saturating_add(2))?;
-        let counts = best_table(&ch, 26)?;
+        let types = best_table(&th, u32::from(split.num_types).saturating_add(2), effort)?;
+        let counts = best_table(&ch, 26, effort)?;
         *slot = Some(SwitchSide {
             plan: old.plan.clone(),
             types,
@@ -289,15 +323,21 @@ pub(crate) fn plan_rebuilt(
     }
     let [la, ca, da] = alphabets(mb);
     let tables = |hs: &[Vec<u32>], alphabet: u32| -> Result<Vec<CodeTable>, Error> {
-        hs.iter().map(|h| best_table(h, alphabet)).collect()
+        hs.iter().map(|h| best_table(h, alphabet, effort)).collect()
+    };
+    // Context maps do not depend on the codes; recompute only for a higher effort.
+    let [literal_map, distance_map] = if effort == CodeEffort::Search {
+        context_maps(mb, effort)?
+    } else {
+        [plan.literal_map.clone(), plan.distance_map.clone()]
     };
     Ok(Plan {
         switches,
         literal: tables(&hist.literal, la)?,
         command: tables(&hist.command, ca)?,
         distance: tables(&hist.distance, da)?,
-        literal_map: plan.literal_map.clone(),
-        distance_map: plan.distance_map.clone(),
+        literal_map,
+        distance_map,
         final_symbol: plan.final_symbol,
     })
 }

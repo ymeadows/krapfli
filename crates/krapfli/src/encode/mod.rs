@@ -15,8 +15,10 @@ use crate::bit_writer::{BitCounter, BitSink, BitWriter, Category};
 use crate::error::{Error, Limits};
 use crate::interpret::{MetaBlockTrace, execute};
 use crate::ir::{CompressedMetaBlock, MetaBlock, Stream};
+pub use crate::prefix::CodeEffort;
 pub use histogram::Histograms;
 use plan::{Plan, plan_built, plan_codes, plan_kept};
+use symbols::TypeOrder;
 pub use walk::MetaBlockEnv;
 use write::{mlen_nibbles, write_compressed, write_uncompressed, write_window_bits};
 
@@ -31,6 +33,23 @@ pub struct SerializeOptions {
     /// Rounds of re-planning with the previous round's codes (each round
     /// re-chooses free symbols, then rebuilds optimal codes).
     pub refine_rounds: u8,
+    /// Effort spent on prefix code lengths and on encoding code lengths,
+    /// context maps, and block switches. Above [`CodeEffort::Fast`], the
+    /// result is never larger than with `Fast` (both are computed).
+    pub code_effort: CodeEffort,
+}
+
+impl SerializeOptions {
+    /// The strongest (slowest) settings, meant for final serialization.
+    #[must_use]
+    pub fn strongest() -> Self {
+        Self {
+            keep_codes: true,
+            allow_uncompressed: true,
+            refine_rounds: 4,
+            code_effort: CodeEffort::Search,
+        }
+    }
 }
 
 impl Default for SerializeOptions {
@@ -39,6 +58,7 @@ impl Default for SerializeOptions {
             keep_codes: true,
             allow_uncompressed: true,
             refine_rounds: 2,
+            code_effort: CodeEffort::Fast,
         }
     }
 }
@@ -117,19 +137,104 @@ fn choose_plan(
     env: &MetaBlockEnv<'_>,
     opts: SerializeOptions,
 ) -> Result<Plan, Error> {
+    let fast = SerializeOptions {
+        code_effort: CodeEffort::Fast,
+        ..opts
+    };
+    let default = plan_with(mb, env, fast)?;
+    if opts.code_effort == CodeEffort::Fast {
+        return Ok(default);
+    }
+    let mut best_bits = plan_cost(mb, env, &default)?.bit_len();
+    let mut best = default;
+    let mut consider = |plan: Plan| -> Result<(), Error> {
+        let bits = plan_cost(mb, env, &plan)?.bit_len();
+        if bits < best_bits {
+            best = plan;
+            best_bits = bits;
+        }
+        Ok(())
+    };
+    let effort = opts.code_effort;
     if opts.keep_codes
         && let Some(codes) = &mb.codes
-        && let Some(plan) = plan_kept(mb, env, codes)?
+        && let Some(plan) = plan_kept(mb, env, codes, effort)?
+    {
+        consider(plan)?;
+    }
+    if effort == CodeEffort::Search {
+        // Refine the symbol choices cheaply, then search codes once for them.
+        let exact = SerializeOptions {
+            code_effort: CodeEffort::Exact,
+            ..opts
+        };
+        let choices = best_choices(mb, env, exact)?;
+        consider(plan::plan_rebuilt(mb, env, &choices, effort)?)?;
+        consider(choices)?;
+    } else {
+        consider(refined(mb, env, plan_built(mb, env, effort)?, opts)?)?;
+    }
+    Ok(best)
+}
+
+/// The cheapest refined plan over the initial block type symbol preferences.
+fn best_choices(
+    mb: &CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    opts: SerializeOptions,
+) -> Result<Plan, Error> {
+    let start = plan_built(mb, env, opts.code_effort)?;
+    let mut best = refined(mb, env, start, opts)?;
+    let switched = [&mb.literal_split, &mb.command_split, &mb.distance_split]
+        .iter()
+        .any(|s| s.num_types >= 2);
+    if !switched {
+        return Ok(best);
+    }
+    let mut best_bits = plan_cost(mb, env, &best)?.bit_len();
+    for order in [TypeOrder::Previous, TypeOrder::Explicit] {
+        let start = plan::plan_built_ordered(mb, env, opts.code_effort, order)?;
+        let plan = refined(mb, env, start, opts)?;
+        let bits = plan_cost(mb, env, &plan)?.bit_len();
+        if bits < best_bits {
+            best = plan;
+            best_bits = bits;
+        }
+    }
+    Ok(best)
+}
+
+/// The plan of the fast path: kept codes if usable, else built and refined.
+fn plan_with(
+    mb: &CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    opts: SerializeOptions,
+) -> Result<Plan, Error> {
+    if opts.keep_codes
+        && let Some(codes) = &mb.codes
+        && let Some(plan) = plan_kept(mb, env, codes, opts.code_effort)?
     {
         return Ok(plan);
     }
-    let mut best = plan_built(mb, env)?;
-    let mut best_bits = plan_cost(mb, env, &best)?.bit_len();
+    refined(mb, env, plan_built(mb, env, opts.code_effort)?, opts)
+}
+
+/// Re-plans free symbol choices with the codes of `start` and rebuilds the
+/// codes, for up to `opts.refine_rounds` rounds while the size shrinks.
+fn refined(
+    mb: &CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    start: Plan,
+    opts: SerializeOptions,
+) -> Result<Plan, Error> {
+    let effort = opts.code_effort;
+    let mut best_bits = plan_cost(mb, env, &start)?.bit_len();
+    let mut best = start;
     for _ in 0..opts.refine_rounds {
-        let Some(again) = plan_kept(mb, env, &plan_codes(&best))? else {
+        let Some(again) = plan_kept(mb, env, &plan_codes(&best), effort)? else {
             break;
         };
-        let rebuilt = rebuild(mb, env, &again)?;
+        let rebuilt = plan::plan_rebuilt(mb, env, &again, effort)?;
         let bits = plan_cost(mb, env, &rebuilt)?.bit_len();
         if bits >= best_bits {
             break;
@@ -138,11 +243,6 @@ fn choose_plan(
         best_bits = bits;
     }
     Ok(best)
-}
-
-/// Rebuilds optimal codes for the symbol choices made by `plan`.
-fn rebuild(mb: &CompressedMetaBlock, env: &MetaBlockEnv<'_>, plan: &Plan) -> Result<Plan, Error> {
-    plan::plan_rebuilt(mb, env, plan)
 }
 
 /// Exact bit cost of a compressed meta-block, as [`serialize_with`] would write it
@@ -330,34 +430,4 @@ fn emit_compressed<S: BitSink>(
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::arithmetic_side_effects,
-    clippy::as_conversions,
-    clippy::cast_possible_truncation
-)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn uncompressed_sizes() {
-        assert_eq!(uncompressed_bits(0, 1), 20 + 4 + 8);
-        assert_eq!(uncompressed_bits(4, 1), 20 + 8);
-        assert_eq!(uncompressed_bits(0, 1 << 24), 28 + 4 + (8 << 24));
-    }
-
-    #[test]
-    fn empty_stream() {
-        let s = Stream {
-            window_bits: 16,
-            meta_blocks: vec![],
-        };
-        assert_eq!(serialize(&s).unwrap(), vec![0x06]);
-        assert_eq!(stream_bits(&s, &SerializeOptions::default()).unwrap(), 8);
-        let cost = CostBreakdown {
-            header: 1,
-            literals: 2,
-            ..CostBreakdown::default()
-        };
-        assert_eq!(cost.total(), 3);
-    }
-}
+mod tests;

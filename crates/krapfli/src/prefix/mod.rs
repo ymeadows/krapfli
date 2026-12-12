@@ -1,14 +1,35 @@
 //! Prefix (canonical Huffman) codes: validation, decoding, construction, and encoding.
 
 pub(crate) mod build;
+pub(crate) mod cl_code;
 pub(crate) mod decode;
+pub(crate) mod optimize;
 pub(crate) mod read;
+pub(crate) mod rle;
 pub(crate) mod smooth;
 pub(crate) mod write;
 
 pub use build::optimal_code;
+pub use optimize::search_code;
 pub use smooth::smooth_for_rle;
-pub use write::{PrefixCodeEncoding, choose_encoding, encoded_code_cost};
+pub use write::{PrefixCodeEncoding, choose_encoding, choose_encoding_with, encoded_code_cost};
+
+/// How hard the serializer searches for cheap prefix codes and code headers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CodeEffort {
+    /// Optimal length-limited codes (plus an RLE-smoothed variant) with
+    /// greedy run-length encodings of the code lengths. This is the fast
+    /// path the optimizers use in their inner loops.
+    #[default]
+    Fast,
+    /// As `Fast`, but code lengths, context maps, and their code length codes
+    /// are encoded exactly: optimal repeat-code parses iterated with an exact
+    /// code length code, and context map zero runs chosen by cost.
+    Exact,
+    /// As `Exact`, plus a search over code lengths that minimizes data bits
+    /// plus header bits, and over tree numbering and block type symbols.
+    Search,
+}
 
 use crate::ir::PrefixCode;
 

@@ -277,8 +277,9 @@ fuzz_target!(|data: &[u8]| {
     for round in 0..2 {
         for opts in [
             SerializeOptions::default(),
-            SerializeOptions { keep_codes: false, allow_uncompressed: false, refine_rounds: 0 },
-            SerializeOptions { keep_codes: true, allow_uncompressed: false, refine_rounds: 1 },
+            SerializeOptions { keep_codes: false, allow_uncompressed: false, refine_rounds: 0, ..SerializeOptions::default() },
+            SerializeOptions { keep_codes: true, allow_uncompressed: false, refine_rounds: 1, ..SerializeOptions::default() },
+            SerializeOptions::strongest(),
         ] {
             let (bytes, reports) = krapfli::serialize_report(&stream, &opts).unwrap_or_else(|e| panic!("serialize {e:?}"));
             assert_eq!(krapfli::stream_bits(&stream, &opts).unwrap(), bytes.len() as u64 * 8);
