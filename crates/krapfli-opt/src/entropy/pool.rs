@@ -90,4 +90,14 @@ mod tests {
         assert!(resolve(0) >= 1 && resolve(0) <= 8);
         assert_eq!(resolve(3), 3);
     }
+
+    #[test]
+    fn a_panicking_worker_is_reported_as_an_error() {
+        let items: Vec<u32> = (0..8).collect();
+        let out = map(&items, 4, |&x| {
+            assert_ne!(x, 5, "worker failure under test");
+            Ok(x)
+        });
+        assert_eq!(out, Err(Error::InvariantViolated("worker panicked")));
+    }
 }

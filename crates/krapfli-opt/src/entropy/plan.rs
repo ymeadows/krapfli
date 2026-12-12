@@ -313,3 +313,131 @@ impl Rng {
         lo + (hi - lo) * f64::from(bits) / 16_777_216.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan(level: u32, passes: Passes, threads: usize) -> Plan {
+        Plan::new(&Effort { level, seed: 0 }, passes, threads)
+    }
+
+    #[test]
+    fn pass_sets_add_and_remove_exactly_one_pass() {
+        let all = Passes::all();
+        let none = Passes::none();
+        assert_eq!(Passes::default(), all);
+        for pass in [
+            Pass::Literals,
+            Pass::Commands,
+            Pass::Distances,
+            Pass::DistanceParams,
+            Pass::Modes,
+            Pass::Resplit,
+            Pass::Fresh,
+            Pass::Scratch,
+        ] {
+            assert!(all.has(pass));
+            assert!(!none.has(pass));
+            let less = all.without(pass);
+            assert!(!less.has(pass));
+            assert_ne!(less, all);
+            assert_eq!(less.with(pass), all);
+            let one = none.with(pass);
+            assert!(one.has(pass));
+            assert_eq!(one.without(pass), none);
+            assert_eq!(one.with(pass), one);
+            assert_eq!(none.without(pass), none);
+        }
+        let two = none.with(Pass::Modes).with(Pass::Fresh);
+        assert!(two.has(Pass::Modes) && two.has(Pass::Fresh) && !two.has(Pass::Literals));
+    }
+
+    #[test]
+    fn tiers_start_at_their_levels_and_keep_lower_candidates() {
+        let all = Passes::all();
+        let outer = |level| plan(level, all, 1).outer;
+        assert_eq!(
+            [
+                outer(1),
+                outer(4),
+                outer(5),
+                outer(49),
+                outer(50),
+                outer(499),
+                outer(500)
+            ],
+            [1, 1, 2, 2, 3, 3, 4]
+        );
+        let quick = plan(1, all, 1);
+        for level in [5, 50, 500] {
+            let p = plan(level, all, 1);
+            for s in &quick.switch_scales {
+                assert!(p.switch_scales.iter().any(|x| x.to_bits() == s.to_bits()));
+            }
+            for s in &quick.switch_scales_cheap {
+                assert!(
+                    p.switch_scales_cheap
+                        .iter()
+                        .any(|x| x.to_bits() == s.to_bits())
+                );
+            }
+            for s in &quick.fresh_types_cheap {
+                assert!(p.fresh_types_cheap.contains(s));
+            }
+        }
+        let research = plan(500, all, 1);
+        assert_eq!(research.rounds, 25);
+        assert_eq!(research.restarts, 8);
+        let mut bits: Vec<u64> = research.switch_scales.iter().map(|x| x.to_bits()).collect();
+        bits.sort_unstable();
+        bits.dedup();
+        assert_eq!(bits.len(), research.switch_scales.len(), "no duplicates");
+    }
+
+    #[test]
+    fn threads_are_at_least_one_and_fresh_pass_gates_restarts() {
+        assert_eq!(plan(10, Passes::all(), 0).threads, 1);
+        assert_eq!(plan(10, Passes::all(), 6).threads, 6);
+        let p = plan(500, Passes::all().without(Pass::Fresh), 2);
+        assert_eq!(p.fresh_types, []);
+        assert_eq!(p.fresh_types_cheap, []);
+        assert_eq!(p.coarse_types, Vec::<usize>::new());
+        assert_eq!(p.restarts, 0);
+        assert!(!p.passes.has(Pass::Fresh));
+        assert_ne!(plan(500, Passes::all(), 2).fresh_types, []);
+    }
+
+    #[test]
+    fn unions_append_only_missing_items() {
+        let mut v = vec![1usize, 2];
+        union(&mut v, &[2, 3, 1, 4]);
+        assert_eq!(v, vec![1, 2, 3, 4]);
+        let mut f = vec![0.5, 1.0];
+        union_f64(&mut f, &[1.0, 2.0, 0.5, 2.0]);
+        assert_eq!(f, vec![0.5, 1.0, 2.0]);
+    }
+
+    #[test]
+    fn rng_is_deterministic_and_in_range() {
+        let mut first = Rng::new(7);
+        let mut same = Rng::new(7);
+        let mut other = Rng::new(8);
+        let xs: Vec<u64> = (0..8).map(|_| first.next_u64()).collect();
+        assert_eq!(xs, (0..8).map(|_| same.next_u64()).collect::<Vec<_>>());
+        assert_ne!(xs, (0..8).map(|_| other.next_u64()).collect::<Vec<_>>());
+        assert!(xs.windows(2).all(|w| w[0] != w[1]));
+        let mut r = Rng::new(0);
+        assert_eq!(r.below(0), 0);
+        assert_eq!(r.below(1), 0);
+        let mut seen = [false; 5];
+        for _ in 0..200 {
+            let v = r.below(5);
+            assert!(v < 5);
+            seen[v] = true;
+            let u = r.uniform(2.0, 3.0);
+            assert!((2.0..3.0).contains(&u));
+        }
+        assert!(seen.iter().all(|&s| s));
+    }
+}

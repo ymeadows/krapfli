@@ -288,4 +288,24 @@ mod tests {
         for_each_bit(&[0b101, 1], |s| visited.push(s));
         assert_eq!(visited, vec![0, 2, 64]);
     }
+
+    #[test]
+    fn zero_run_matches_the_formula_inside_and_beyond_the_table() {
+        for run in [
+            0,
+            1,
+            2,
+            3,
+            10,
+            11,
+            138,
+            139,
+            RUN_TABLE - 1,
+            RUN_TABLE,
+            RUN_TABLE + 1,
+            5000,
+        ] {
+            assert_eq!(zero_run(run), zero_run_bits(run), "run {run}");
+        }
+    }
 }
