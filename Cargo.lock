@@ -115,6 +115,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "krapfli-verified"
+version = "0.1.0"
+dependencies = [
+ "krapfli",
+ "proptest",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"

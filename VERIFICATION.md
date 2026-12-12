@@ -1,10 +1,21 @@
 # krapfli verification status
 
-Status as of December 11, 2026. This document covers requirement 8.1
-(formal verification with Anneal and Lean 4). It currently reports the
-results of a feasibility spike; no krapfli production code exists yet.
+Status as of December 12, 2026. This document covers requirement 8.1
+(formal verification with Anneal and Lean 4). Section 12 is the current
+status table for the verified building blocks in `crates/krapfli-verified`;
+sections 5 to 9 record the earlier feasibility spike in `verification/spike`.
 
 ## 1. Summary
+
+- **Current status (section 12):** in `crates/krapfli-verified`, three
+  functions are verified by Anneal at the functional level against the
+  compiled Rust, with overflow checks on: `distance::update_cache` and
+  `distance::resolve_short_code` (RFC 7932 section 4 distance cache) and
+  `bits::peek_bits`. The bit writer and reader (`write_bits`, `refill_byte`,
+  `consume_bits`), `kraft_sum`/`is_complete_code`, `literal_context_id`, and
+  the insert/copy/block-count code tables are proven only as plain Lean 4
+  models (not linked to the Rust code) and are tested against krapfli.
+  `verification/anneal/run-in-docker.sh verify-all` re-checks everything.
 
 - **Anneal works for krapfli, but not natively on macOS.** On this Apple
   Silicon Mac it runs only inside a native arm64 Linux container, using an
@@ -120,7 +131,17 @@ applies, and local arm64 runs should be treated as a developer convenience.
 # Once (about 5 minutes; downloads about 3 GB): build the patched toolchain
 verification/anneal/run-in-docker.sh build-toolchain
 
+# Re-check every proof: Anneal on each verification/proofs/*/request.json
+# (writing receipt.json and timing.json next to it) and the pinned Lean on each
+# verification/proofs/*/Model.lean. Exits nonzero if anything fails.
+ANNEAL_WORK=$HOME/.cache/krapfli-anneal ANNEAL_CPUS=3 \
+  verification/anneal/run-in-docker.sh verify-all
+
+# Check one plain Lean model with the pinned Lean (fails on sorry or new axioms)
+verification/anneal/run-in-docker.sh check-model verification/proofs/kraft_sum/Model.lean
+
 # Verify a unit and write its receipt next to the proof
+verification/anneal/run-in-docker.sh verify verification/proofs/update_cache
 verification/anneal/run-in-docker.sh verify verification/spike/proofs/kraft_contribution
 verification/anneal/run-in-docker.sh verify verification/spike/proofs/log2_autoprove
 
@@ -133,6 +154,16 @@ lean verification/spike/lean-model/SpikeModel.lean
 # Rust unit tests of the spike crate
 cargo test --manifest-path verification/spike/Cargo.toml
 ```
+
+`ANNEAL_WORK` must point at the directory that holds
+`omnibus-aarch64-linux.tar.zst` from `build-toolchain` (default
+`$HOME/.cache/krapfli-anneal`); it is only read when the container does not
+exist yet. `ANNEAL_CPUS` (default 3) caps the CPUs of every container the
+script starts. A proof directory may contain an `anneal.args` file with extra
+`cargo anneal verify` flags on one line; `resolve_short_code` uses it for
+`--lean-memory-mb 6144`. `verify-all` took 2 minutes 45 seconds on December
+12, 2026 (three Anneal units at about 55 seconds each, four models in about 5
+seconds).
 
 The first `verify` call creates a container (`krapfli-anneal-verify`),
 installs Rust, builds `cargo-anneal` from the pinned commit, and runs
@@ -452,10 +483,11 @@ the assumption list grows, and should diff receipts with
 | `kraft_contribution`: total, panic-free with overflow checks, exact value | Proven by Anneal (receipt in `verification/spike/proofs/kraft_contribution/`) |
 | `log2_floor_nonzero`: UB-free | Proven by Anneal (weak property) |
 | `log2_floor_nonzero`: returns `floor(log2 x)` | Proven for a Lean model only; Rust tested (`cargo test`) |
-| `kraft_sum`, `write_bits` | Captured by Anneal; algorithm lemmas proven in the Lean model for `write_bits`; behavior only tested |
+| Spike `kraft_sum`, `write_bits` | Captured by Anneal; algorithm lemmas proven in the Lean model for `write_bits`; behavior only tested |
+| `krapfli-verified` functions | See the status table in section 12 |
 | Anneal's own semantics and pinned compiler | Assumed (receipt `assumptions`); Profile v2 is experimental |
 | Patched aarch64-linux toolchain used locally | Assumed equivalent to the qualified x86_64 toolchain; not established |
-| Everything in krapfli itself | Not yet written |
+| Everything in `crates/krapfli` itself | Not verified; `krapfli-verified` mirrors parts of it and is cross-checked by tests only |
 
 ## 11. Blockers and follow-ups
 
@@ -469,3 +501,121 @@ the assumption list grows, and should diff receipts with
 4. Decide whether to enable Docker Desktop's Rosetta emulation on
    developer Macs, which would allow running the published x86_64
    toolchain unpatched.
+
+## 12. `krapfli-verified`: proof status
+
+`crates/krapfli-verified` (no dependencies, `#![no_std]`,
+`#![forbid(unsafe_code)]`) holds small functions written in Anneal's accepted
+Rust subset that mirror krapfli semantics. Its README lists the three lint
+deviations Anneal forces and every array-indexing site not yet covered by an
+Anneal no-panic proof. `tests/cross_check.rs` compares every function with
+krapfli: exhaustively for `literal_context_id` (4 x 256 x 256 inputs), the
+code tables (every value below 2^17, every code, both limits), and short
+Kraft vectors; with proptest for the rest.
+
+Levels used below:
+
+- **Anneal functional:** Anneal captured the compiled MIR (with
+  `-Coverflow-checks=yes`) and the kernel checked a proof that, for every
+  valid argument, the function terminates, does not panic, leaves caller
+  memory unchanged, and returns exactly the value given by the spec.
+- **Lean model only:** a hand-written Lean 4 transcription of the Rust
+  function is proven correct with core Lean (no Mathlib). Nothing links the
+  model to the compiled Rust; the Rust is only tested against krapfli.
+- No function in the crate is at the "Anneal no-UB only" or "tested only"
+  level: every function has at least a Lean model proof.
+
+| Function | Property proven | Level | Receipt | Axioms | Lines of Lean | Check time | Maintenance hazards |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `distance::update_cache` | Returns the RFC 7932 section 4 cache: unchanged for code 0 or a dictionary reference, else `[distance, c0, c1, c2]`; total, panic-free | Anneal functional | `verification/proofs/update_cache/receipt.json` | `propext` | Spec 49, Proof 282 (incl. a 25-line symbolic-execution tree) | 52 s full verify, 2 s elaboration | The proof restates the symbolic-execution tree of the exact MIR; any change to the function body (even a reordering the compiler keeps) breaks `tree` and the tree must be regenerated. `exact_nd` reassembles Anneal's internal adequacy lemmas and may break on an Anneal upgrade. |
+| `distance::resolve_short_code` | Returns an `i64` whose value is exactly the RFC 7932 section 4 short-code distance for codes 0 to 15 and 0 for codes 16 and up; none of the 12 checked `+`/`-` can overflow; total | Anneal functional | `verification/proofs/resolve_short_code/receipt.json` | `propext`, `Quot.sound`, `Classical.choice` | Spec 68, Proof 1204 (about 560 lines are the generated tree literal, about 50 copy Anneal's `SymTreeHoldsV2From` recursor for switch branches) | 56 s full verify, 3 s elaboration; needs `--lean-memory-mb 6144` (`anneal.args`) | Same tree hazard as above, and the tree is large (17 leaves). `SwHolds` copies the body of Anneal's `SymTreeHoldsV2From`; if Anneal changes that definition the proof breaks. Kernel replay exceeds Anneal's default Lean memory cap for the audit phase. |
+| `bits::peek_bits` | Returns `acc mod 2^n` for `n <= 32` and 0 otherwise; the shift and the `- 1` cannot overflow; total | Anneal functional | `verification/proofs/peek_bits/receipt.json` | `propext`, `Quot.sound`, `Classical.choice` | Spec 46, Proof 336 (78-line generated tree) | 52 s full verify, 2 s elaboration | Tree hazard as above. |
+| `bits::write_bits`, `bits::refill_byte`, `bits::consume_bits` | Value preservation (emitted bytes followed by pending bits equal old pending bits followed by new bits; `acc = peek + (acc >> n) * 2^n`), the invariant `acc < 2^n_acc` is preserved, every shift amount is below 64 and no intermediate reaches 2^64 | Lean model only | none | `propext`, `Quot.sound`, `Classical.choice` | 130 (`verification/proofs/bit_accumulator/Model.lean`) | under 1 s | The model is a hand transcription; Rust edits must be mirrored by hand. Rust tested against krapfli `BitWriter`/`BitReader`. |
+| `kraft::kraft_sum`, `kraft::is_complete_code` | On at most 704 lengths each at most 15, the `u32` loop returns the exact `Σ 2^(15 - l)`, which is at most `704 * 2^14 < 2^32` (no wrap, no overflow panic, never equal to the sentinel); a longer slice or a length above 15 yields the sentinel; `is_complete_code` holds exactly when the length matches, the input is valid, at least two symbols are used, and the scaled sum is `2^15` | Lean model only | none | `propext`, `Quot.sound` | 173 (`verification/proofs/kraft_sum/Model.lean`) | under 1 s | Hand transcription. |
+| `context::literal_context_id` | Below 64 for every mode and byte pair; only `mode mod 4` matters; Signed mode equals `8 * Lut2[p1] + Lut2[p2]`; `Lut2` equals the RFC 7932 section 7.1 range description | Lean model only | none | `propext`, `Quot.sound` | 133 (`verification/proofs/literal_context_id/Model.lean`) | 4 s | The three 256-entry tables are duplicated in Lean (copied from the Rust source by script); a table edit must be mirrored. |
+| `tables::{insert_length,copy_length,block_count}_{encode,decode}` | For each table: contiguity, every in-range value encodes to a code whose extra bits fit and decodes back to the value; every valid `(code, extra)` decodes into range and encodes back to itself; all values fit below `u32::MAX`; `value - BASE[code]` never underflows | Lean model only | none | `propext`, `Quot.sound`, `Classical.choice` | 229 (`verification/proofs/length_tables/Model.lean`) | under 1 s | Hand transcription; tables duplicated in Lean. |
+
+All Lean was checked with Lean 4.35.0 (Anneal's pinned toolchain inside the
+container, and the same version via elan on the host). No proof contains
+`sorry`, and no proof adds an axiom; the three axioms above are Lean's
+standard ones (`Classical.choice` and `Quot.sound` enter through `omega`,
+`by_cases`, and core lemmas). Finite domains are discharged only with
+kernel-checked tactics: `decide` (for the 256-entry context tables and the
+contiguity of the 24- and 26-entry code tables), `rfl` (the symbolic-execution
+trees, which the kernel recomputes), and `omega` for linear arithmetic. No
+proof uses `native_decide` or `bv_decide`.
+
+### 12.1 Mutation checks
+
+For each Anneal-verified function a bug was planted in a scratch copy inside
+the container (never in the repository) and full verification was rerun.
+Every mutant failed with `[FAIL] VERIFICATION FAILED (proof_failed in phase
+`audit`, exit 1)`.
+
+| Function | Mutation | Where the proof failed |
+| :--- | :--- | :--- |
+| `update_cache` | Rust: push `[distance, first, third, second]` | `tree` (symbolic execution no longer matches) |
+| `update_cache` | Rust: `code == 1` instead of `code == 0` | `tree` |
+| `update_cache` | Spec: `dist :: cache.take 2 ++ cache.drop 3` | semantic step (`rfl` fails on the pushed array) |
+| `resolve_short_code` | Rust: code 13 returns `second + 3` | `tree` |
+| `resolve_short_code` | Rust: code 4 returns `last - 2` | `tree` |
+| `resolve_short_code` | Spec: code 13 means `second + 3` | semantic step (type mismatch at the code-13 leaf) |
+| `peek_bits` | Rust: mask `(1 << n) >> 1` | `tree` |
+| `peek_bits` | Rust: `n > 33` bound | `tree` |
+| `peek_bits` | Spec: `acc % 2^(n + 1)` | semantic step |
+
+Code mutations are caught already when the kernel recomputes the symbolic
+execution tree, because each proof states the tree of the exact MIR. The spec
+mutations show that the semantic part of each proof is also load-bearing.
+
+### 12.2 Failures and what fixed them (verbatim errors)
+
+- `resolve_short_code`, first full run: `[FAIL] VERIFICATION FAILED
+  (tool_failed in phase `audit`, exit 2)` with `Detail : Lean exited with
+  status 1: excessive memory consumption detected at 'interpreter'
+  (potential solution: increase memory consumption threshold)`. Fixed by
+  `--lean-memory-mb 6144` in `anneal.args` (`run-in-docker.sh` passes it on).
+- `omega` in a proof module without an explicit import:
+  ``Unknown constant `Lean.Omega.Int.ofNat_lt_of_lt` ``. Fixed by
+  `import Init.Omega`; likewise ``Unknown constant `BitVec.toNat_ofNat` ``
+  needed `import Init.Data.BitVec.Lemmas`.
+- A spec doc comment containing `+/-` opened a nested Lean comment:
+  `Detail : policy:header parser error in Spec`.
+- `AutoProve` (Profile v1 only) cannot be used: every function in this crate
+  captures as Profile v2 (tuples, arrays, or references in the signature or
+  body). Trying it on `peek_bits` gave `` `rfl` cannot prove
+  `AutoProve.autoVerifyAcyclic Captured.body_0 = true` ``.
+- Not attempted with Anneal, and why: `kraft_sum`, `is_complete_code`, and the
+  table encoders contain loops, which need cut points and hand-written loop
+  invariants over Anneal's MIR semantics (Anneal's own array fixture proof is
+  2173 lines; the spike's loop canary about 270 lines); `literal_context_id`
+  and the decoders index constant arrays with a runtime index, which the
+  bundled symbolic executor does not support; `write_bits`, `refill_byte`,
+  `consume_bits` return tuples, which capture as Rust struct layouts with an
+  extra layout check per leaf, and were deprioritized for time.
+
+### 12.3 Effort
+
+Approximate wall-clock time, including learning the symbolic executor for the
+first proof: `update_cache` about 3 hours; `resolve_short_code` about 1 hour;
+`peek_bits` about 30 minutes; the four Lean models about 1 hour 15 minutes in
+total. The later Anneal proofs were fast because they reuse the same helper
+lemmas (`exact_nd`, leaf lemmas, `SwHolds`).
+
+### 12.4 Recommendation
+
+Continue with Anneal for straight-line scalar and fixed-array functions:
+with the helpers in these three proofs, a new function of this kind costs
+about 300 to 600 lines and well under an hour, and the result is the
+strongest level available (functional correctness of the compiled MIR with
+overflow checks). Before writing more, move the shared helpers into one
+proof module that every request lists, so a change in Anneal breaks one file
+instead of every proof.
+
+Do not use Anneal yet for loops (`kraft_sum`, the table encoders, bit-writer
+flush loops) or constant-table lookups (`literal_context_id`): the cost is in
+the hundreds to thousands of Lean lines per function, the tree-literal style
+makes the proofs brittle against any code change, and the Lean models plus
+exhaustive cross-checks already give good assurance for these small
+functions. Revisit when Anneal ships loop-invariant automation or supports
+dynamic array indexing in its symbolic executor.

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "compilation": {
+    "source_root": "../../../crates/krapfli-verified/src",
+    "crate_root": "lib.rs",
+    "crate_name": "krapfli_verified",
+    "edition": "2024",
+    "source_files": ["lib.rs", "bits.rs", "context.rs", "distance.rs", "kraft.rs", "tables.rs"],
+    "overflow_checks": true
+  },
+  "scope": { "kind": "selected_unit", "roots": ["bits::peek_bits"] },
+  "proof": {
+    "source_root": ".",
+    "sources": [
+      { "module": "Spec", "path": "Spec.lean", "role": "specification" },
+      { "module": "Proof", "path": "Proof.lean", "role": "proof" }
+    ]
+  }
+}
