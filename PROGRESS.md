@@ -41,30 +41,31 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
   bug fixes from the adversarial review, bench encoders (snapshot binary
   third_party/build/krapfli-snap1 = commit 9384c3c).
 
-## In flight (agents running as of Friday evening, December 11)
+## Committed Saturday, December 12 (early morning)
 
-- CLI/bench baseline fix: seed 0 must equal stock `brotli -q 11` (CLI auto window); add
-  `ref-q11-cli` encoder. Owns crates/krapfli-cli and bench/.
-- Meta-block merge/split optimizer + effort monotonicity fix. Owns
-  crates/krapfli-opt/src/meta and pipeline.rs.
-- Entropy-stage profiling and speed-up with thread limit. Owns src/entropy.
-- Header-aware prefix codes and serializer fallbacks-to-errors. Owns crates/krapfli
-  prefix/ and encode/.
-- crates/krapfli-verified + Anneal proofs. Owns that crate and verification/.
-- CI, deny.toml, scripts/check.sh, coverage and mutation baseline (docs/).
+- `f3f2c11` quality gate (`scripts/check.sh`), CI workflow, `deny.toml`, `docs/QUALITY_BASELINE.md`.
+- `dfb508b` entropy stage 3.7x to 5x cheaper, effort tiers are supersets, thread limit honored.
+- `94621eb` meta-block merge, split, window lowering; effort guard in `pipeline.rs`.
+- `e96d202` header-aware prefix codes (`SerializeOptions::strongest()`), used once on the final stream.
+- `a0ecd08` E-002: snapshot 2 (`third_party/build/krapfli-snap2/krapfli`) against stock `brotli -q 11`.
+  Held-out median 1.2% (effort 1) and 1.8% (effort 10); dev 1.4% and 2.05%. Zero failures, zero worse.
+
+## In flight (agents running as of Saturday, December 12, about 1 am)
+
+- Parser gains and peak memory (owns `crates/krapfli-opt/src/parse`, may edit `pipeline.rs`, `krapfli-lz`).
+- Optimizer crate test coverage (tests only, `crates/krapfli-opt`), includes a hang-guard test.
+- Critical-module mutation tests (tests only, `crates/krapfli` bit I/O, context, distance, validate; `krapfli-lz`).
+- `crates/krapfli-verified` plus Anneal proofs (owns that crate, `verification/`, VERIFICATION.md).
+  Uncommitted; its cross-check test did not compile at last check.
 
 ## Next
 
-1. As agents report: review, run workspace fmt/clippy/tests, commit each separately.
-2. Rebuild snapshot (snap2), rerun dev + held-out including files over 4 MB, against
-   ref-q11, ref-q11-cli and ref-best; log E-002.
-3. Apply clippy disallowed-methods across the workspace (126 sites; see
-   docs/proposed-clippy-disallowed.toml when it exists).
-4. Raise coverage and mutation scores to the thresholds; integrate krapfli-verified into
-   the core crate.
-5. Recalibrate effort presets (effort 1 is about 5.5x q11 CPU, effort 10 about 95x).
-6. Parser performance and SIMD-friendly loops (krapfli-lz, parse), profiling.
-7. More compression ideas if under 3%: parser aware of block-switch costs, joint
-   parse/split iteration at higher effort, multiple seeds crossover, exact solvers on small
-   subproblems (see MATH_SURVEY.md shortlist).
-8. README, final benchmark report with Pareto data, browser decode test.
+1. Integrate each agent hand-back: fmt, clippy `-D warnings`, tests, separate commit.
+2. After the parser work lands: snapshot 3, rerun E-002 runs as E-003, adversarial audit of the claims.
+3. Peak memory (2.7 GB at effort 1 on the largest dev file) and time/memory budgets in the optimizer API.
+4. Recalibrate effort presets (effort 1 is about 5x q11 CPU, effort 10 about 60x to 80x).
+5. Apply `docs/proposed-clippy-disallowed.toml` (145 non-test sites); get `scripts/check.sh` green.
+6. Coverage and mutation thresholds (see `docs/QUALITY_BASELINE.md`); rerun mutation shards.
+7. Integrate `krapfli-verified` into the core crate.
+8. README, final benchmark report with Pareto frontier, cross-decoder tests, browser decode test.
+9. Hard stop 9 pm Sunday, December 13, 2026. No extra usage. Pause on the 5-hour limit.
