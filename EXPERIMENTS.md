@@ -295,3 +295,45 @@ level-1 screen of the basin seed is a larger share of the work.
 `vega-flights` -0.7% at effort 10; `kennedy.xls` -1.4% from the K-piece stage, now at effort
 11 and up) but not the median. `world-atlas` reaches 16,953 bytes at effort 100. The kick restart, which
 raised the effort 10 median by 0.03 to 0.04 points, was the least efficient item measured.
+
+### E-006 full-corpus result: snapshots 4 and 5 (December 12, 2026)
+
+Snapshot 4 is commit `e481bef` (`third_party/build/krapfli-snap4/krapfli`). Snapshot 5 is
+commit `48a7d25` (`third_party/build/krapfli-snap5/krapfli`) and differs only at effort 6 and
+up. Baseline is stock `brotli -q 11` (`ref-q11-cli`). Efforts 1 and 5 ran on every file;
+effort 10 ran on files up to 4 MB. All runs used `--threads 1` with 6 parallel jobs. CPU is
+user plus system time relative to the baseline, summed over files. Result files are
+`bench/results/exp4-*` and `bench/results/exp5-*`.
+
+| split | effort | snapshot | files | total bytes | aggregate gain | median gain | CPU vs q11 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| dev | 1 | 4 | 105 | 43,292,657 | 2.433% | 1.544% | 4.8x |
+| dev | 5 | 4 | 105 | 42,953,168 | 3.198% | 1.985% | 13.0x |
+| dev | 10 | 4 | 94 | 6,389,584 | 2.739% | 2.344% | 55.5x |
+| dev | 10 | 5 | 94 | 6,389,740 | 2.737% | 2.344% | 46.4x |
+| held-out | 1 | 4 | 72 | 34,202,443 | 2.802% | 1.421% | 4.3x |
+| held-out | 5 | 4 | 72 | 33,830,366 | 3.859% | 1.816% | 12.3x |
+| held-out | 10 | 4 | 62 | 4,915,494 | 8.505% | 1.981% | 45.2x |
+| held-out | 10 | 5 | 62 | 4,915,497 | 8.505% | 1.981% | 42.0x |
+
+In every run there were zero failures and zero files larger than stock `brotli -q 11`, and
+no file grew from effort 1 to 5 or from 5 to 10. Effort 1 is larger than the window 22
+library default on one file per split (the documented trade); efforts 5 and 10 never are.
+Effort 1 output is byte-identical to snapshot 3 on every file.
+
+**Effort 10 cost.** On the full corpus the effort 10 CPU cost of snapshot 4 was far above the
+36x measured on the 27-file sample: when the quality 10 seed won the level 1 screen, the
+stock seed also ran the whole chain. Snapshot 5 stops a finalist that is only the best of a
+lower seed group at that group's tier. That costs 156 bytes in total on dev and 3 bytes on
+held-out (3 files grew, none shrank) and lowers CPU from 55.5x to 46.4x on dev and from 45.2x
+to 42.0x on held-out. Against snapshot 3 (19.8x and 18.1x), effort 10 now gains 0.15 points
+of median on dev and 0.11 on held-out for more than twice the CPU. Effort 5 is the better
+trade for most uses.
+
+**Thread count.** These runs were made before commit `bce969b`. Until that commit the entropy
+stage sized its worker pool from the available parallelism whatever `--threads` said, so the
+CPU figures here and in E-002 and E-003 include some multi-thread overhead and contention.
+Sizes are not affected.
+
+**Reading.** The held-out median is 1.42% at effort 1, 1.82% at effort 5, and 1.98% at effort
+10. The 3% median target is not met, which matches the ceiling estimated in E-004 and E-005.
