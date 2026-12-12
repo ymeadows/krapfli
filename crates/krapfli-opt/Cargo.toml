@@ -16,4 +16,5 @@ krapfli = { path = "../krapfli", version = "0.1.0" }
 krapfli-lz = { path = "../krapfli-lz", version = "0.1.0" }
 
 [dev-dependencies]
+krapfli-cref = { path = "../krapfli-cref", version = "0.1.0" }
 proptest = { version = "1", default-features = false, features = ["std"] }

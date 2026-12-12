@@ -1,0 +1,244 @@
+//! Candidate commands at one copy position: explicit matches from the match
+//! table, the 16 short distance codes of every start's cache, the implicit
+//! last distance, and static dictionary references.
+
+mod dict;
+mod live;
+mod short;
+
+use super::DictMatch;
+use super::codes::{NUM_LEN_CODES, copy_code, distance_context, insert_code, pushed};
+use super::dp::DpInput;
+use super::graph::{Arrival, Graph, KIND_EXPLICIT, Start};
+use super::layout::max_distance;
+
+/// Per-start values that do not depend on the copy.
+#[derive(Debug, Clone, Copy)]
+struct Prep {
+    /// Start cost plus the literals up to the copy position.
+    base: f64,
+    /// Insert length code.
+    ins: usize,
+}
+
+/// Lengths a candidate of maximum length `len` is evaluated at: every length up
+/// to `cap`, then only the full length.
+fn lengths(len: u32, cap: u32) -> impl Iterator<Item = u32> {
+    let dense = 2..=len.min(cap);
+    let full = (len > cap).then_some(len);
+    dense.chain(full)
+}
+
+/// Replaces `slot` by `cand` when `cand` is not more expensive.
+fn keep_min(slot: &mut (f64, usize), cand: (f64, usize)) {
+    if cand.0 <= slot.0 {
+        *slot = cand;
+    }
+}
+
+/// A short distance code candidate: code, distance, and match length.
+#[derive(Debug, Clone, Copy)]
+struct Short {
+    code: u8,
+    dist: u32,
+    len: u32,
+}
+
+/// Copy-position state and reusable buffers.
+pub(super) struct Evaluator<'a> {
+    inp: &'a DpInput<'a>,
+    /// Output up to the end of the meta-block.
+    data: &'a [u8],
+    window: u32,
+    cap: u32,
+    compare_limit: u32,
+    prep: Vec<Prep>,
+    best_a: [(f64, usize); NUM_LEN_CODES],
+    front: Vec<(u32, u32)>,
+    suffix: Vec<[(f64, usize); 4]>,
+    memo: Vec<(u32, u32)>,
+    hits: Vec<Short>,
+    cache_hits: Vec<([u32; 4], (usize, usize))>,
+    start_hits: Vec<(usize, usize)>,
+    live: Vec<u32>,
+    live_ready: bool,
+    short_sym: [[f64; 16]; 4],
+    sym_ready: bool,
+    start_cmd: [(f64, f64); NUM_LEN_CODES],
+    dict: Vec<DictMatch>,
+    seed_at: usize,
+    // Position being evaluated.
+    s: usize,
+    abs: usize,
+    avail: u32,
+    max_dist: u32,
+    dist_type: u8,
+}
+
+impl<'a> Evaluator<'a> {
+    pub(super) fn new(inp: &'a DpInput<'a>, data: &'a [u8], window: u32) -> Self {
+        let cap = inp.params.length_cap.max(2);
+        Self {
+            inp,
+            data,
+            window,
+            cap,
+            compare_limit: inp.params.skip_len.max(cap).saturating_add(1),
+            prep: Vec::new(),
+            best_a: [(f64::INFINITY, 0); NUM_LEN_CODES],
+            front: Vec::new(),
+            suffix: Vec::new(),
+            memo: Vec::new(),
+            hits: Vec::new(),
+            cache_hits: Vec::new(),
+            start_hits: Vec::new(),
+            live: Vec::new(),
+            live_ready: false,
+            short_sym: [[f64::INFINITY; 16]; 4],
+            sym_ready: false,
+            start_cmd: [(f64::INFINITY, f64::INFINITY); NUM_LEN_CODES],
+            dict: Vec::new(),
+            seed_at: 0,
+            s: 0,
+            abs: 0,
+            avail: 0,
+            max_dist: 0,
+            dist_type: 0,
+        }
+    }
+
+    /// Relaxes every candidate command whose copy starts at `s`; returns the
+    /// longest copy length seen.
+    pub(super) fn eval(&mut self, graph: &mut Graph, pos: usize, starts: &[Start]) -> u32 {
+        let total = self.inp.lay.n;
+        self.s = pos;
+        self.abs = self.inp.env.start.saturating_add(pos);
+        self.avail = u32::try_from(total.saturating_sub(pos)).unwrap_or(u32::MAX);
+        self.max_dist = max_distance(&self.inp.env, self.window, pos);
+        self.dist_type = self.inp.lay.dist_type.get(pos).copied().unwrap_or(0);
+        self.prepare(starts);
+        self.load_frontier();
+        self.load_dictionary();
+        let need = self
+            .front
+            .last()
+            .map(|f| f.0)
+            .into_iter()
+            .chain(self.dict.iter().map(|d| d.copy_len))
+            .map(copy_code)
+            .max();
+        if let Some(need) = need {
+            self.fill_best(starts, need);
+        }
+        let short = self.load_short_hits(starts);
+        let explicit = self.front.last().map_or(0, |f| f.0);
+        self.build_live(graph, starts, explicit.max(short));
+        self.explicit(graph, starts);
+        self.short_codes(graph, starts);
+        let dict = self.dictionary(graph, starts);
+        explicit.max(short).max(dict)
+    }
+
+    fn prepare(&mut self, starts: &[Start]) {
+        let model = self.inp.model;
+        self.prep.clear();
+        for st in starts {
+            let ins_len = u32::try_from(self.s.saturating_sub(st.node)).unwrap_or(u32::MAX);
+            self.prep.push(Prep {
+                base: st.cost + model.literals(st.node, self.s),
+                ins: insert_code(ins_len),
+            });
+        }
+    }
+
+    /// Cheapest start for every copy code up to `need` (explicit distances).
+    fn fill_best(&mut self, starts: &[Start], need: usize) {
+        let model = self.inp.model;
+        for (cc, best) in self
+            .best_a
+            .iter_mut()
+            .enumerate()
+            .take(need.saturating_add(1))
+        {
+            *best = starts
+                .iter()
+                .zip(&self.prep)
+                .enumerate()
+                .map(|(t, (st, p))| (p.base + model.command(st.cmd_type, p.ins, cc, false), t))
+                .fold((f64::INFINITY, 0), |a, b| if b.0 < a.0 { b } else { a });
+        }
+    }
+
+    fn arrival_from(st: &Start, cost: f64, push: Option<u32>) -> Arrival {
+        Arrival {
+            cost,
+            pred: st.label,
+            pred_shortcut: st.shortcut,
+            dist: 0,
+            len: 0,
+            kind: 0,
+            word_len: 0,
+            cache: push.map_or(st.cache, |d| pushed(st.cache, d)),
+        }
+    }
+
+    /// Explicit distances from the match table: for each length, the cheapest
+    /// distance among the frontier entries that reach it.
+    fn explicit(&self, g: &mut Graph, starts: &[Start]) {
+        let Some(&(max_len, _)) = self.front.last() else {
+            return;
+        };
+        let mut e = 0usize;
+        self.each_len(max_len, |len| {
+            while self.front.get(e).is_some_and(|f| f.0 < len) {
+                e = e.saturating_add(1);
+            }
+            let ctx = distance_context(len);
+            let Some(&(dcost, entry)) = self.suffix.get(e).and_then(|x| x.get(ctx)) else {
+                return;
+            };
+            let (a, t) = self.best_a.get(copy_code(len)).copied().unwrap_or_default();
+            let (Some(st), Some(&(_, dist))) = (starts.get(t), self.front.get(entry)) else {
+                return;
+            };
+            let mut arr = Self::arrival_from(st, a + dcost, Some(dist));
+            arr.dist = dist;
+            arr.len = len;
+            arr.kind = KIND_EXPLICIT;
+            g.relax(
+                self.s.saturating_add(usize::try_from(len).unwrap_or(0)),
+                &arr,
+            );
+        });
+    }
+
+    /// Loads the frontier at the current position and its per-context suffix
+    /// minimum distance costs.
+    fn load_frontier(&mut self) {
+        self.front.clear();
+        for m in self.inp.table.get(self.abs) {
+            if m.dist > self.max_dist {
+                break;
+            }
+            let len = m.len.min(self.avail);
+            if len >= 2 {
+                self.front.push((len, m.dist));
+            }
+        }
+        self.suffix.clear();
+        self.suffix
+            .resize(self.front.len(), [(f64::INFINITY, 0); 4]);
+        let model = self.inp.model;
+        let trees: [usize; 4] = core::array::from_fn(|c| model.dist_tree(self.dist_type, c));
+        let mut acc = [(f64::INFINITY, 0usize); 4];
+        for (e, &(_, dist)) in self.front.iter().enumerate().rev() {
+            for (slot, &tree) in acc.iter_mut().zip(&trees) {
+                let cost = model.explicit_distance(tree, dist);
+                keep_min(slot, (cost, e));
+            }
+            if let Some(x) = self.suffix.get_mut(e) {
+                *x = acc;
+            }
+        }
+    }
+}

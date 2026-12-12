@@ -82,6 +82,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "krapfli-cli"
+version = "0.1.0"
+dependencies = [
+ "krapfli",
+ "krapfli-cref",
+ "krapfli-opt",
+]
+
+[[package]]
 name = "krapfli-cref"
 version = "0.1.0"
 dependencies = [
@@ -100,6 +109,7 @@ name = "krapfli-opt"
 version = "0.1.0"
 dependencies = [
  "krapfli",
+ "krapfli-cref",
  "krapfli-lz",
  "proptest",
 ]
