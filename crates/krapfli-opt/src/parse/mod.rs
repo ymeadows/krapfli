@@ -130,6 +130,11 @@ pub struct ParseConfig {
     /// least 1) so that `(segment + segment / 8 + 1) * labels` labels of 32
     /// bytes fit.
     pub label_memory: usize,
+    /// Seed and relative size of a deterministic perturbation of the symbol
+    /// costs of the first parse (`None`: exact statistics). A perturbed parse
+    /// explores another local optimum; it is still kept only if its exact
+    /// cost is lower.
+    pub perturb: Option<(u64, f64)>,
     /// Positions per parse segment (0: the whole meta-block). The parse runs
     /// in segments of this many positions plus one eighth of lookahead, so its
     /// memory is bounded by the segment size; decisions near a segment end
@@ -138,12 +143,14 @@ pub struct ParseConfig {
 }
 
 impl ParseConfig {
-    /// Settings for an effort level.
+    /// Settings for an effort level. Level 1 spends its budget on starts and
+    /// labels (8 and 2): on the dev sample that beat more iterations, a
+    /// larger length cap, and a deeper match search at equal CPU time.
     #[must_use]
     pub fn from_effort(effort: &Effort) -> Self {
         let (starts, labels, iterations, length_cap) = match effort.level {
             0 => (4, 1, 1, 150),
-            1 => (4, 2, 1, 150),
+            1 => (8, 2, 1, 150),
             2..=10 => (8, 4, 2, 325),
             11..=100 => (16, 8, 2, 1000),
             _ => (32, 16, 3, 4096),
@@ -157,6 +164,7 @@ impl ParseConfig {
             cost_mode: CostMode::Shannon,
             missing_penalty: 2.0,
             label_memory: DEFAULT_LABEL_MEMORY,
+            perturb: None,
             segment: DEFAULT_SEGMENT,
         }
     }
@@ -231,7 +239,8 @@ pub fn reparse(
 }
 
 /// Replaces the parse of `mb` by the cheapest parse found under its own
-/// statistics, if that lowers the exact cost.
+/// statistics, if that lowers the exact cost (with [`ParseConfig::perturb`],
+/// even if it does not: the caller compares).
 ///
 /// The meta-block covers `env.data[env.start..env.start + len]` where `len`
 /// is [`meta_block_len`]. On success the new meta-block decodes to the same
@@ -281,8 +290,9 @@ pub fn reparse_sourced(
         return Ok(unchanged);
     }
     let best = search(mb, env, cfg, extra, &lay)?;
+    let forced = cfg.perturb.is_some();
     match best {
-        Some((bits, cand)) if bits < before => {
+        Some((bits, cand)) if bits < before || forced => {
             *mb = cand;
             Ok(Outcome {
                 bits_before: before,
@@ -330,6 +340,7 @@ fn search(
     let model_opts = model::ModelOptions {
         mode: cfg.cost_mode,
         missing_penalty: cfg.missing_penalty,
+        perturb: cfg.perturb,
     };
     let params = dp::DpParams {
         starts: cfg.starts.max(1),
@@ -346,7 +357,11 @@ fn search(
         // its model comes from, so types renumbered by an earlier parse stay
         // consistent.
         let (src, src_lay) = source.as_ref().map_or((mb, lay), |(m, l)| (m, l));
-        let cost_model = model::CostModel::build(src, env, model_opts)?;
+        let round_opts = model::ModelOptions {
+            perturb: model_opts.perturb.filter(|_| iteration == 1),
+            ..model_opts
+        };
+        let cost_model = model::CostModel::build(src, env, round_opts)?;
         let inp = dp::DpInput {
             env: *env,
             lay: src_lay,

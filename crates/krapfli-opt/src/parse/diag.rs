@@ -35,6 +35,7 @@ pub fn predict(
     let opts = ModelOptions {
         mode: cfg.cost_mode,
         missing_penalty: cfg.missing_penalty,
+        perturb: None,
     };
     let model = CostModel::build(source, env, opts)?;
     let prefix = LiteralPrefix::new(&model, &lay, env, (0, lay.n))?;

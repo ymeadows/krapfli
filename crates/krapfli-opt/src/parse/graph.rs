@@ -70,6 +70,8 @@ pub(super) struct Arrival {
 /// start of the segment's first command, at or before `lo`).
 pub(super) struct Graph {
     labels: Vec<Label>,
+    /// Highest label cost of every position: the cost an arrival must beat.
+    worst: Vec<f64>,
     m: usize,
     lo: usize,
     root: Label,
@@ -99,6 +101,12 @@ impl Graph {
             .try_reserve_exact(count)
             .map_err(|_| Error::AllocationFailed)?;
         labels.resize(count, EMPTY);
+        let nodes = count.checked_div(m).unwrap_or(0);
+        let mut worst = Vec::new();
+        worst
+            .try_reserve_exact(nodes)
+            .map_err(|_| Error::AllocationFailed)?;
+        worst.resize(nodes, f64::INFINITY);
         let root = Label {
             cost: 0.0,
             hash: cache_hash(start_cache),
@@ -106,6 +114,7 @@ impl Graph {
         };
         Ok(Self {
             labels,
+            worst,
             m,
             lo,
             root,
@@ -174,32 +183,36 @@ impl Graph {
     }
 
     /// The cost an arrival at `node` must beat to be recorded.
+    #[inline]
     pub(super) fn threshold(&self, node: usize) -> f64 {
-        if self.m == 1 {
-            let i = self.index(node, 0);
-            return self.labels.get(i).map_or(f64::NEG_INFINITY, |l| l.cost);
-        }
-        self.at(node)
-            .iter()
-            .map(|l| l.cost)
-            .fold(f64::NEG_INFINITY, f64::max)
+        node.checked_sub(self.lo)
+            .and_then(|k| self.worst.get(k))
+            .copied()
+            .unwrap_or(f64::NEG_INFINITY)
     }
 
     /// Records `a` at position `node` if it is among the `m` best distinct caches.
+    #[inline]
     pub(super) fn relax(&mut self, node: usize, a: &Arrival) {
-        if node < self.lo {
+        let Some(k) = node.checked_sub(self.lo) else {
             return;
+        };
+        match self.worst.get(k) {
+            Some(&w) if a.cost < w => self.relax_slow(k, a),
+            _ => {}
         }
-        let lo = self.index(node, 0);
+    }
+
+    /// [`Self::relax`] once the arrival beats the worst label of position
+    /// `lo + k`.
+    fn relax_slow(&mut self, k: usize, a: &Arrival) {
+        let lo = k.saturating_mul(self.m);
         let m = self.m;
         let Some(slots) = self.labels.get_mut(lo..lo.saturating_add(m)) else {
             return;
         };
         let (slot, hash) = if m == 1 {
-            match slots.first() {
-                Some(l) if a.cost < l.cost => (0, 0),
-                _ => return,
-            }
+            (0, 0)
         } else {
             match choose_slot(slots, a) {
                 Some(x) => x,
@@ -222,6 +235,13 @@ impl Graph {
                 kind: a.kind,
                 word_len: a.word_len,
             };
+        }
+        let worst = slots
+            .iter()
+            .map(|l| l.cost)
+            .fold(f64::NEG_INFINITY, f64::max);
+        if let Some(w) = self.worst.get_mut(k) {
+            *w = worst;
         }
     }
 }

@@ -190,15 +190,21 @@ fn best_split(
 ) -> Result<Option<(Item, Item)>, Error> {
     let whole = ctx.bits(mb, start)?;
     let len = meta_block_len(mb, &ctx.env(start))?;
-    let mut cuts = Vec::new();
+    // Only the best `split_top` cuts are kept (in the order a stable sort by
+    // price gives), so memory holds at most that many splits plus one.
+    let top = ctx.plan.split_top.max(1);
+    let mut cuts: Vec<Cut> = Vec::new();
     for at in candidate_cuts(mb, ctx.plan.split_candidates) {
         if let Some(cut) = price_cut(mb, at, start, ctx)? {
-            cuts.push(cut);
+            let slot = cuts.partition_point(|c| c.bits <= cut.bits);
+            if slot < top {
+                cuts.insert(slot, cut);
+                cuts.truncate(top);
+            }
         }
     }
-    cuts.sort_by_key(|c| c.bits);
     let mut best: Option<Cut> = None;
-    for mut cut in cuts.into_iter().take(ctx.plan.split_top.max(1)) {
+    for mut cut in cuts {
         polish_cut(&mut cut, start, ctx)?;
         if cut.bits < whole && best.as_ref().is_none_or(|b| cut.bits < b.bits) {
             best = Some(cut);

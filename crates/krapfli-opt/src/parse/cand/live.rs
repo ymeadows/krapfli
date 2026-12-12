@@ -2,7 +2,7 @@
 
 use super::{Evaluator, lengths};
 use crate::parse::codes::copy_code;
-use crate::parse::graph::{Graph, Start};
+use crate::parse::graph::Graph;
 
 /// Up to this length every length is evaluated without pruning.
 const DENSE_LIMIT: u32 = 16;
@@ -12,23 +12,25 @@ impl Evaluator<'_> {
     /// current position could still improve its end position: a lower bound of
     /// any command cost from any start (literals, insert, command symbol, and
     /// extra bits; distance cost at least zero) must beat the end's labels.
-    pub(super) fn build_live(&mut self, g: &Graph, starts: &[Start], longest: u32) {
+    pub(super) fn build_live(&mut self, g: &Graph, longest: u32) {
         self.live_ready = false;
         if longest <= DENSE_LIMIT {
             return;
         }
         let upto = longest.min(self.cap);
         let need = copy_code(upto);
-        let model = self.inp.model;
         let mut lb = [f64::INFINITY; crate::parse::codes::NUM_LEN_CODES];
-        for (st, p) in starts.iter().zip(&self.prep) {
+        for p in &self.prep {
             for (cc, slot) in lb.iter_mut().enumerate().take(need.saturating_add(1)) {
-                *slot = slot.min(p.base + model.command_lb(st.cmd_type, p.ins, cc));
+                *slot = slot.min(p.explicit_at(cc).min(p.implicit_at(cc)));
             }
         }
         self.live.clear();
         for len in 2..=upto {
-            let bound = lb.get(copy_code(len)).copied().unwrap_or(f64::INFINITY);
+            let bound = lb
+                .get(self.len_code(len).0)
+                .copied()
+                .unwrap_or(f64::INFINITY);
             let end = self
                 .s
                 .saturating_add(usize::try_from(len).unwrap_or(usize::MAX));
