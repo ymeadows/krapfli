@@ -73,10 +73,13 @@ pub fn execute(stream: &Stream, limits: &Limits) -> Result<(Vec<u8>, Vec<MetaBlo
     Ok((output.into_bytes(), traces))
 }
 
+/// The error for a meta-block that produces more than 2^24 bytes.
+const TOO_LONG: Error = Error::InvalidIr("meta-block longer than 2^24 bytes");
+
 fn check_len(len: usize) -> Result<(), Error> {
     let max = usize::try_from(MAX_META_BLOCK_LEN).unwrap_or(usize::MAX);
     if len > max {
-        return Err(Error::InvalidIr("meta-block longer than 2^24 bytes"));
+        return Err(TOO_LONG);
     }
     Ok(())
 }
@@ -85,6 +88,9 @@ fn check_len(len: usize) -> Result<(), Error> {
 fn execute_compressed(exec: &mut ExecState<'_>, mb: &CompressedMetaBlock) -> Result<(), Error> {
     validate::validate_structure(mb)?;
     let mut lit_pos = 0usize;
+    // Output bytes this meta-block may still produce; checked before every
+    // write so an oversized meta-block fails before it allocates.
+    let mut room = MAX_META_BLOCK_LEN;
     let count = mb.commands.len();
     for (i, cmd) in mb.commands.iter().enumerate() {
         let insert = usize::try_from(cmd.insert_len).map_err(|_| Error::Overflow)?;
@@ -92,6 +98,7 @@ fn execute_compressed(exec: &mut ExecState<'_>, mb: &CompressedMetaBlock) -> Res
         let lits = mb.literals.get(lit_pos..end).ok_or(Error::InvalidIr(
             "literal count differs from insert lengths",
         ))?;
+        room = room.checked_sub(cmd.insert_len).ok_or(TOO_LONG)?;
         exec.output.extend(lits, exec.budget)?;
         lit_pos = end;
         if cmd.copy_len == 0 {
@@ -105,7 +112,10 @@ fn execute_compressed(exec: &mut ExecState<'_>, mb: &CompressedMetaBlock) -> Res
         if expected != Some(cmd.distance) {
             return Err(Error::InvalidIr("distance does not match its symbol"));
         }
-        let produced = exec.copy(cmd.copy_len, cmd.distance, cmd.dist_symbol, u32::MAX)?;
+        let produced = exec
+            .copy(cmd.copy_len, cmd.distance, cmd.dist_symbol, room)
+            .map_err(|e| if e == Error::BlockLength { TOO_LONG } else { e })?;
+        room = room.saturating_sub(produced);
         if produced == 0 && i.saturating_add(1) == count {
             return Err(Error::InvalidIr("final command copies nothing"));
         }

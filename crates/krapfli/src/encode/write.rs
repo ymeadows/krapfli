@@ -167,6 +167,9 @@ pub(crate) fn write_compressed<S: BitSink>(
     is_last: bool,
 ) -> Result<(), Error> {
     let len = u32::try_from(meta_block_len(mb, env)?).map_err(|_| Error::Overflow)?;
+    if len > crate::tables::MAX_META_BLOCK_LEN {
+        return Err(Error::InvalidIr("meta-block longer than 2^24 bytes"));
+    }
     sink.set_category(Category::Header);
     write_header(sink, len, is_last, false);
     write_block_types(sink, mb, plan);

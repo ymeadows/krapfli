@@ -1,0 +1,59 @@
+[package]
+name = "krapfli-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+krapfli = { path = "../crates/krapfli" }
+
+[build-dependencies]
+cc = "1"
+
+[[bin]]
+name = "decode"
+path = "fuzz_targets/decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "diff_ref"
+path = "fuzz_targets/diff_ref.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "roundtrip"
+path = "fuzz_targets/roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ir_mutate"
+path = "fuzz_targets/ir_mutate.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+
+[[bin]]
+name = "gen_stream"
+path = "fuzz_targets/gen_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ir_build"
+path = "fuzz_targets/ir_build.rs"
+test = false
+doc = false
+bench = false
