@@ -139,3 +139,48 @@ source 1.07%, js 1.04%, synthetic 0.30%, incompressible 0.00%.
 - Peak memory at effort 1 reached 2.7 GB on the largest dev file (338 MB for the reference
   encoder). This needs a budget and a fix.
 - JavaScript and source code still gain the least (about 1%).
+
+## E-003: snapshot 3 with recalibrated tiers (December 12, 2026)
+
+**Binary.** `third_party/build/krapfli-snap3/krapfli`, built from commit `36e4b7c`. Changes
+since E-002: sliding match window and segmented DP, faster parser with 8 starts at effort
+1, seeded restarts, bounded prefix code search, chained effort tiers (1, 5, 10), derived and
+deduplicated seeds, verified functions on the decode path.
+
+**Setup.** Same as E-002: `--threads 1`, baseline `ref-q11-cli` (stock `brotli -q 11`),
+3 benchmark jobs in parallel on a shared machine, so CPU ratios are indicative. Zero failures
+in all four runs. No output is larger than stock `brotli -q 11`. Sizes are monotone in effort
+on every file. Results: `bench/results/exp3-*.json`.
+
+All files except `enwik8`:
+
+| split | files | effort | bytes | aggregate gain | median gain | CPU vs q11 | peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| dev | 105 | 1 | 43,292,657 | 2.433% | 1.544% | 4.6x | 957 MB |
+| dev | 105 | 5 | 43,003,064 | 3.085% | 1.945% | 12.6x | 1,179 MB |
+| held-out | 72 | 1 | 34,202,443 | 2.802% | 1.421% | 3.7x | 942 MB |
+| held-out | 72 | 5 | 33,878,810 | 3.722% | 1.735% | 10.5x | 1,096 MB |
+
+Files up to 4 MB:
+
+| split | files | effort | bytes | aggregate gain | median gain | CPU vs q11 |
+|---|---:|---:|---:|---:|---:|---:|
+| dev | 95 | 1 | 6,452,346 | 1.784% | 1.544% | 3.4x |
+| dev | 95 | 5 | 6,426,832 | 2.172% | 1.945% | 9.7x |
+| dev | 95 | 10 | 6,407,288 | 2.470% | 2.185% | 19.9x |
+| held-out | 63 | 1 | 5,841,707 | 6.708% | 1.416% | 2.8x |
+| held-out | 63 | 5 | 5,818,947 | 7.071% | 1.733% | 8.2x |
+| held-out | 63 | 10 | 5,801,428 | 7.351% | 1.872% | 17.6x |
+
+**Reading.**
+- Held-out medians: 1.42% at effort 1, 1.73% at effort 5, 1.87% at effort 10. In E-002 they
+  were 1.20% at effort 1 and 1.78% at effort 10, at about 5x and 62x the CPU. So effort 1
+  gained about 0.2 points while getting cheaper, and effort 10 gained about 0.1 points at
+  less than a third of the CPU.
+- The held-out aggregate for small files is dominated by one synthetic counter file. Quote
+  medians.
+- Effort 1 is one file larger than the 22-bit library default (`ref-q11`) in each split.
+  This is the documented trade: effort 1 guarantees against stock `brotli -q 11` only.
+  Efforts 5 and 10 are never larger than either baseline.
+- Peak memory at effort 1 fell from 2.7 GB to under 1 GB on the largest files.
+- The 3% median target is still not met. A headroom analysis is in progress.
