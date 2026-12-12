@@ -119,7 +119,7 @@ type: some structured files gain more than 5%, and already-dense files gain well
 - Every crate except `krapfli-cref` is `#![forbid(unsafe_code)]`.
 - Lints deny indexing, unchecked arithmetic, `as` conversions, `unwrap`, `expect`, and panics.
   Allocation of attacker-influenced sizes is fallible and bounded by explicit limits.
-- The decoder that verifies candidates shares no code path with the serializer. Tests and
+- The decoder that verifies candidates is a separate module from the serializer. Tests and
   fuzzing also cross-check output against the C reference decoder, and a CLI test decodes
   krapfli output with every external decoder it finds (reference binary, Homebrew `brotli`,
   Node).
