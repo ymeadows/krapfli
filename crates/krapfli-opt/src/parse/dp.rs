@@ -114,13 +114,16 @@ fn segment(
     let mut skip_until = 0usize;
     for s in cur.first..hi {
         node_starts(&g, inp, (prefix, cur.root), s, &mut fresh);
-        starts.clear();
-        starts.extend_from_slice(queue.entries());
-        starts.extend_from_slice(&fresh);
+        let skip = s < skip_until || (queue.entries().is_empty() && fresh.is_empty());
+        if !skip {
+            starts.clear();
+            starts.extend_from_slice(queue.entries());
+            starts.extend_from_slice(&fresh);
+        }
         for st in &fresh {
             queue.push(*st);
         }
-        if s < skip_until || starts.is_empty() {
+        if skip {
             continue;
         }
         let reach = ev.eval(&mut g, s, &starts);

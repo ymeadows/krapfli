@@ -39,10 +39,22 @@ pub(super) struct Entry {
 /// A body before trie construction: bytes `arena[start..start + len]`.
 #[derive(Debug, Clone, Copy)]
 struct Body {
+    /// The first 8 bytes, big-endian and zero-padded: orders most bodies
+    /// without comparing their bytes.
+    key: u64,
     start: u32,
     len: u8,
     op: u8,
     index: u16,
+}
+
+/// Big-endian value of the first 8 bytes of `s`, zero-padded.
+fn sort_key(s: &[u8]) -> u64 {
+    let mut b = [0u8; 8];
+    for (d, &x) in b.iter_mut().zip(s) {
+        *d = x;
+    }
+    u64::from_be_bytes(b)
 }
 
 /// The body trie.
@@ -108,10 +120,12 @@ fn add_word_bodies(
             continue;
         }
         let start = u32::try_from(arena.len()).map_err(|_| Error::AllocationFailed)?;
+        let bytes = buf.get(..len).unwrap_or(&[]);
         try_reserve(arena, len)?;
-        arena.extend_from_slice(buf.get(..len).unwrap_or(&[]));
+        arena.extend_from_slice(bytes);
         try_reserve(bodies, 1)?;
         bodies.push(Body {
+            key: sort_key(bytes),
             start,
             len: u8::try_from(len).map_err(|_| Error::InvariantViolated("body"))?,
             op,
@@ -136,6 +150,36 @@ fn row_starts(keys: impl Iterator<Item = u32>, n: usize) -> Result<Vec<u32>, Err
         starts.push(i);
     }
     Ok(starts)
+}
+
+/// The edges grouped by parent, keeping their order within a parent (edges
+/// of one parent are created in ascending label order, so this equals
+/// sorting by (parent, label)).
+fn by_parent(edges: &[(u32, u8, u32)], nodes: usize) -> Result<Vec<(u32, u8, u32)>, Error> {
+    let mut next = Vec::new();
+    try_reserve(&mut next, nodes.saturating_add(1))?;
+    next.resize(nodes.saturating_add(1), 0usize);
+    for e in edges {
+        if let Some(c) = next.get_mut(usz(e.0).saturating_add(1)) {
+            *c = c.saturating_add(1);
+        }
+    }
+    let mut acc = 0usize;
+    for c in &mut next {
+        acc = acc.saturating_add(*c);
+        *c = acc;
+    }
+    let mut out = Vec::new();
+    try_reserve(&mut out, edges.len())?;
+    out.resize(edges.len(), (0, 0, 0));
+    for &e in edges {
+        let slot = next
+            .get_mut(usz(e.0))
+            .ok_or(Error::InvariantViolated("edge"))?;
+        *out.get_mut(*slot).ok_or(Error::InvariantViolated("edge"))? = e;
+        *slot = slot.saturating_add(1);
+    }
+    Ok(out)
 }
 
 /// Edges and terminal records produced from the sorted bodies.
@@ -193,15 +237,16 @@ impl BodyTrie {
     pub(super) fn build(tables: &Tables, min_len: u32) -> Result<Self, Error> {
         let (arena, mut bodies) = collect_bodies(tables, min_len)?;
         bodies.sort_unstable_by(|a, b| {
-            let order = bytes_of(&arena, *a).cmp(bytes_of(&arena, *b));
+            let order = a
+                .key
+                .cmp(&b.key)
+                .then_with(|| bytes_of(&arena, *a).cmp(bytes_of(&arena, *b)));
             order.then(a.op.cmp(&b.op)).then(a.index.cmp(&b.index))
         });
         let mut built = link(&arena, &bodies)?;
         drop(bodies);
         drop(arena);
-        built
-            .edges
-            .sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        built.edges = by_parent(&built.edges, built.nodes)?;
         // Records are in node order already; keep the smallest index per (node, op).
         built
             .records

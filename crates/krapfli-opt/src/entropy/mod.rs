@@ -201,6 +201,27 @@ pub fn optimize_distance_params(
     optimize_entropy_with(mb, env, effort, passes)
 }
 
+/// Exact costs of `best` with each layout of `group` applied in turn to one
+/// working copy (`None` where the candidate equals `best`).
+fn cost_group(
+    kind: Kind,
+    best: &CompressedMetaBlock,
+    group: &[engine::Layout],
+    env: &MetaBlockEnv<'_>,
+) -> Result<Vec<Option<u64>>, Error> {
+    let mut work = best.clone();
+    let mut costs = Vec::with_capacity(group.len());
+    for layout in group {
+        category::apply(kind, &mut work, layout);
+        costs.push(if work == *best {
+            None
+        } else {
+            Some(exact_bits(&work, env)?)
+        });
+    }
+    Ok(costs)
+}
+
 /// The best meta-block found so far and everything needed to improve it.
 struct Session<'a, 'e> {
     env: &'a MetaBlockEnv<'e>,
@@ -284,34 +305,30 @@ impl<'a, 'e> Session<'a, 'e> {
         let candidates = search::candidates(kind, &src, &incoming, &self.plan, &mut self.rng)?;
         // A candidate overwrites every field of its category, so it is the
         // same meta-block whether or not an earlier candidate was accepted:
-        // exact costs can be computed up front (in parallel). A candidate
-        // equal to the current best cannot be cheaper and is not costed.
-        let mbs: Vec<CompressedMetaBlock> = candidates
-            .iter()
-            .map(|layout| {
-                let mut mb = self.best.clone();
-                category::apply(kind, &mut mb, layout);
-                mb
-            })
-            .collect();
+        // exact costs can be computed up front (in parallel, each worker
+        // applying its candidates in turn to one copy of the best block). A
+        // candidate equal to the current best cannot be cheaper and is not
+        // costed.
+        let workers = self.plan.threads.clamp(1, candidates.len().max(1));
+        let per = candidates.len().div_ceil(workers).max(1);
+        let groups: Vec<&[engine::Layout]> = candidates.chunks(per).collect();
         let (best, env) = (&self.best, self.env);
-        let costs = pool::map(&mbs, self.plan.threads, |mb| {
-            if mb == best {
-                return Ok(None);
-            }
-            exact_bits(mb, env).map(Some)
-        })?;
-        let mut improved = false;
-        for (mb, bits) in mbs.into_iter().zip(costs) {
+        let costs = pool::map(&groups, workers, |group| cost_group(kind, best, group, env))?;
+        let mut winner: Option<(usize, u64)> = None;
+        for (i, bits) in costs.into_iter().flatten().enumerate() {
             if let Some(bits) = bits
-                && bits < self.best_bits
+                && bits < winner.map_or(self.best_bits, |w| w.1)
             {
-                self.best = mb;
-                self.best_bits = bits;
-                improved = true;
+                winner = Some((i, bits));
             }
         }
-        Ok(improved)
+        let Some((i, bits)) = winner else {
+            return Ok(false);
+        };
+        let layout = candidates.get(i).ok_or(invalid("candidate"))?;
+        category::apply(kind, &mut self.best, layout);
+        self.best_bits = bits;
+        Ok(true)
     }
 
     fn distance_params(&mut self) -> Result<bool, Error> {

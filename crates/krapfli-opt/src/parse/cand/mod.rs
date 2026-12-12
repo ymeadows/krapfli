@@ -4,6 +4,7 @@
 
 mod dict;
 mod live;
+mod runs;
 mod short;
 
 use super::DictMatch;
@@ -26,11 +27,27 @@ pub(super) struct Segment<'a> {
 
 /// Per-start values that do not depend on the copy.
 #[derive(Debug, Clone, Copy)]
-struct Prep {
+struct Prep<'m> {
     /// Start cost plus the literals up to the copy position.
     base: f64,
-    /// Insert length code.
-    ins: usize,
+    /// Command costs by copy code with an explicit distance.
+    explicit: &'m [f64],
+    /// Command costs by copy code with the implicit distance.
+    implicit: &'m [f64],
+}
+
+impl Prep<'_> {
+    /// Cost of the command with copy code `cc` (explicit distance), plus `base`.
+    #[inline]
+    fn explicit_at(&self, cc: usize) -> f64 {
+        self.base + self.explicit.get(cc).copied().unwrap_or(f64::INFINITY)
+    }
+
+    /// Cost of the command with copy code `cc` (implicit distance), plus `base`.
+    #[inline]
+    fn implicit_at(&self, cc: usize) -> f64 {
+        self.base + self.implicit.get(cc).copied().unwrap_or(f64::INFINITY)
+    }
 }
 
 /// Lengths a candidate of maximum length `len` is evaluated at: every length up
@@ -44,6 +61,13 @@ fn lengths(len: u32, cap: u32) -> impl Iterator<Item = u32> {
 /// Replaces `slot` by `cand` when `cand` is not more expensive.
 fn keep_min(slot: &mut (f64, usize), cand: (f64, usize)) {
     if cand.0 <= slot.0 {
+        *slot = cand;
+    }
+}
+
+/// Replaces `slot` by `cand` when `cand` is cheaper.
+fn keep_first_min(slot: &mut (f64, usize), cand: (f64, usize)) {
+    if cand.0 < slot.0 {
         *slot = cand;
     }
 }
@@ -65,11 +89,14 @@ pub(super) struct Evaluator<'a> {
     window: u32,
     cap: u32,
     compare_limit: u32,
-    prep: Vec<Prep>,
+    prep: Vec<Prep<'a>>,
     best_a: [(f64, usize); NUM_LEN_CODES],
     front: Vec<(u32, u32)>,
     suffix: Vec<[(f64, usize); 4]>,
-    memo: Vec<(u32, u32)>,
+    runs: runs::RunTable,
+    /// The two bytes at the position (if two remain): every short code
+    /// candidate must match them.
+    pair: Option<(u8, u8)>,
     hits: Vec<Short>,
     cache_hits: Vec<([u32; 4], (usize, usize))>,
     start_hits: Vec<(usize, usize)>,
@@ -79,6 +106,8 @@ pub(super) struct Evaluator<'a> {
     sym_ready: bool,
     start_cmd: [(f64, f64); NUM_LEN_CODES],
     dict: Vec<DictMatch>,
+    /// Copy code and distance context of every length up to `cap`.
+    len_codes: Vec<(u8, u8)>,
     seed_at: usize,
     // Position being evaluated.
     s: usize,
@@ -107,7 +136,8 @@ impl<'a> Evaluator<'a> {
             best_a: [(f64::INFINITY, 0); NUM_LEN_CODES],
             front: Vec::new(),
             suffix: Vec::new(),
-            memo: Vec::new(),
+            runs: runs::RunTable::default(),
+            pair: None,
             hits: Vec::new(),
             cache_hits: Vec::new(),
             start_hits: Vec::new(),
@@ -117,6 +147,13 @@ impl<'a> Evaluator<'a> {
             sym_ready: false,
             start_cmd: [(f64::INFINITY, f64::INFINITY); NUM_LEN_CODES],
             dict: Vec::new(),
+            len_codes: (0..=cap)
+                .map(|l| {
+                    let cc = u8::try_from(copy_code(l)).unwrap_or(u8::MAX);
+                    let ctx = u8::try_from(distance_context(l)).unwrap_or(0);
+                    (cc, ctx)
+                })
+                .collect(),
             seed_at: 0,
             s: 0,
             abs: 0,
@@ -147,11 +184,11 @@ impl<'a> Evaluator<'a> {
             .map(copy_code)
             .max();
         if let Some(need) = need {
-            self.fill_best(starts, need);
+            self.fill_best(need);
         }
         let short = self.load_short_hits(starts);
         let explicit = self.front.last().map_or(0, |f| f.0);
-        self.build_live(graph, starts, explicit.max(short));
+        self.build_live(graph, explicit.max(short));
         self.explicit(graph, starts);
         self.short_codes(graph, starts);
         let dict = self.dictionary(graph, starts);
@@ -160,30 +197,40 @@ impl<'a> Evaluator<'a> {
 
     fn prepare(&mut self, starts: &[Start]) {
         self.prep.clear();
+        let model = self.inp.model;
         for st in starts {
             let ins_len = u32::try_from(self.s.saturating_sub(st.node)).unwrap_or(u32::MAX);
+            let (explicit, implicit) = model.command_rows(st.cmd_type, insert_code(ins_len));
             self.prep.push(Prep {
                 base: st.cost + self.seg.prefix.literals(st.node, self.s),
-                ins: insert_code(ins_len),
+                explicit,
+                implicit,
             });
         }
     }
 
-    /// Cheapest start for every copy code up to `need` (explicit distances).
-    fn fill_best(&mut self, starts: &[Start], need: usize) {
-        let model = self.inp.model;
-        for (cc, best) in self
-            .best_a
-            .iter_mut()
-            .enumerate()
-            .take(need.saturating_add(1))
+    /// Cheapest start for every copy code up to `need` (explicit distances;
+    /// the first start among equals).
+    fn fill_best(&mut self, need: usize) {
+        let upto = need.saturating_add(1).min(NUM_LEN_CODES);
+        let best = self.best_a.get_mut(..upto).unwrap_or(&mut []);
+        best.fill((f64::INFINITY, 0));
+        for (t, p) in self.prep.iter().enumerate() {
+            for (cc, slot) in best.iter_mut().enumerate() {
+                keep_first_min(slot, (p.explicit_at(cc), t));
+            }
+        }
+    }
+
+    /// Copy code and distance context of copy length `len`.
+    #[inline]
+    fn len_code(&self, len: u32) -> (usize, usize) {
+        match self
+            .len_codes
+            .get(usize::try_from(len).unwrap_or(usize::MAX))
         {
-            *best = starts
-                .iter()
-                .zip(&self.prep)
-                .enumerate()
-                .map(|(t, (st, p))| (p.base + model.command(st.cmd_type, p.ins, cc, false), t))
-                .fold((f64::INFINITY, 0), |a, b| if b.0 < a.0 { b } else { a });
+            Some(&(cc, ctx)) => (usize::from(cc), usize::from(ctx)),
+            None => (copy_code(len), distance_context(len)),
         }
     }
 
@@ -211,11 +258,11 @@ impl<'a> Evaluator<'a> {
             while self.front.get(e).is_some_and(|f| f.0 < len) {
                 e = e.saturating_add(1);
             }
-            let ctx = distance_context(len);
+            let (cc, ctx) = self.len_code(len);
             let Some(&(dcost, entry)) = self.suffix.get(e).and_then(|x| x.get(ctx)) else {
                 return;
             };
-            let (a, t) = self.best_a.get(copy_code(len)).copied().unwrap_or_default();
+            let (a, t) = self.best_a.get(cc).copied().unwrap_or_default();
             let (Some(st), Some(&(_, dist))) = (starts.get(t), self.front.get(entry)) else {
                 return;
             };

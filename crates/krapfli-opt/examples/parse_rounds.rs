@@ -293,6 +293,12 @@ fn run_file(path: &str, s: &Setup) -> Res<()> {
     };
     let secs = t.elapsed().as_secs_f64();
     let size = checked_len(&out, &data)?;
+    if std::env::var("PR_HASH").is_ok() {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        krapfli::serialize(&out)?.hash(&mut h);
+        println!("hash {:016x}", h.finish());
+    }
     let name = path.rsplit('/').next().unwrap_or(path);
     let rounds: Vec<String> = rounds.iter().map(|b| b.div_ceil(8).to_string()).collect();
     let ms = TIMES

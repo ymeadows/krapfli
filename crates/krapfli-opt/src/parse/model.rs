@@ -113,6 +113,31 @@ fn command_tables(costs: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 pub(super) struct ModelOptions {
     pub(super) mode: CostMode,
     pub(super) missing_penalty: f64,
+    /// Seed and relative size of a deterministic perturbation of every
+    /// symbol cost (see [`super::ParseConfig::perturb`]).
+    pub(super) perturb: Option<(u64, f64)>,
+}
+
+/// `SplitMix64`: the next state and output.
+fn splitmix(state: u64) -> (u64, u64) {
+    let s = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = s;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    (s, z ^ (z >> 31))
+}
+
+/// Multiplies every finite cost by a factor in `[1 - scale, 1 + scale]`
+/// drawn from a `SplitMix64` stream, in table order.
+fn perturb_costs(tables: &mut [Vec<f64>], state: &mut u64, scale: f64) {
+    for cost in tables.iter_mut().flatten() {
+        let (next, out) = splitmix(*state);
+        *state = next;
+        let unit = f64::from(u32::try_from(out >> 40).unwrap_or(0)) / f64::from(1u32 << 24);
+        if cost.is_finite() {
+            *cost *= 1.0 + scale * (2.0 * unit - 1.0);
+        }
+    }
 }
 
 impl CostModel {
@@ -143,6 +168,15 @@ impl CostModel {
             .iter()
             .map(|t| symbol_costs(t, opts.mode, pen))
             .collect();
+        let mut lit = lit;
+        let mut dist: Vec<Vec<f64>> = dist;
+        if let Some((seed, scale)) = opts.perturb {
+            let mut state = seed;
+            perturb_costs(&mut lit, &mut state, scale);
+            perturb_costs(&mut cmd_explicit, &mut state, scale);
+            perturb_costs(&mut cmd_implicit, &mut state, scale);
+            perturb_costs(&mut dist, &mut state, scale);
+        }
         Ok(Self {
             lit,
             context_modes: mb.context_modes.clone(),
@@ -195,10 +229,16 @@ impl CostModel {
             .unwrap_or(f64::INFINITY)
     }
 
-    /// Lower bound of [`Self::command`] over both distance flags.
-    pub(super) fn command_lb(&self, cmd_type: u8, ins: usize, cc: usize) -> f64 {
-        self.command(cmd_type, ins, cc, false)
-            .min(self.command(cmd_type, ins, cc, true))
+    /// The command costs ([`Self::command`]) of insert code `ins` for every
+    /// copy code, without and with the implicit distance flag (empty slices
+    /// for an unknown block type).
+    pub(super) fn command_rows(&self, cmd_type: u8, ins: usize) -> (&[f64], &[f64]) {
+        let lo = ins.saturating_mul(NUM_LEN_CODES);
+        let range = lo..lo.saturating_add(NUM_LEN_CODES);
+        let t = usize::from(cmd_type);
+        let explicit = self.cmd_explicit.get(t).and_then(|r| r.get(range.clone()));
+        let implicit = self.cmd_implicit.get(t).and_then(|r| r.get(range));
+        (explicit.unwrap_or(&[]), implicit.unwrap_or(&[]))
     }
 
     /// Cost of a final insert-only command with insert code `ins`.
@@ -273,5 +313,29 @@ impl LiteralPrefix {
         let a = at(from).copied().unwrap_or(f64::INFINITY);
         let b = at(to).copied().unwrap_or(f64::INFINITY);
         if a.is_finite() { b - a } else { f64::INFINITY }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn perturbation_is_seeded_and_bounded() {
+        let base = vec![vec![1.0, 2.0, f64::INFINITY, 8.0]; 3];
+        let run = |seed: u64| {
+            let mut t = base.clone();
+            let mut state = seed;
+            perturb_costs(&mut t, &mut state, 0.25);
+            t
+        };
+        assert_eq!(run(7), run(7));
+        assert_ne!(run(7), run(8));
+        let out = run(7);
+        let pairs = out.iter().flatten().zip(base.iter().flatten());
+        for (&c, &o) in pairs {
+            let bounded = c >= o * 0.75 && c <= o * 1.25;
+            assert!(bounded || (o.is_infinite() && c.is_infinite()));
+        }
     }
 }
