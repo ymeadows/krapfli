@@ -17,6 +17,7 @@ fn main() -> ExitCode {
         stdout: &mut stdout,
         stderr: &mut stderr,
         stdout_is_terminal,
+        stdin_id: krapfli_cli::fsio::stdin_id(),
     };
     ExitCode::from(krapfli_cli::run(&args, &mut io))
 }

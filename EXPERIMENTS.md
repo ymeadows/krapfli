@@ -337,3 +337,12 @@ Sizes are not affected.
 
 **Reading.** The held-out median is 1.42% at effort 1, 1.82% at effort 5, and 1.98% at effort
 10. The 3% median target is not met, which matches the ceiling estimated in E-004 and E-005.
+
+**Audit corrections (`docs/AUDIT_FINAL.md`).** The held-out effort 10 aggregate is 8.5046%,
+so it rounds to 8.50%; 77% of those saved bytes come from `synthetic/counter-u32-1m`, and
+without it the aggregate is 2.10%. The held-out set is not fully clean: `canterbury/ptt5`
+duplicates dev `calgary/pic`, and 23 held-out files were used in tuning runs on December 11.
+Without those 24 files the held-out medians are 1.40%, 1.76%, and 1.92% at efforts 1, 5, and
+10. The effort 10 cutoff here is 4,000,000 bytes, not the 4 MiB of E-003, which drops
+`bible.txt`; with it the held-out effort 10 median is 1.94%. Baseline CPU times came from a
+cached run with 3 parallel jobs; a recheck under equal load gave equal or lower ratios.

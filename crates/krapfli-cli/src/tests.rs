@@ -24,6 +24,7 @@ fn run_with(args: &[&str], stdin: &[u8], tty: bool) -> Run {
             stdout: &mut out,
             stderr: &mut err,
             stdout_is_terminal: tty,
+            stdin_id: None,
         },
     );
     Run {
