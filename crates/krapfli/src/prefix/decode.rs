@@ -147,6 +147,11 @@ fn build_root(lengths: &[u8], budget: &mut Budget) -> Result<Vec<Entry>, Error> 
 
 #[cfg(test)]
 #[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
+#[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
     clippy::cast_possible_truncation

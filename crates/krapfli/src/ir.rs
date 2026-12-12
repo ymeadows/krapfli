@@ -117,8 +117,8 @@ impl BlockSplit {
         } else {
             Self {
                 num_types: 1,
-                types: vec![0],
-                lengths: vec![count],
+                types: Vec::from([0]),
+                lengths: Vec::from([count]),
             }
         }
     }
@@ -126,7 +126,10 @@ impl BlockSplit {
     /// Total number of symbols covered.
     #[must_use]
     pub fn total(&self) -> u64 {
-        self.lengths.iter().map(|&l| u64::from(l)).sum()
+        // Cannot saturate: it would take more than 2^32 blocks of 2^32 symbols.
+        self.lengths
+            .iter()
+            .fold(0u64, |total, &l| total.saturating_add(u64::from(l)))
     }
 }
 
@@ -180,6 +183,11 @@ impl CompressedMetaBlock {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

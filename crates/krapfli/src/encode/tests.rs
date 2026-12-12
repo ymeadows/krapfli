@@ -4,6 +4,11 @@
     clippy::as_conversions,
     clippy::cast_possible_truncation
 )]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 use super::*;
 use crate::context::ContextMode;

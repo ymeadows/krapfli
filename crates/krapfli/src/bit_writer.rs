@@ -5,6 +5,7 @@
 //! ([`BitCounter`]). This makes cost estimates exact by construction.
 
 use crate::bit_reader::low_mask;
+use krapfli_verified::bits;
 
 /// What part of a meta-block a group of bits belongs to (for cost breakdowns).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,14 +103,21 @@ impl BitWriter {
 
 impl BitSink for BitWriter {
     fn put(&mut self, nbits: u32, value: u64) {
-        let n = nbits.min(56);
-        self.acc |= (value & low_mask(n)).wrapping_shl(self.nbits);
-        self.nbits = self.nbits.saturating_add(n);
-        while self.nbits >= 8 {
-            self.bytes.push(u8::try_from(self.acc & 0xFF).unwrap_or(0));
-            self.acc = self.acc.wrapping_shr(8);
-            self.nbits = self.nbits.saturating_sub(8);
+        let n = nbits.min(bits::MAX_WRITE_BITS);
+        // `write_bits` rejects only a broken precondition: `nbits < 8` and
+        // `acc < 2^nbits` are this type's invariant and the value is masked
+        // to `n <= 56` bits, so `ok` is always true.
+        let (ok, out, n_out, acc, n_acc) =
+            bits::write_bits(self.acc, self.nbits, n, value & low_mask(n));
+        if !ok {
+            return;
         }
+        let done = usize::try_from(n_out).unwrap_or(0);
+        if let Some(completed) = out.to_le_bytes().get(..done) {
+            self.bytes.extend_from_slice(completed);
+        }
+        self.acc = acc;
+        self.nbits = n_acc;
     }
 
     fn bit_len(&self) -> u64 {
@@ -187,6 +195,11 @@ impl BitSink for BitCounter {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

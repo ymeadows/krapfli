@@ -1,6 +1,7 @@
 //! Planning a compressed meta-block: prefix codes, block switch symbols,
 //! context map encodings, and every other open encoding choice.
 
+use crate::checked;
 use crate::encode::code_table::CodeTable;
 use crate::encode::context_map::{ContextMapEncoding, encode_context_map};
 use crate::encode::histogram::{Histograms, num_trees};
@@ -55,9 +56,10 @@ fn tree_counts(mb: &CompressedMetaBlock) -> [usize; 3] {
 }
 
 /// Histogram of the symbols a switch plan uses: (block type symbols, count symbols).
-fn switch_histograms(plan: &SwitchPlan, num_types: u16) -> (Vec<u32>, Vec<u32>) {
-    let mut types = vec![0u32; usize::from(num_types).saturating_add(2)];
-    let mut counts = vec![0u32; NUM_BLOCK_LENGTH_SYMBOLS];
+fn switch_histograms(plan: &SwitchPlan, num_types: u16) -> Result<(Vec<u32>, Vec<u32>), Error> {
+    let zeroed = |len| checked::filled(len, 0u32).ok_or(Error::MemoryLimit);
+    let mut types = zeroed(usize::from(num_types).saturating_add(2))?;
+    let mut counts = zeroed(NUM_BLOCK_LENGTH_SYMBOLS)?;
     let bump = |v: &mut Vec<u32>, s: u16| {
         if let Some(x) = v.get_mut(usize::from(s)) {
             *x = x.saturating_add(1);
@@ -68,7 +70,7 @@ fn switch_histograms(plan: &SwitchPlan, num_types: u16) -> (Vec<u32>, Vec<u32>) 
         bump(&mut types, *t);
         bump(&mut counts, c.symbol);
     }
-    (types, counts)
+    Ok((types, counts))
 }
 
 fn context_maps(
@@ -141,7 +143,7 @@ pub(crate) fn plan_built_ordered(
             continue;
         }
         let plan = plan_switches_ordered(split, None, order)?;
-        let (th, ch) = switch_histograms(&plan, split.num_types);
+        let (th, ch) = switch_histograms(&plan, split.num_types)?;
         let types = best_table(&th, u32::from(split.num_types).saturating_add(2), effort)?;
         let counts = best_table(&ch, 26, effort)?;
         *slot = Some(SwitchSide {
@@ -201,7 +203,7 @@ fn kept_switches(
         }
         let side = usable_switch_codes(codes, i, split.num_types)?;
         let plan = plan_switches(split, Some((&side.types, &side.counts))).ok()?;
-        let (th, ch) = switch_histograms(&plan, split.num_types);
+        let (th, ch) = switch_histograms(&plan, split.num_types).ok()?;
         data_cost(&th, &side.types)?;
         data_cost(&ch, &side.counts)?;
         let types = CodeTable::with_effort(
@@ -312,7 +314,7 @@ pub(crate) fn plan_rebuilt(
         let Some(old) = old else {
             continue;
         };
-        let (th, ch) = switch_histograms(&old.plan, split.num_types);
+        let (th, ch) = switch_histograms(&old.plan, split.num_types)?;
         let types = best_table(&th, u32::from(split.num_types).saturating_add(2), effort)?;
         let counts = best_table(&ch, 26, effort)?;
         *slot = Some(SwitchSide {

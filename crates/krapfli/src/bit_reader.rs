@@ -1,6 +1,7 @@
 //! Least-significant-bit-first bit reader over a byte slice (RFC 7932 section 2).
 
 use crate::error::Error;
+use krapfli_verified::bits;
 
 /// Returns a mask with the low `n` bits set (`n` may be 0..=64).
 #[must_use]
@@ -37,14 +38,20 @@ impl<'a> BitReader<'a> {
     }
 
     /// Loads whole bytes into the accumulator while room remains.
+    ///
+    /// This is the same step as `krapfli_verified::bits::refill_byte`, but it
+    /// does not call it: that function re-checks the precondition
+    /// `acc < 2^nbits` for every byte, and on the decode path the check cost
+    /// about 12% of decode speed (measured December 12, 2026; see
+    /// `VERIFICATION.md` section 13).
     fn refill(&mut self) {
         while self.nbits <= 56 {
             let Some(&byte) = self.data.get(self.next_byte) else {
                 return;
             };
             self.acc |= u64::from(byte).wrapping_shl(self.nbits);
-            self.next_byte = self.next_byte.saturating_add(1);
             self.nbits = self.nbits.saturating_add(8);
+            self.next_byte = self.next_byte.saturating_add(1);
         }
     }
 
@@ -56,7 +63,7 @@ impl<'a> BitReader<'a> {
         if self.nbits < n {
             self.refill();
         }
-        let value = self.acc & low_mask(n);
+        let value = bits::peek_bits(self.acc, n);
         (u32::try_from(value).unwrap_or(0), self.nbits.min(n))
     }
 
@@ -68,11 +75,13 @@ impl<'a> BitReader<'a> {
         if self.nbits < n {
             self.refill();
         }
-        if n > 32 || self.nbits < n {
+        // Fails exactly when `n > 32` or `n > nbits` (`nbits <= 64` always holds).
+        let (ok, acc, nbits) = bits::consume_bits(self.acc, self.nbits, n);
+        if !ok {
             return Err(Error::Truncated);
         }
-        self.acc = self.acc.wrapping_shr(n);
-        self.nbits = self.nbits.saturating_sub(n);
+        self.acc = acc;
+        self.nbits = nbits;
         Ok(())
     }
 

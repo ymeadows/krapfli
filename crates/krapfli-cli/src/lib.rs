@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 pub mod args;
+mod checked;
 pub mod error;
 pub mod escape;
 pub mod fsio;

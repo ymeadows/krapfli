@@ -5,6 +5,7 @@
 //! smallest verified candidate, ties broken by seed order, so the result does
 //! not depend on the thread count or on scheduling.
 
+use crate::checked;
 use crate::error::RunError;
 use crate::seeds::{Role, Seed, produce};
 use krapfli::{Limits, SerializeOptions, decode, parse, serialize, serialize_with};
@@ -127,7 +128,10 @@ pub fn run(cfg: &PipelineConfig<'_>) -> Result<PipelineResult, RunError> {
     let shared = Shared {
         next: AtomicUsize::new(0),
         hit: AtomicBool::new(false),
-        reports: Mutex::new(vec![None; cfg.seeds.len()]),
+        reports: Mutex::new(
+            checked::filled(cfg.seeds.len(), None)
+                .ok_or(RunError::Worker("out of memory for the candidate reports"))?,
+        ),
         best: Mutex::new(None),
     };
     let workers = cfg.threads.clamp(1, cfg.seeds.len().max(1));

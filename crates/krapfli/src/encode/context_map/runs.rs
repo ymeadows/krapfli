@@ -4,6 +4,7 @@
 //! given symbol costs. This is an unbounded knapsack over the run length,
 //! solved with one sliding-window minimum per run symbol.
 
+use crate::checked;
 use std::collections::VecDeque;
 
 /// Best split of one run length: total cost, last token symbol, and the
@@ -16,9 +17,14 @@ struct Entry {
 }
 
 /// Tokens of `values` with optimal zero runs; `costs[s]` is the code
-/// length of symbol `s` (symbols `rle_max + v` code value `v`).
-pub(super) fn optimal_tokens(values: &[u8], rle_max: u32, costs: &[u32]) -> Vec<(u16, u32)> {
-    let table = run_table(longest_run(values), rle_max, costs);
+/// length of symbol `s` (symbols `rle_max + v` code value `v`). `None` if an
+/// allocation fails.
+pub(super) fn optimal_tokens(
+    values: &[u8],
+    rle_max: u32,
+    costs: &[u32],
+) -> Option<Vec<(u16, u32)>> {
+    let table = run_table(longest_run(values), rle_max, costs)?;
     let mut out = Vec::new();
     let mut i = 0usize;
     while let Some(&v) = values.get(i) {
@@ -35,7 +41,7 @@ pub(super) fn optimal_tokens(values: &[u8], rle_max: u32, costs: &[u32]) -> Vec<
         emit(&table, run, &mut out);
         i = i.saturating_add(run);
     }
-    out
+    Some(out)
 }
 
 fn longest_run(values: &[u8]) -> usize {
@@ -51,16 +57,18 @@ fn cost_at(table: &[Entry], i: usize) -> u64 {
     table.get(i).map_or(u64::MAX, |e| e.cost)
 }
 
-/// The cheapest split of every run length up to `longest`.
-fn run_table(longest: usize, rle_max: u32, costs: &[u32]) -> Vec<Entry> {
-    let mut table: Vec<Entry> = Vec::with_capacity(longest.saturating_add(1));
+/// The cheapest split of every run length up to `longest`; `None` if an
+/// allocation fails.
+fn run_table(longest: usize, rle_max: u32, costs: &[u32]) -> Option<Vec<Entry>> {
+    let mut table: Vec<Entry> = checked::with_capacity(longest.saturating_add(1));
     table.push(Entry {
         cost: 0,
         symbol: 0,
         from: 0,
     });
     let symbols = usize::try_from(rle_max).unwrap_or(0);
-    let mut windows: Vec<VecDeque<usize>> = vec![VecDeque::new(); symbols.saturating_add(1)];
+    let mut windows: Vec<VecDeque<usize>> =
+        checked::filled(symbols.saturating_add(1), VecDeque::new())?;
     let cost_of = |s: usize| u64::from(costs.get(s).copied().unwrap_or(u32::MAX >> 8));
     for r in 1..=longest {
         let mut best = Entry {
@@ -90,7 +98,7 @@ fn run_table(longest: usize, rle_max: u32, costs: &[u32]) -> Vec<Entry> {
         }
         table.push(best);
     }
-    table
+    Some(table)
 }
 
 /// Updates a sliding-window minimum: adds index `enter` (if any) and drops
@@ -136,6 +144,11 @@ fn emit(table: &[Entry], run: usize, out: &mut Vec<(u16, u32)>) {
 
 #[cfg(test)]
 #[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
+#[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
     clippy::cast_possible_truncation
@@ -166,11 +179,11 @@ mod tests {
         values.extend([2, 0, 0, 0, 1, 0]);
         for rle_max in 0..=9u32 {
             let costs = vec![3u32; 3 + rle_max as usize + 1];
-            let t = optimal_tokens(&values, rle_max, &costs);
+            let t = optimal_tokens(&values, rle_max, &costs).unwrap();
             assert_eq!(expand(&t, rle_max), values);
         }
         // With a very cheap symbol 1 (2..=3 zeros), a run of 6 uses it twice.
-        let t = optimal_tokens(&[0; 6], 2, &[9, 1, 9, 9]);
+        let t = optimal_tokens(&[0; 6], 2, &[9, 1, 9, 9]).unwrap();
         assert_eq!(t, vec![(1, 1), (1, 1)]);
     }
 }

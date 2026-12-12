@@ -3,6 +3,7 @@
 //! code (lengths at most 5) minimizing its header bits plus token bits, for
 //! every `HSKIP`; the one-symbol form is compared as well.
 
+use crate::checked;
 use crate::tables::{CODE_LENGTH_ORDER, NUM_CODE_LENGTH_SYMBOLS};
 
 /// Bit counts of the fixed code for code length code lengths 0..=5.
@@ -145,7 +146,7 @@ fn complete_cl_code(hist: &[u32; NUM_CODE_LENGTH_SYMBOLS], hskip: u8) -> Option<
     let n = NUM_CODE_LENGTH_SYMBOLS;
     let start = usize::from(hskip);
     let mut dp = ClDp {
-        cells: vec![[UNREACHED; 33]; n.saturating_add(1)],
+        cells: checked::filled(n.saturating_add(1), [UNREACHED; 33])?,
         best: None,
     };
     *dp.cells.get_mut(start)?.get_mut(0)? = Cell {
@@ -208,6 +209,11 @@ fn rebuild_cl(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

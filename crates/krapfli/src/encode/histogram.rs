@@ -1,5 +1,6 @@
 //! Symbol histograms of a compressed meta-block.
 
+use crate::checked;
 use crate::encode::symbols::{Coded, CommandSymbols, final_symbol_by_histogram};
 use crate::encode::walk::{MetaBlockEnv, Visitor, walk};
 use crate::error::Error;
@@ -27,6 +28,12 @@ pub fn num_trees(map: &[u8]) -> usize {
         .copied()
         .max()
         .map_or(1, |m| usize::from(m).saturating_add(1))
+}
+
+/// `rows` histograms of `columns` zero counts each.
+fn zeroed_rows(rows: usize, columns: usize) -> Result<Vec<Vec<u32>>, Error> {
+    let row = checked::filled(columns, 0u32).ok_or(Error::MemoryLimit)?;
+    checked::filled(rows, row).ok_or(Error::MemoryLimit)
 }
 
 struct Counter<'h> {
@@ -97,9 +104,9 @@ impl Histograms {
         let dist_alphabet =
             usize::try_from(mb.distance_params.alphabet_size()).map_err(|_| Error::Overflow)?;
         let mut h = Self {
-            literal: vec![vec![0; NUM_LITERAL_SYMBOLS]; num_trees(&mb.literal_context_map)],
-            command: vec![vec![0; NUM_COMMAND_SYMBOLS]; usize::from(mb.command_split.num_types)],
-            distance: vec![vec![0; dist_alphabet]; num_trees(&mb.distance_context_map)],
+            literal: zeroed_rows(num_trees(&mb.literal_context_map), NUM_LITERAL_SYMBOLS)?,
+            command: zeroed_rows(usize::from(mb.command_split.num_types), NUM_COMMAND_SYMBOLS)?,
+            distance: zeroed_rows(num_trees(&mb.distance_context_map), dist_alphabet)?,
             final_symbol,
         };
         let last = mb.commands.last().filter(|c| c.copy_len == 0);

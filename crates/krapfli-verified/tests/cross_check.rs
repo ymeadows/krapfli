@@ -10,6 +10,11 @@
     clippy::unwrap_used,
     missing_docs
 )]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 use krapfli::bit_reader::BitReader;
 use krapfli::bit_writer::{BitSink, BitWriter};

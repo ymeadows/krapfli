@@ -4,6 +4,8 @@
 //! (MIT license), and [`apply`] reproduces the reference decoder's behavior
 //! byte for byte, including its simplified UTF-8 uppercasing.
 
+use crate::checked;
+
 /// Number of transforms.
 pub const NUM_TRANSFORMS: u32 = 121;
 
@@ -111,7 +113,7 @@ pub fn apply(word: &[u8], id: u32) -> Option<Transformed> {
     // which are then overwritten by the suffix or lie beyond the output.
     let mut tmp = [0u8; 26];
     let len = body.len();
-    tmp.get_mut(..len)?.copy_from_slice(body);
+    checked::copy_exact(tmp.get_mut(..len)?, body)?;
     match kind {
         Kind::UppercaseFirst => {
             uppercase_at(&mut tmp, 0);

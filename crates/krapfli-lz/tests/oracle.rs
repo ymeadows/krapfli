@@ -6,6 +6,11 @@
     clippy::as_conversions,
     clippy::indexing_slicing
 )]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 mod common;
 

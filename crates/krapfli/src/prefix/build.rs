@@ -1,6 +1,7 @@
 //! Optimal length-limited prefix codes by the package-merge algorithm
 //! (Larmore and Hirschberg, 1990).
 
+use crate::checked;
 use crate::ir::PrefixCode;
 
 /// A node of the package-merge forest: a leaf or a package of two items.
@@ -43,7 +44,7 @@ pub fn optimal_code(histogram: &[u32], max_len: u8) -> Option<PrefixCode> {
     }
     leaves.sort_unstable();
     let counts = package_merge(&leaves, max_len)?;
-    let mut lengths = vec![0u8; histogram.len()];
+    let mut lengths = checked::filled(histogram.len(), 0u8)?;
     for (&(_, sym), &len) in leaves.iter().zip(counts.iter()) {
         *lengths.get_mut(usize::from(sym))? = len;
     }
@@ -67,7 +68,7 @@ fn package_merge(leaves: &[(u64, u16)], max_len: u8) -> Option<Vec<u8>> {
         list = merge(&arena, &leaf_ids, &packages)?;
     }
     let take = leaves.len().checked_mul(2)?.checked_sub(2)?;
-    let mut depth = vec![0u8; leaves.len()];
+    let mut depth = checked::filled(leaves.len(), 0u8)?;
     let mut stack: Vec<u32> = list.get(..take)?.to_vec();
     while let Some(id) = stack.pop() {
         let node = arena.get(usize::try_from(id).ok()?)?;
@@ -84,7 +85,7 @@ fn package_merge(leaves: &[(u64, u16)], max_len: u8) -> Option<Vec<u8>> {
 
 /// Pairs consecutive items of `list` into new package nodes.
 fn make_packages(arena: &mut Vec<Node>, list: &[u32]) -> Option<Vec<u32>> {
-    let mut out = Vec::with_capacity(list.len() / 2);
+    let mut out = checked::with_capacity(list.len() / 2);
     let (pairs, _) = list.as_chunks::<2>();
     for &[a, b] in pairs {
         let wa = arena.get(usize::try_from(a).ok()?)?.weight;
@@ -103,7 +104,7 @@ fn make_packages(arena: &mut Vec<Node>, list: &[u32]) -> Option<Vec<u32>> {
 /// Merges leaves and packages by weight, leaves first on ties.
 fn merge(arena: &[Node], leaves: &[u32], packages: &[u32]) -> Option<Vec<u32>> {
     let weight = |id: u32| -> Option<u64> { Some(arena.get(usize::try_from(id).ok()?)?.weight) };
-    let mut out = Vec::with_capacity(leaves.len().saturating_add(packages.len()));
+    let mut out = checked::with_capacity(leaves.len().saturating_add(packages.len()));
     let (mut i, mut j) = (0usize, 0usize);
     loop {
         match (leaves.get(i), packages.get(j)) {
@@ -144,6 +145,11 @@ pub(crate) fn data_cost(histogram: &[u32], code: &PrefixCode) -> Option<u64> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

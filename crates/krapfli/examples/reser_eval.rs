@@ -11,6 +11,11 @@
 //! `--baseline` prints only the default-option sizes and an FNV-1a hash of
 //! the default output (to check that the default path is unchanged).
 //! `--tag NAME` labels the following files (for per-category totals).
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 use krapfli::ir::{MetaBlock, Stream};
 use krapfli::{CodeEffort, CostBreakdown, Limits, MetaBlockEnv, SerializeOptions};

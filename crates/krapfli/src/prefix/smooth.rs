@@ -5,6 +5,8 @@
 //! to derive candidate code lengths; costs are always measured against the
 //! true histogram, and every symbol that occurs keeps a non-zero count.
 
+use crate::checked;
+
 /// Tolerance (24.8 fixed point) for joining a count into a stride.
 const STREAK_LIMIT: i64 = 1240;
 
@@ -25,7 +27,7 @@ pub fn smooth_for_rle(counts: &[u32]) -> Option<Vec<u32>> {
     if nonzero < 28 {
         return Some(out);
     }
-    let good = good_for_rle(body);
+    let good = good_for_rle(body)?;
     collapse_strides(body, &good);
     Some(out)
 }
@@ -46,8 +48,9 @@ fn fill_isolated_zeros(counts: &mut [u32]) {
 }
 
 /// Marks runs that already code well: 5+ zeros or 7+ equal non-zero counts.
-fn good_for_rle(counts: &[u32]) -> Vec<bool> {
-    let mut good = vec![false; counts.len()];
+/// `None` if the allocation fails.
+fn good_for_rle(counts: &[u32]) -> Option<Vec<bool>> {
+    let mut good = checked::filled(counts.len(), false)?;
     let mut start = 0usize;
     while start < counts.len() {
         let value = counts.get(start).copied().unwrap_or(0);
@@ -60,7 +63,7 @@ fn good_for_rle(counts: &[u32]) -> Vec<bool> {
         }
         start = start.saturating_add(run.max(1));
     }
-    good
+    Some(good)
 }
 
 /// Running state of the stride collapse.
@@ -153,6 +156,11 @@ fn flush_stride(counts: &mut [u32], end: usize, s: &Stride) {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
