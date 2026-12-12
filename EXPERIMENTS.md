@@ -68,3 +68,26 @@ single seed. The 3% target is not met yet. Seven files are unchanged (random, ti
   about 95 times, so the presets are roughly one notch too expensive for their names.
 - JavaScript and source code gain the least.
 - Held-out split not run yet.
+
+### E-001 held-out result (December 11, 2026)
+
+Same binary and settings on the held-out split, files up to 4 MB (62 files, 32,548,590
+bytes). Results: `bench/results/exp1-heldout-small.json`. Zero failures, zero files worse
+than ref-q11.
+
+| encoder | all files: bytes (gain) | median gain | excluding synthetic: bytes (gain) | median |
+|---|---:|---:|---:|---:|
+| ref-q11 | 5,379,957 | | 4,735,290 | |
+| krapfli-e1 | 4,962,003 (7.769%) | 1.027% | 4,682,879 (1.107%) | 1.023% |
+| krapfli-e10-w22 | 4,935,061 (8.270%) | 1.650% | 4,650,295 (1.795%) | 1.640% |
+
+The all-files aggregate is dominated by one synthetic file (`synthetic/counter-u32-1m`:
+370,835 bytes at q11 versus 7,080 at effort 1), so the honest headline is the median and the
+aggregate without synthetic files: about 1.1% at effort 1 and 1.8% at effort 10 on held-out
+data, versus 1.5% and 2.2% on the dev split with the same exclusion. Held-out gains are a
+little lower than dev gains, which is expected, and the ordering of categories is similar.
+
+**Defect found.** Effort 10 is not monotone in effort: `synthetic/counter-u32-1m` is 13,311
+bytes at effort 10 but 7,080 at effort 1, and four tiny files are 2 bytes larger at effort
+10. The higher-effort search lands in a different local optimum. Fix in progress: higher
+effort levels must start from, or at least compare against, the lower-effort result.
