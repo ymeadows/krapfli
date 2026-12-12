@@ -275,13 +275,17 @@ fuzz_target!(|data: &[u8]| {
     };
     assert!(out == st.out, "interpret output differs from model");
     for round in 0..2 {
-        for opts in [
-            SerializeOptions::default(),
-            SerializeOptions { keep_codes: false, allow_uncompressed: false, refine_rounds: 0, ..SerializeOptions::default() },
-            SerializeOptions { keep_codes: true, allow_uncompressed: false, refine_rounds: 1, ..SerializeOptions::default() },
-            SerializeOptions::strongest(),
-        ] {
+        if round == 0 {
+            krapfli_fuzz::assert_strongest_not_larger(&stream);
+        }
+        let mut opts_list = krapfli_fuzz::options_for(data);
+        opts_list.push(SerializeOptions { keep_codes: true, allow_uncompressed: false, refine_rounds: 1, ..SerializeOptions::default() });
+        for opts in opts_list {
+            let t0 = std::time::Instant::now();
             let (bytes, reports) = krapfli::serialize_report(&stream, &opts).unwrap_or_else(|e| panic!("serialize {e:?}"));
+            if std::env::var_os("TIMING").is_some() {
+                eprintln!("{:8.3}s serialize {} B out, {} meta-blocks, {opts:?}", t0.elapsed().as_secs_f64(), bytes.len(), stream.meta_blocks.len());
+            }
             assert_eq!(krapfli::stream_bits(&stream, &opts).unwrap(), bytes.len() as u64 * 8);
             let back = krapfli::decode(&bytes, &limits).unwrap_or_else(|e| panic!("own decode {e:?}"));
             assert!(back == out, "own decode differs");

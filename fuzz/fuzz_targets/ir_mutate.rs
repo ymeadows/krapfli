@@ -322,10 +322,10 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let interp = krapfli::interpret::execute(&stream, &limits);
-    let opts_list = [
-        SerializeOptions::default(),
-        SerializeOptions { keep_codes: false, allow_uncompressed: false, refine_rounds: 0, ..SerializeOptions::default() },
-    ];
+    let opts_list = krapfli_fuzz::options_for(data);
+    if interp.is_ok() {
+        krapfli_fuzz::assert_strongest_not_larger(&stream);
+    }
     for opts in opts_list {
         let ser = krapfli::serialize_report(&stream, &opts);
         let bits = krapfli::stream_bits(&stream, &opts);
