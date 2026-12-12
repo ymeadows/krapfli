@@ -91,3 +91,51 @@ little lower than dev gains, which is expected, and the ordering of categories i
 bytes at effort 10 but 7,080 at effort 1, and four tiny files are 2 bytes larger at effort
 10. The higher-effort search lands in a different local optimum. Fix in progress: higher
 effort levels must start from, or at least compare against, the lower-effort result.
+
+## E-002: snapshot 2 against the stock command line (December 12, 2026)
+
+**Binary.** `third_party/build/krapfli-snap2/krapfli`, built from commit `e96d202`. Changes
+since E-001: the first seed is byte-identical to stock `brotli -q 11`, the entropy stage is
+3.7 to 5 times cheaper, each effort tier tries every candidate of the lower tiers, the
+meta-block merge and split stage, and header-aware prefix codes on the final stream.
+
+**Baseline.** `ref-q11-cli` (stock `brotli -q 11`: smallest covering window, capped at 24
+bits) is the primary baseline. `ref-q11` is the 22-bit library default.
+
+**Setup.** `--threads 1`, 4 benchmark jobs in parallel, while two test agents shared the
+machine, so CPU seconds are indicative only. Every output was decoded by the reference
+decoder and compared. Zero failures in all four runs. Zero files larger than either baseline.
+Results: `bench/results/exp2-*.json`.
+
+Effort 1, all files except `enwik8`:
+
+| split | files | ref-q11-cli | krapfli2-e1 | gain | median gain | gain excluding synthetic | CPU s (ref / krapfli) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| dev | 105 | 44,372,088 | 43,342,202 | 2.321% | 1.396% | 2.391% | 264 / 1,505 |
+| held-out | 72 | 35,188,443 | 34,343,859 | 2.400% | 1.202% | 1.454% | 249 / 1,225 |
+
+Effort 1 and effort 10, files up to 4 MB:
+
+| split | files | ref-q11-cli | e1 (gain, median) | e10 (gain, median) | excluding synthetic: e1 / e10 | CPU s ref / e1 / e10 |
+|---|---:|---:|---:|---:|---:|---:|
+| dev | 95 | 6,569,542 | 6,468,210 (1.542%, 1.392%) | 6,421,351 (2.256%, 2.054%) | 1.911% / 2.802% | 31 / 168 / 2,478 |
+| held-out | 63 | 6,261,737 | 5,849,836 (6.578%, 1.210%) | 5,798,030 (7.405%, 1.776%) | 1.228% / 1.889% | 44 / 204 / 2,733 |
+
+Dev gain at effort 1 by category: tiny 5.26%, repetitive 4.87%, wasm 3.34%, binary 2.67%,
+css 2.04%, text 1.93%, xml 1.89%, json 1.77%, svg 1.62%, html 1.51%, font 1.48%,
+source 1.07%, js 1.04%, synthetic 0.30%, incompressible 0.00%.
+
+**Reading.**
+- Against the stronger baseline, the honest held-out numbers are a median of 1.2% at effort
+  1 and 1.8% at effort 10 (1.2% and 1.9% in aggregate without synthetic files). The held-out
+  aggregate that includes synthetic files is dominated by one counter file and should not be
+  quoted.
+- Compared with E-001 the dev median at effort 10 rose from 1.72% to 2.05%, and held-out
+  from 1.64% to 1.78%. The 3% target is not reached on held-out data.
+- Effort is now monotone on every file in both splits.
+- Effort 1 costs about 5 to 6 times the CPU of quality 11 and effort 10 about 60 to 80
+  times. The entropy stage got cheaper, but the meta-block stage, the effort guard, and the
+  final code search spent most of the savings.
+- Peak memory at effort 1 reached 2.7 GB on the largest dev file (338 MB for the reference
+  encoder). This needs a budget and a fix.
+- JavaScript and source code still gain the least (about 1%).
