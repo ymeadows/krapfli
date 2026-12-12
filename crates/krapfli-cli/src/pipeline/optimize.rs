@@ -93,6 +93,7 @@ pub(super) fn screen(run: &Run<'_>, slots: &mut [Slot]) -> Result<Kept, RunError
         .iter()
         .map(|&i| slots.get(i).and_then(|s| s.raw.as_deref()))
         .collect();
+    run.share_threads(list.len());
     let outcomes = map(list.len(), run.cfg.threads, |k| {
         let (Some(&index), Some(Some(raw))) = (list.get(k), raws.get(k)) else {
             return None;
@@ -250,6 +251,7 @@ pub(super) fn full_effort(run: &Run<'_>, slots: &mut [Slot], kept: Kept) -> Resu
         return Ok(());
     }
     let finalists = kept.finalists();
+    run.share_threads(finalists.len());
     let outcomes = map(finalists.len(), run.cfg.threads, |k| {
         finalists
             .get(k)

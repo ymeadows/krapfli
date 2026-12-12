@@ -49,6 +49,12 @@ use krapfli::ir::{CompressedMetaBlock, DistanceParams};
 use krapfli::{MetaBlockEnv, SerializeOptions, meta_block_cost};
 pub use plan::{Pass, Passes};
 use plan::{Plan, Rng};
+
+/// While the returned guard is alive, entropy calls on this thread that do
+/// not name a thread count use at most `threads` workers (0: no change).
+pub(crate) fn scoped_threads(threads: u32) -> pool::Scoped {
+    pool::Scoped::new(threads)
+}
 use streams::Streams;
 
 /// An invalid-IR error.
