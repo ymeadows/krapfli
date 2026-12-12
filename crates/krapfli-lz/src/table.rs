@@ -132,4 +132,16 @@ mod tests {
         assert_eq!(empty.range(), 9..9);
         assert_eq!(empty.total_matches(), 0);
     }
+
+    #[test]
+    fn heap_bytes_covers_offsets_and_matches() {
+        let data = b"abcabcabc";
+        let t = MatchTable::build(data, 3..6, Config::exact()).unwrap();
+        let offsets = 4 * (3 + 1);
+        let matches = core::mem::size_of::<Match>() * t.total_matches();
+        assert_eq!(t.total_matches(), 3);
+        assert!(t.heap_bytes() >= offsets + matches, "{}", t.heap_bytes());
+        let bigger = MatchTable::build(data, 0..9, Config::exact()).unwrap();
+        assert!(bigger.heap_bytes() > t.heap_bytes());
+    }
 }

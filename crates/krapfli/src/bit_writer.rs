@@ -260,4 +260,53 @@ mod tests {
         w.put_bytes(&[5]);
         assert_eq!(w.finish(), vec![5]);
     }
+
+    /// A sink that relies on the trait's default `put_bytes` and `pad_to_byte`.
+    #[derive(Default)]
+    struct DefaultSink {
+        puts: Vec<(u32, u64)>,
+        bits: u64,
+    }
+
+    impl BitSink for DefaultSink {
+        fn put(&mut self, nbits: u32, value: u64) {
+            self.puts.push((nbits, value));
+            self.bits += u64::from(nbits);
+        }
+        fn bit_len(&self) -> u64 {
+            self.bits
+        }
+        fn set_category(&mut self, _category: Category) {}
+    }
+
+    #[test]
+    fn default_put_bytes_puts_each_byte() {
+        let mut s = DefaultSink::default();
+        s.set_category(Category::Literals);
+        s.put_bytes(&[0x12, 0xFE, 0x00]);
+        assert_eq!(s.puts, vec![(8, 0x12), (8, 0xFE), (8, 0x00)]);
+        assert_eq!(s.bit_len(), 24);
+        s.put_bytes(&[]);
+        assert_eq!(s.puts.len(), 3);
+        s.put(3, 1);
+        s.pad_to_byte();
+        assert_eq!(s.puts.last(), Some(&(5, 0)));
+        assert_eq!(s.bit_len(), 32);
+        s.pad_to_byte();
+        assert_eq!(s.puts.len(), 5);
+    }
+
+    #[test]
+    fn writer_put_bytes_unaligned_and_empty() {
+        let mut w = BitWriter::new();
+        w.put(4, 0xA);
+        w.put_bytes(&[0x12, 0x34]);
+        w.put_bytes(&[]);
+        assert_eq!(w.bit_len(), 20);
+        assert_eq!(w.finish(), vec![0x2A, 0x41, 0x03]);
+        let mut c = BitCounter::new(0);
+        c.put_bytes(&[]);
+        assert_eq!(c.bit_len(), 0);
+        assert_eq!(c.count(Category::Header), 0);
+    }
 }

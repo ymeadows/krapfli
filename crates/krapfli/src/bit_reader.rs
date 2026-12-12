@@ -223,6 +223,105 @@ mod tests {
         assert_eq!(r.read(32).unwrap(), 0x5040_3020);
     }
 
+    /// A reader over `data` with exactly `remaining` unread bits left.
+    fn reader_with_remaining(data: &[u8], remaining: u64) -> BitReader<'_> {
+        let mut r = BitReader::new(data);
+        let total = data.len() as u64 * 8;
+        for _ in 0..total - remaining {
+            r.read(1).unwrap();
+        }
+        r
+    }
+
+    const WIDTHS: [u32; 9] = [1, 2, 3, 7, 8, 9, 16, 31, 32];
+
+    fn boundary_data() -> Vec<u8> {
+        (0..12u8)
+            .map(|i| i.wrapping_mul(37).wrapping_add(0x5B))
+            .collect()
+    }
+
+    #[test]
+    fn peek_at_end_boundary() {
+        let data = boundary_data();
+        for w in WIDTHS {
+            let n = u64::from(w);
+            let (_, avail) = reader_with_remaining(&data, n).peek(w);
+            assert_eq!(avail, w, "exactly at, width {w}");
+            let (_, avail) = reader_with_remaining(&data, n - 1).peek(w);
+            assert_eq!(avail, w - 1, "one before, width {w}");
+            let (_, avail) = reader_with_remaining(&data, n + 1).peek(w);
+            assert_eq!(avail, w, "one past, width {w}");
+        }
+    }
+
+    #[test]
+    fn consume_at_end_boundary() {
+        let data = boundary_data();
+        for w in WIDTHS {
+            let n = u64::from(w);
+            let mut r = reader_with_remaining(&data, n);
+            assert_eq!(r.consume(w), Ok(()), "exactly at, width {w}");
+            assert!(r.is_at_end());
+            let mut r = reader_with_remaining(&data, n - 1);
+            assert_eq!(r.consume(w), Err(Error::Truncated), "one before, width {w}");
+            let mut r = reader_with_remaining(&data, n + 1);
+            assert_eq!(r.consume(w), Ok(()), "one past, width {w}");
+            assert_eq!(r.bit_position(), data.len() as u64 * 8 - 1);
+        }
+    }
+
+    #[test]
+    fn read_at_end_boundary() {
+        let data = boundary_data();
+        let last = u32::from(*data.last().unwrap());
+        for w in WIDTHS {
+            let n = u64::from(w);
+            let mut r = reader_with_remaining(&data, n);
+            let got = r.read(w).unwrap();
+            assert!(r.is_at_end());
+            if w <= 8 {
+                assert_eq!(got, last >> (8 - w), "exactly at, width {w}");
+            }
+            let mut r = reader_with_remaining(&data, n - 1);
+            assert_eq!(r.read(w), Err(Error::Truncated), "one before, width {w}");
+            let mut r = reader_with_remaining(&data, n + 1);
+            r.read(w).unwrap();
+            assert_eq!(r.read(1).map(|_| ()), Ok(()), "one past, width {w}");
+            assert!(r.is_at_end());
+        }
+    }
+
+    #[test]
+    fn consume_refills_without_peek() {
+        let data = boundary_data();
+        let mut r = BitReader::new(&data);
+        // Three 32-bit consumes cross the 64-bit buffer, so the third must refill itself.
+        for _ in 0..3 {
+            assert_eq!(r.consume(32), Ok(()));
+        }
+        assert_eq!(r.bit_position(), 96);
+        assert!(r.is_at_end());
+        assert_eq!(r.consume(1), Err(Error::Truncated));
+        let mut r = BitReader::new(&data);
+        assert_eq!(r.consume(5), Ok(()));
+        assert_eq!(
+            r.read(8).unwrap(),
+            (u32::from(data[0]) >> 5) | ((u32::from(data[1]) & 0x1F) << 3)
+        );
+    }
+
+    #[test]
+    fn peek_values_near_end() {
+        let data = [0xFFu8, 0x0F];
+        let mut r = reader_with_remaining(&data, 12);
+        assert_eq!(r.peek(12), (0x0FF, 12));
+        assert_eq!(r.peek(13), (0x0FF, 12));
+        assert_eq!(r.read(12).unwrap(), 0x0FF);
+        assert_eq!(r.peek(1), (0, 0));
+        assert_eq!(r.read(33), Err(Error::Truncated));
+    }
+
     #[test]
     fn mask() {
         assert_eq!(low_mask(0), 0);

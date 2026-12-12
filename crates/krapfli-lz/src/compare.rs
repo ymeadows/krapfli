@@ -143,4 +143,17 @@ mod tests {
         assert_eq!(first_diff_byte(0), None);
         assert_eq!(first_diff_byte(1 << 63), Some(7));
     }
+
+    #[test]
+    fn word_reads_are_little_endian_and_bounded() {
+        let data = [1u8, 2, 3, 4, 5, 6, 7, 8, 9];
+        assert_eq!(word_at(&data, 0), Some(0x0807_0605_0403_0201));
+        assert_eq!(word_at(&data, 1), Some(0x0908_0706_0504_0302));
+        assert_eq!(word_at(&data, 2), None);
+        assert_eq!(word_at(&data, 9), None);
+        assert_eq!(word_at(&data, usize::MAX), None);
+        assert_eq!(first_diff_byte(0x100), Some(1));
+        assert_eq!(first_diff_byte(0x0100_0000_0000_0000), Some(7));
+        assert_eq!(first_diff_byte(0xFF), Some(0));
+    }
 }

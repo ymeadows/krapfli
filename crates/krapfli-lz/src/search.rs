@@ -396,4 +396,25 @@ mod tests {
         assert_eq!(byte(b"abc", 2, 1), Err(Error::InvariantViolated));
         assert_eq!(byte(b"abc", usize::MAX, 1), Err(Error::InvariantViolated));
     }
+
+    #[test]
+    fn heap_bytes_counts_tree_and_paths() {
+        let data = b"abababababab";
+        let cfg = Config::exact();
+        let mut idx = Index::new(data.len(), cfg.max_distance).unwrap();
+        let empty = idx.heap_bytes();
+        assert_eq!(empty, idx.tree.heap_bytes());
+        assert!(empty >= 4 * 65_536);
+        for i in 0..data.len() {
+            let lim = Limits::at(&cfg, data.len(), i);
+            idx.insert(data, i, &lim).unwrap();
+        }
+        let visits = idx.path.capacity() + idx.prev.capacity();
+        assert!(visits > 0);
+        assert_eq!(
+            idx.heap_bytes(),
+            idx.tree.heap_bytes() + visits * core::mem::size_of::<Visit>()
+        );
+        assert!(idx.heap_bytes() > empty);
+    }
 }

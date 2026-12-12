@@ -250,4 +250,25 @@ mod tests {
         small.push(9);
         assert_eq!(small.0, [9, 1, 2, 3]);
     }
+
+    #[test]
+    fn encode_rejects_beyond_max_distance_bits() {
+        for p in all_params() {
+            // The largest encodable distance uses exactly MAX_DISTANCE_BITS extra bits.
+            let last = p.alphabet_size() - 1;
+            let (bits, base) = p.symbol_base(last).unwrap();
+            assert_eq!(bits, MAX_DISTANCE_BITS);
+            let top = base + (((1u32 << bits) - 1) << p.npostfix);
+            let (sym, nbits, extra) = p.encode(top).unwrap();
+            assert_eq!(
+                (sym, nbits, extra),
+                (last, MAX_DISTANCE_BITS, (1 << bits) - 1)
+            );
+            // One 25-bit bucket higher is out of range, as is anything near u32::MAX.
+            assert_eq!(p.encode(top + (1 << p.npostfix)), None, "{p:?}");
+            assert_eq!(p.encode(top.saturating_mul(2)), None);
+            assert_eq!(p.encode(u32::MAX - 3), None);
+            assert_eq!(p.encode(u32::MAX), None);
+        }
+    }
 }
