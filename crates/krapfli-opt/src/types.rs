@@ -49,6 +49,9 @@ pub struct Options {
     /// of this data gives the same matches as the default (the shared full
     /// index) and is much cheaper to build for small inputs.
     pub dict: Option<Arc<crate::dict::DictIndex>>,
+    /// Most worker threads one call may use (0: the available parallelism,
+    /// at most 8). The output does not depend on this value.
+    pub threads: u32,
 }
 
 /// The result of [`crate::optimize_stream_with_options`].

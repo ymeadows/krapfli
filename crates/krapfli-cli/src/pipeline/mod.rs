@@ -30,7 +30,7 @@ use krapfli::{Limits, decode};
 use krapfli_opt::Effort;
 use krapfli_opt::dict::DictIndex;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// Inputs up to this size use a dictionary index built for the data.
@@ -169,6 +169,8 @@ impl Slot {
 struct Run<'a> {
     cfg: &'a PipelineConfig<'a>,
     hit: AtomicBool,
+    /// Threads each optimizer call of the current batch may use.
+    inner: AtomicU32,
     dict: Option<Arc<DictIndex>>,
 }
 
@@ -209,7 +211,17 @@ impl Run<'_> {
             memory_bytes: self.cfg.optimizer_memory,
             single_tier: true,
             dict: self.dict.clone(),
+            threads: self.inner.load(Ordering::Relaxed),
         }
+    }
+
+    /// Records that the next batch runs `jobs` optimizer calls at once, so
+    /// each may use its share of the configured threads.
+    fn share_threads(&self, jobs: usize) {
+        let outer = self.cfg.threads.clamp(1, jobs.max(1));
+        let share = self.cfg.threads.checked_div(outer).unwrap_or(1).max(1);
+        self.inner
+            .store(u32::try_from(share).unwrap_or(1), Ordering::Relaxed);
     }
 }
 
@@ -230,6 +242,7 @@ pub fn run(cfg: &PipelineConfig<'_>) -> Result<PipelineResult, RunError> {
     let run = Run {
         cfg,
         hit: AtomicBool::new(false),
+        inner: AtomicU32::new(1),
         dict,
     };
     let mut slots: Vec<Slot> = cfg
@@ -302,6 +315,7 @@ mod tests {
         Run {
             cfg,
             hit: AtomicBool::new(false),
+            inner: AtomicU32::new(1),
             dict: None,
         }
     }
@@ -344,6 +358,7 @@ mod tests {
         let run = Run {
             cfg: &cfg,
             hit: AtomicBool::new(false),
+            inner: AtomicU32::new(1),
             dict: None,
         };
         let good = krapfli::serialize(&seeds::builtin_stream(b"abcd", 16)).unwrap();

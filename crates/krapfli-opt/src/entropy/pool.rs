@@ -3,15 +3,49 @@
 //! output does not depend on the thread count or on scheduling.
 
 use crate::types::Error;
+use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Largest default worker count.
 const DEFAULT_CAP: usize = 8;
 
-/// The worker count for a requested `threads` (0: available parallelism,
-/// at most 8).
+thread_local! {
+    /// The worker count that a request of 0 resolves to on this thread while
+    /// a [`Scoped`] guard is alive (0: no guard).
+    static SCOPED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// While alive, a request of 0 threads on this thread resolves to the given
+/// count instead of the available parallelism. Dropping restores the
+/// previous setting, so guards nest.
+pub(crate) struct Scoped {
+    previous: usize,
+}
+
+impl Scoped {
+    /// Sets the count for this thread (0: leave the default in place).
+    pub(crate) fn new(threads: u32) -> Self {
+        let count = usize::try_from(threads).unwrap_or(1);
+        Self {
+            previous: SCOPED.replace(count),
+        }
+    }
+}
+
+impl Drop for Scoped {
+    fn drop(&mut self) {
+        SCOPED.set(self.previous);
+    }
+}
+
+/// The worker count for a requested `threads` (0: the count of the
+/// innermost [`Scoped`] guard, else the available parallelism, at most 8).
 pub(super) fn resolve(threads: u32) -> usize {
     if threads == 0 {
+        let scoped = SCOPED.get();
+        if scoped > 0 {
+            return scoped;
+        }
         return std::thread::available_parallelism()
             .map_or(1, usize::from)
             .min(DEFAULT_CAP);
@@ -108,5 +142,29 @@ mod tests {
             Ok(x)
         });
         assert_eq!(out, Err(Error::InvariantViolated("worker panicked")));
+    }
+}
+
+#[cfg(test)]
+mod scoped_tests {
+    use super::{Scoped, resolve};
+
+    #[test]
+    fn scoped_guard_sets_nests_and_restores_the_default_count() {
+        let default = resolve(0);
+        assert!((1..=8).contains(&default));
+        {
+            let _one = Scoped::new(1);
+            assert_eq!(resolve(0), 1);
+            assert_eq!(resolve(5), 5, "an explicit count wins");
+            {
+                let _three = Scoped::new(3);
+                assert_eq!(resolve(0), 3);
+            }
+            assert_eq!(resolve(0), 1);
+            let _none = Scoped::new(0);
+            assert_eq!(resolve(0), default, "0 leaves the default in place");
+        }
+        assert_eq!(resolve(0), default);
     }
 }

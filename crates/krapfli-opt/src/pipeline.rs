@@ -68,6 +68,7 @@ pub fn optimize_stream_with_options(
         level_one_guard: !options.single_tier,
     };
     let budget = Budget::new(options);
+    let _threads = crate::entropy::scoped_threads(options.threads);
     let out = run(stream, data, effort, stages, &budget)?;
     Ok(Optimized {
         stream: out,
