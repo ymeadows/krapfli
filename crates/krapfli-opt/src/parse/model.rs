@@ -1,0 +1,254 @@
+//! The position-based cost model: bit costs of every symbol under the
+//! statistics of an existing meta-block, with the block types and literal
+//! contexts in effect at each output position.
+
+use super::codes::{NUM_LEN_CODES, command_symbol, copy_extra, insert_extra};
+use super::layout::Layout;
+use crate::types::Error;
+use krapfli::context::literal_context;
+use krapfli::ir::{CompressedMetaBlock, DistanceParams, PrefixCode};
+use krapfli::prefix::optimal_code;
+use krapfli::{Histograms, MetaBlockEnv};
+
+/// How symbol costs are derived from symbol counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CostMode {
+    /// `log2(total / count)`.
+    Shannon,
+    /// `log2(total / count)`, at least one bit for symbols of trees with two or
+    /// more used symbols.
+    ShannonFloor,
+    /// The code lengths of an optimal length-limited prefix code.
+    CodeLengths,
+}
+
+/// Command table size: 24 insert codes times 24 copy codes.
+const CELLS: usize = NUM_LEN_CODES * NUM_LEN_CODES;
+
+/// Bit costs of every decision of the parser.
+pub(super) struct CostModel {
+    lit_prefix: Vec<f64>,
+    cmd_explicit: Vec<Vec<f64>>,
+    cmd_implicit: Vec<Vec<f64>>,
+    final_cost: Vec<Vec<f64>>,
+    dist: Vec<Vec<f64>>,
+    dist_map: Vec<u8>,
+    params: DistanceParams,
+}
+
+fn log2_u32(v: u32) -> f64 {
+    f64::from(v).log2()
+}
+
+/// Per-symbol costs of one histogram.
+fn symbol_costs(hist: &[u32], mode: CostMode, missing_penalty: f64) -> Vec<f64> {
+    let total = hist.iter().fold(0u32, |a, &c| a.saturating_add(c));
+    let alphabet = u32::try_from(hist.len()).unwrap_or(u32::MAX).max(1);
+    if total == 0 {
+        return vec![log2_u32(alphabet); hist.len()];
+    }
+    let used = hist.iter().filter(|&&c| c != 0).count();
+    let missing = log2_u32(total.saturating_add(1)) + missing_penalty;
+    let lengths = match mode {
+        CostMode::CodeLengths => match optimal_code(hist, 15) {
+            Some(PrefixCode::Lengths(l)) => Some(l),
+            _ => None,
+        },
+        _ => None,
+    };
+    let lt = log2_u32(total);
+    hist.iter()
+        .enumerate()
+        .map(|(sym, &c)| {
+            if c == 0 {
+                return missing;
+            }
+            if let Some(l) = lengths.as_ref().and_then(|l| l.get(sym)) {
+                return f64::from(*l);
+            }
+            let bits = lt - log2_u32(c);
+            if mode == CostMode::ShannonFloor && used > 1 {
+                bits.max(1.0)
+            } else {
+                bits
+            }
+        })
+        .collect()
+}
+
+/// Symbol cost of a command cell, if the cell exists.
+fn cell_symbol_cost(costs: &[f64], ins: usize, cc: usize, implicit: bool) -> f64 {
+    command_symbol(ins, cc, implicit)
+        .and_then(|sym| costs.get(sym).copied())
+        .unwrap_or(f64::INFINITY)
+}
+
+/// Command costs (symbol plus extra bits) of one command tree.
+fn command_tables(costs: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let mut explicit = Vec::with_capacity(CELLS);
+    let mut implicit = Vec::with_capacity(CELLS);
+    let mut final_cost = Vec::with_capacity(NUM_LEN_CODES);
+    for ins in 0..NUM_LEN_CODES {
+        let ins_bits = f64::from(insert_extra(ins));
+        let mut fin = f64::INFINITY;
+        for cc in 0..NUM_LEN_CODES {
+            let extra = ins_bits + f64::from(copy_extra(cc));
+            let e = cell_symbol_cost(costs, ins, cc, false);
+            let i = cell_symbol_cost(costs, ins, cc, true);
+            explicit.push(e + extra);
+            implicit.push(i + extra);
+            if copy_extra(cc) == 0 {
+                fin = fin.min(e.min(i) + ins_bits);
+            }
+        }
+        final_cost.push(fin);
+    }
+    (explicit, implicit, final_cost)
+}
+
+/// Options of the cost model.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct ModelOptions {
+    pub(super) mode: CostMode,
+    pub(super) missing_penalty: f64,
+}
+
+impl CostModel {
+    /// Builds the model from the statistics and layout of `mb`.
+    pub(super) fn build(
+        mb: &CompressedMetaBlock,
+        lay: &Layout,
+        env: &MetaBlockEnv<'_>,
+        opts: ModelOptions,
+    ) -> Result<Self, Error> {
+        let h = Histograms::collect(mb, env)?;
+        let pen = opts.missing_penalty;
+        let lit: Vec<Vec<f64>> = h
+            .literal
+            .iter()
+            .map(|t| symbol_costs(t, opts.mode, pen))
+            .collect();
+        let mut cmd_explicit = Vec::new();
+        let mut cmd_implicit = Vec::new();
+        let mut final_cost = Vec::new();
+        for t in &h.command {
+            let (e, i, f) = command_tables(&symbol_costs(t, opts.mode, pen));
+            cmd_explicit.push(e);
+            cmd_implicit.push(i);
+            final_cost.push(f);
+        }
+        let dist = h
+            .distance
+            .iter()
+            .map(|t| symbol_costs(t, opts.mode, pen))
+            .collect();
+        Ok(Self {
+            lit_prefix: literal_prefix(mb, lay, env, &lit),
+            cmd_explicit,
+            cmd_implicit,
+            final_cost,
+            dist,
+            dist_map: mb.distance_context_map.clone(),
+            params: mb.distance_params,
+        })
+    }
+
+    /// Cost of the literals at relative positions `from..to`.
+    pub(super) fn literals(&self, from: usize, to: usize) -> f64 {
+        let a = self.lit_prefix.get(from).copied().unwrap_or(0.0);
+        let b = self.lit_prefix.get(to).copied().unwrap_or(f64::INFINITY);
+        b - a
+    }
+
+    /// Command symbol plus insert and copy extra bits.
+    pub(super) fn command(&self, cmd_type: u8, ins: usize, cc: usize, implicit: bool) -> f64 {
+        let tables = if implicit {
+            &self.cmd_implicit
+        } else {
+            &self.cmd_explicit
+        };
+        let cell = ins.saturating_mul(NUM_LEN_CODES).saturating_add(cc);
+        tables
+            .get(usize::from(cmd_type))
+            .and_then(|t| t.get(cell))
+            .copied()
+            .unwrap_or(f64::INFINITY)
+    }
+
+    /// Lower bound of [`Self::command`] over both distance flags.
+    pub(super) fn command_lb(&self, cmd_type: u8, ins: usize, cc: usize) -> f64 {
+        self.command(cmd_type, ins, cc, false)
+            .min(self.command(cmd_type, ins, cc, true))
+    }
+
+    /// Cost of a final insert-only command with insert code `ins`.
+    pub(super) fn final_command(&self, cmd_type: u8, ins: usize) -> f64 {
+        self.final_cost
+            .get(usize::from(cmd_type))
+            .and_then(|t| t.get(ins))
+            .copied()
+            .unwrap_or(f64::INFINITY)
+    }
+
+    /// Distance tree for a distance block type and distance context.
+    pub(super) fn dist_tree(&self, dist_type: u8, ctx: usize) -> usize {
+        let at = usize::from(dist_type).saturating_mul(4).saturating_add(ctx);
+        usize::from(self.dist_map.get(at).copied().unwrap_or(0))
+    }
+
+    /// Cost of distance symbol `sym` in tree `tree`.
+    pub(super) fn dist_symbol(&self, tree: usize, sym: usize) -> f64 {
+        self.dist
+            .get(tree)
+            .and_then(|t| t.get(sym))
+            .copied()
+            .unwrap_or(f64::INFINITY)
+    }
+
+    /// Cost (symbol plus extra bits) of an explicitly coded distance.
+    pub(super) fn explicit_distance(&self, tree: usize, distance: u32) -> f64 {
+        let Some((sym, nbits, _)) = self.params.encode(distance) else {
+            return f64::INFINITY;
+        };
+        let Ok(sym) = usize::try_from(sym) else {
+            return f64::INFINITY;
+        };
+        self.dist_symbol(tree, sym) + f64::from(nbits)
+    }
+}
+
+/// Prefix sums of the literal cost at every position.
+fn literal_prefix(
+    mb: &CompressedMetaBlock,
+    lay: &Layout,
+    env: &MetaBlockEnv<'_>,
+    lit: &[Vec<f64>],
+) -> Vec<f64> {
+    let mut prefix = Vec::with_capacity(lay.n.saturating_add(1));
+    let mut acc = 0.0f64;
+    prefix.push(acc);
+    for (p, &t) in lay.lit_type.iter().enumerate() {
+        let abs = env.start.saturating_add(p);
+        let byte = |back: usize| {
+            abs.checked_sub(back)
+                .and_then(|i| env.data.get(i))
+                .copied()
+                .unwrap_or(0)
+        };
+        let mode = mb.context_modes.get(usize::from(t)).copied();
+        let ctx = mode.map_or(0, |m| literal_context(m, byte(1), byte(2)));
+        let at = usize::from(t)
+            .saturating_mul(64)
+            .saturating_add(usize::from(ctx));
+        let tree = usize::from(mb.literal_context_map.get(at).copied().unwrap_or(0));
+        let value = env.data.get(abs).copied().unwrap_or(0);
+        let cost = lit
+            .get(tree)
+            .and_then(|c| c.get(usize::from(value)))
+            .copied()
+            .unwrap_or(8.0);
+        acc += cost;
+        prefix.push(acc);
+    }
+    prefix
+}
