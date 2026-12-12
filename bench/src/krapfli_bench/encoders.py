@@ -127,7 +127,11 @@ class CmdEncoder:
         )
 
 
+# `ref-q11` pins the library default window (lgwin 22). `ref-q11-cli` is what a user gets from
+# `brotli -q 11 FILE`: with no --lgwin the CLI derives the window from the input size (smallest
+# window whose backward limit 2^w - 16 covers the file, at most 24) and sets the size hint.
 REF_Q11_TEMPLATE = "{brotli} -q 11 -w 22 -f -o {out} {in}"
+REF_Q11_CLI_TEMPLATE = "{brotli} -q 11 -f -o {out} {in}"
 REF_Q11_W24_TEMPLATE = "{brotli} -q 11 -w 24 -f -o {out} {in}"
 
 
@@ -138,7 +142,13 @@ def builtin_encoders(max_search_bytes: int = 0) -> dict[str, Encoder]:
         "ref-q11": CmdEncoder(
             "ref-q11",
             REF_Q11_TEMPLATE,
-            "Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 22 (stock defaults)",
+            "Unmodified Google Brotli v1.2.1 CLI, quality 11, library default window (lgwin 22)",
+        ),
+        "ref-q11-cli": CmdEncoder(
+            "ref-q11-cli",
+            REF_Q11_CLI_TEMPLATE,
+            "Unmodified Google Brotli v1.2.1 CLI, quality 11, stock CLI window rule "
+            "(no --lgwin: size-derived window, at most 24)",
         ),
         "ref-q11-w24": CmdEncoder(
             "ref-q11-w24",

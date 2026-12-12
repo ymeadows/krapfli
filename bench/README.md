@@ -50,12 +50,20 @@ files), `--decode-repeats N`, `--encoder-file PATH`.
 
 | name | what it is |
 |---|---|
-| `ref-q11` | unmodified Brotli CLI, `-q 11 -w 22` (stock defaults) |
+| `ref-q11` | unmodified Brotli CLI, `-q 11 -w 22`: the library default window (lgwin 22) |
+| `ref-q11-cli` | unmodified Brotli CLI, `-q 11` only: the stock command line, which picks the window from the file size |
 | `ref-q11-w24` | unmodified Brotli CLI, `-q 11 -w 24` |
 | `ref-best` | best-of-many search over legal parameters of the unmodified encoder, quick grid |
 | `ref-best-full` | same, full grid (several times slower) |
 | `cmd:[NAME=]TEMPLATE` | any command; `{in}` and `{out}` are replaced, e.g. `cmd:mine=target/release/krapfli {in} -o {out}` |
 | names in `bench/encoders.toml` | named command templates (rust-brotli variants are predefined) |
+
+`ref-q11` and `ref-q11-cli` are different baselines. The library default window is lgwin 22,
+which `ref-q11` forces. The stock CLI without `--lgwin` (`brotli -q 11 FILE`) uses the smallest
+window whose backward limit (`2^w - 16`) covers the file, at most 24, and also passes the file
+size as a size hint, so it differs from `ref-q11` for every file that is not roughly 1 to 4 MiB
+and sometimes for files in that range. The krapfli CLI guarantees never to be larger than
+either. Prefer `ref-q11-cli` when asking "what does `brotli -q 11` give".
 
 A command encoder must write a standard Brotli stream to `{out}`. Placeholders `{brotli}`,
 `{refenc}`, `{root}` and `{size}` are also available. Commands are not run through a shell.

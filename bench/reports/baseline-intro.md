@@ -1,7 +1,7 @@
 # Baseline: unmodified Brotli v1.2.1 and a parameter search over it
 
 This is the Phase 3/4 baseline for krapfli: what the unmodified Google Brotli encoder
-(v1.2.1, commit `db24a98a`) achieves on the benchmark corpus with stock settings, with a
+(v1.2.1, commit `db24a98a`) achieves on the benchmark corpus with default settings (`ref-q11` is the library default window, lgwin 22; `ref-q11-cli` is the stock command line, which derives the window from the file size), with a
 24-bit window, and with the best settings a search over its legal parameters can find. Any
 claim that a new encoder is better must beat the `ref-best` column, not just `ref-q11`,
 because part of what looks like an improvement over stock is available by parameter
@@ -17,7 +17,7 @@ results are `bench/results/baseline-{dev,heldout}-{ref,search}.json` (CSV beside
 Aggregate compressed bytes over the files of each split (enwik8 excluded; see the end for
 it). Gain is relative to `ref-q11`; positive means smaller.
 
-| split | files | original bytes | `ref-q11` (stock, lgwin 22) | `ref-q11-w24` | `ref-best` (quick grid) |
+| split | files | original bytes | `ref-q11` (library default, lgwin 22) | `ref-q11-w24` | `ref-best` (quick grid) |
 |---|---:|---:|---:|---:|---:|
 | dev | 105 | 196,405,598 | 44,765,713 | 44,372,067 (+0.879%) | 44,194,536 (+1.276%) |
 | heldout | 72 | 178,553,132 | 35,722,764 | 35,196,002 (+1.475%) | 35,044,201 (+1.900%) |

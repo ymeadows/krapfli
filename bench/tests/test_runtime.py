@@ -71,3 +71,12 @@ def test_resolve_encoders(tmp_path: Path) -> None:
     assert got[0].name == "zz"
     with pytest.raises(SystemExit):
         encoders.resolve_encoders(["definitely-not-an-encoder"], ef)
+
+
+def test_ref_q11_variants_differ_only_in_window_flag() -> None:
+    built = encoders.builtin_encoders()
+    assert "-w 22" in encoders.REF_Q11_TEMPLATE
+    assert "-w" not in encoders.REF_Q11_CLI_TEMPLATE
+    assert "-q 11" in encoders.REF_Q11_CLI_TEMPLATE
+    assert "library default window" in built["ref-q11"].description
+    assert "stock CLI" in built["ref-q11-cli"].description

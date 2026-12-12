@@ -6,7 +6,7 @@
 //! not depend on the thread count or on scheduling.
 
 use crate::error::RunError;
-use crate::seeds::{Seed, produce};
+use crate::seeds::{Role, Seed, produce};
 use krapfli::{Limits, decode, parse, serialize};
 use krapfli_opt::{Effort, optimize_stream};
 use std::sync::Mutex;
@@ -55,6 +55,8 @@ pub struct CandidateReport {
     pub index: usize,
     /// Description of the seed.
     pub label: String,
+    /// Why the seed is in the plan.
+    pub role: Role,
     /// Size of the unmodified seed stream, if it was produced and verified.
     pub seed_bytes: Option<usize>,
     /// Size of the best verified stream from this seed.
@@ -207,6 +209,7 @@ fn evaluate(
     let mut report = CandidateReport {
         index,
         label: seed.label.clone(),
+        role: seed.role,
         seed_bytes: None,
         best_bytes: None,
         optimized: false,
@@ -243,7 +246,7 @@ fn evaluate_started(
         return None;
     }
     report.seed_bytes = Some(raw.len());
-    let (improved, note) = if cfg.expired(shared) {
+    let (improved, note) = if !seed.optimize || cfg.expired(shared) {
         (None, None)
     } else {
         optimize_loop(cfg, shared, &raw)

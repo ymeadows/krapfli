@@ -2,6 +2,7 @@
 
 use crate::json::Json;
 use crate::pipeline::{CandidateReport, Status};
+use crate::seeds::Role;
 use std::fmt::Write as _;
 use std::time::Duration;
 
@@ -40,9 +41,19 @@ impl RunSummary<'_> {
         self.reports.iter().find(|r| r.index == self.winner)
     }
 
-    /// Size of the baseline (seed 0), the reference for "percent saved".
+    /// The baseline, the reference for "percent saved": the stream being
+    /// recompressed, otherwise the stock `brotli -q 11 FILE` equivalent.
     fn baseline(&self) -> Option<&CandidateReport> {
-        self.reports.iter().find(|r| r.index == 0)
+        let with = |role| self.reports.iter().find(|r| r.role == role);
+        with(Role::Original).or_else(|| with(Role::StockCli))
+    }
+
+    /// Size of the unmodified lgwin 22 library default stream, if it was produced.
+    fn library_default_bytes(&self) -> Option<usize> {
+        self.reports
+            .iter()
+            .find(|r| r.role == Role::LibraryDefault)
+            .and_then(|r| r.seed_bytes)
     }
 
     fn baseline_bytes(&self) -> Option<usize> {
@@ -129,6 +140,7 @@ pub fn stats_json(s: &RunSummary<'_>) -> String {
         ("uncompressed_bytes", uint(s.data_bytes)),
         ("baseline_bytes", opt_uint(s.baseline_bytes())),
         ("baseline_source", baseline_source),
+        ("lgwin22_bytes", opt_uint(s.library_default_bytes())),
         ("output_bytes", uint(s.output_bytes)),
         (
             "percent_saved_vs_baseline",

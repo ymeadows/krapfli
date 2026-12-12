@@ -1,8 +1,12 @@
 //! Candidate seeds: the starting streams that the optimizers improve.
 //!
-//! Seed 0 is always the guarantee baseline: the reference encoder at quality
-//! 11 with the default window (or, in recompress mode, the input stream
-//! itself). Higher effort adds more reference parameter choices.
+//! The guarantee baseline is the stock `brotli -q 11 FILE` command line: the
+//! reference encoder at quality 11 with the window chosen from the input size
+//! (smallest window whose backward limit `2^w - 16` covers the input, at most
+//! 24) and the input size as the size hint. In recompress mode the input
+//! stream itself comes first. The library default (lgwin 22, no size hint) is
+//! always added as a second guarantee, unoptimized at effort 1. Higher effort
+//! adds more reference parameter choices.
 
 use krapfli::Error as CoreError;
 use krapfli::ir::{
@@ -34,6 +38,19 @@ pub enum SeedKind {
     },
 }
 
+/// Why a seed is in the plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// The stream given to `--recompress`.
+    Original,
+    /// Equivalent to `brotli -q 11 FILE` (the guarantee baseline).
+    StockCli,
+    /// The library default window (lgwin 22, no size hint).
+    LibraryDefault,
+    /// Any other parameter choice.
+    Extra,
+}
+
 /// A named seed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seed {
@@ -41,6 +58,28 @@ pub struct Seed {
     pub label: String,
     /// How to produce it.
     pub kind: SeedKind,
+    /// Why it is in the plan.
+    pub role: Role,
+    /// Whether the optimizers run on this seed (otherwise it is only a fallback).
+    pub optimize: bool,
+}
+
+/// Largest input for which the library default fallback is always added.
+const FALLBACK_MAX_LEN: usize = 64 << 20;
+/// Largest size hint the stock command line passes.
+const MAX_SIZE_HINT: u64 = 1 << 30;
+
+/// The size hint the stock command line sets (none for empty input).
+#[must_use]
+pub fn stock_size_hint(len: usize) -> Option<u64> {
+    let len = u64::try_from(len).unwrap_or(u64::MAX);
+    (len > 0).then_some(len.min(MAX_SIZE_HINT))
+}
+
+fn add(seeds: &mut Vec<Seed>, seed: Seed) {
+    if !seeds.iter().any(|s| s.kind == seed.kind) {
+        seeds.push(seed);
+    }
 }
 
 /// Smallest window exponent whose window (`2^w - 16` bytes) covers `len`.
@@ -66,6 +105,8 @@ pub fn plan(len: usize, effort: u32, cap: u8, original_window: Option<u8>) -> Ve
         seeds.push(Seed {
             label: "original stream".to_string(),
             kind: SeedKind::Original,
+            role: Role::Original,
+            optimize: true,
         });
     }
     #[cfg(feature = "cref")]
@@ -77,33 +118,86 @@ pub fn plan(len: usize, effort: u32, cap: u8, original_window: Option<u8>) -> Ve
 
 #[cfg(not(feature = "cref"))]
 fn builtin_seeds(seeds: &mut Vec<Seed>, len: usize, effort: u32, cap: u8) {
-    let mut windows = vec![DEFAULT_LGWIN];
-    if effort >= 10 {
-        windows.extend([MAX_LGWIN, covering_lgwin(len)]);
+    let mut windows = vec![(covering_lgwin(len), Role::StockCli, true)];
+    if len <= FALLBACK_MAX_LEN || effort >= 10 {
+        windows.push((DEFAULT_LGWIN, Role::LibraryDefault, effort >= 10));
     }
-    for w in windows {
+    if effort >= 10 {
+        windows.push((MAX_LGWIN, Role::Extra, true));
+    }
+    for (w, role, optimize) in windows {
         let lgwin = w.min(cap).max(MIN_LGWIN);
-        let kind = SeedKind::Builtin { lgwin };
-        if !seeds.iter().any(|s| s.kind == kind) {
-            seeds.push(Seed {
+        add(
+            seeds,
+            Seed {
                 label: format!("builtin lgwin{lgwin}"),
-                kind,
-            });
-        }
+                kind: SeedKind::Builtin { lgwin },
+                role,
+                optimize,
+            },
+        );
     }
 }
 
 #[cfg(feature = "cref")]
 mod reference {
-    use super::{DEFAULT_LGWIN, MAX_LGWIN, MIN_LGWIN, Seed, SeedKind, covering_lgwin};
+    use super::{
+        DEFAULT_LGWIN, FALLBACK_MAX_LEN, MAX_LGWIN, MIN_LGWIN, Role, Seed, SeedKind, add,
+        covering_lgwin, stock_size_hint,
+    };
     use krapfli_cref::{Mode, Params};
 
     /// One reference parameter choice: window, mode, block size, size hint.
     type Spec = (u8, Mode, u8, bool);
 
+    fn params(len: usize, spec: Spec, cap: u8) -> Params {
+        let (lgwin, mode, lgblock, hint) = spec;
+        Params {
+            quality: 11,
+            lgwin: lgwin.min(cap).max(MIN_LGWIN),
+            lgblock,
+            mode,
+            size_hint: if hint { stock_size_hint(len) } else { None },
+            ..Params::default()
+        }
+    }
+
+    fn push(seeds: &mut Vec<Seed>, len: usize, spec: Spec, cap: u8, how: (Role, bool)) {
+        let (role, optimize) = how;
+        let p = params(len, spec, cap);
+        let text = match role {
+            Role::StockCli => format!("stock cli q11 lgwin{}", p.lgwin),
+            Role::LibraryDefault => format!("library default q11 lgwin{}", p.lgwin),
+            Role::Original | Role::Extra => label(p.lgwin, spec.1, spec.2, spec.3),
+        };
+        add(
+            seeds,
+            Seed {
+                label: text,
+                kind: SeedKind::Reference(Box::new(p)),
+                role,
+                optimize,
+            },
+        );
+    }
+
     pub(super) fn extend(seeds: &mut Vec<Seed>, len: usize, effort: u32, cap: u8) {
         let covering = covering_lgwin(len);
-        let mut specs: Vec<Spec> = vec![(DEFAULT_LGWIN, Mode::Generic, 0, false)];
+        // The stock command line: size-derived window plus the size hint.
+        push(
+            seeds,
+            len,
+            (covering, Mode::Generic, 0, true),
+            cap,
+            (Role::StockCli, true),
+        );
+        // The library default window, so the output is never larger than either
+        // definition of "quality 11 default".
+        if len <= FALLBACK_MAX_LEN || effort >= 10 {
+            let spec = (DEFAULT_LGWIN, Mode::Generic, 0, false);
+            push(seeds, len, spec, cap, (Role::LibraryDefault, effort >= 10));
+        }
+        let mut specs: Vec<Spec> = Vec::new();
         if effort >= 10 {
             specs.push((MAX_LGWIN, Mode::Generic, 0, false));
             specs.push((covering, Mode::Generic, 0, false));
@@ -114,23 +208,8 @@ mod reference {
         if effort >= 1000 {
             tier_1000(&mut specs, covering);
         }
-        for (lgwin, mode, lgblock, hint) in specs {
-            let lgwin = lgwin.min(cap).max(MIN_LGWIN);
-            let params = Params {
-                quality: 11,
-                lgwin,
-                lgblock,
-                mode,
-                size_hint: if hint { u64::try_from(len).ok() } else { None },
-                ..Params::default()
-            };
-            let kind = SeedKind::Reference(Box::new(params));
-            if !seeds.iter().any(|s| s.kind == kind) {
-                seeds.push(Seed {
-                    label: label(lgwin, mode, lgblock, hint),
-                    kind,
-                });
-            }
+        for spec in specs {
+            push(seeds, len, spec, cap, (Role::Extra, true));
         }
     }
 
@@ -254,14 +333,20 @@ mod tests {
         assert_eq!(small.first(), mid.first());
         #[cfg(feature = "cref")]
         {
-            assert_eq!(small.len(), 1);
+            assert_eq!(small.len(), 2);
             assert!(max.len() > 30);
-            match small.first().map(|s| &s.kind) {
-                Some(SeedKind::Reference(p)) => {
-                    assert_eq!((p.quality, p.lgwin, p.lgblock), (11, 22, 0));
+            // 5000 bytes: stock window 13 with the size hint, then lgwin 22.
+            match small.first().map(|s| (&s.kind, s.role)) {
+                Some((SeedKind::Reference(p), Role::StockCli)) => {
+                    assert_eq!((p.quality, p.lgwin, p.lgblock), (11, 13, 0));
+                    assert_eq!(p.size_hint, Some(5000));
                 }
                 other => panic!("unexpected {other:?}"),
             }
+            let fallback = &small[1];
+            assert_eq!(fallback.role, Role::LibraryDefault);
+            assert!(!fallback.optimize);
+            assert!(mid[1].optimize);
         }
     }
 

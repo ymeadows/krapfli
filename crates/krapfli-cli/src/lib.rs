@@ -2,11 +2,12 @@
 //! in-memory readers and writers.
 //!
 //! Compression reads the whole input, builds baseline candidates (the
-//! unmodified reference encoder at quality 11, plus more at higher effort),
-//! runs the optimizers on each, verifies every candidate by decoding it, and
-//! writes the smallest verified stream. The unmodified baseline is always a
-//! candidate, so the output is never larger than reference quality 11 (or, for
-//! `--recompress`, than the input stream).
+//! unmodified reference encoder at quality 11 as the stock `brotli -q 11 FILE`
+//! command line runs it, plus the lgwin 22 library default, plus more at higher
+//! effort), runs the optimizers on each, verifies every candidate by decoding
+//! it, and writes the smallest verified stream. The unmodified baselines are
+//! always candidates, so the output is never larger than either definition of
+//! reference quality 11 (or, for `--recompress`, than the input stream).
 //!
 //! Interrupts: std offers no safe signal handling, so graceful interruption
 //! relies on `--time-limit`. A hard interrupt leaves no partial output because

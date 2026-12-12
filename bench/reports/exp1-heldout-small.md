@@ -10,7 +10,7 @@
 
 | encoder | version | description |
 |---|---|---|
-| `ref-q11` | `2c53f0edc53641ce` | Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 22 (stock defaults) |
+| `ref-q11` | `2c53f0edc53641ce` | Unmodified Google Brotli v1.2.1 CLI, quality 11, library default window (lgwin 22) |
 | `krapfli-e1` | `d5cad8d5130c0331` | krapfli working tree, effort 1, single q11 lgwin 22 seed |
 | `krapfli-e10-w22` | `008fd251d9ca4a08` | krapfli working tree, effort 10, windows capped at 22 bits |
 

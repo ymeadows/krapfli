@@ -132,4 +132,5 @@ MIN_QUALITY_FOR_BLOCK_SPLIT = 4
 MIN_QUALITY_FOR_HINT_EFFECT = 4
 MAX_QUALITY_FOR_HINT_EFFECT = 9
 
-BASE = Config()  # equivalent to `brotli -q 11 -w 22` (what the stock CLI does for a file)
+BASE = Config()  # equivalent to `brotli -q 11 -w 22` (the library default window; the stock CLI
+# without --lgwin derives the window from the file size instead, see ref-q11-cli)

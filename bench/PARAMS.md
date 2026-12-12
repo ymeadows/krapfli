@@ -6,6 +6,15 @@ parameter search. Every number here comes from a run in this repository; the raw
 `results/params-study.json`, `results/canonical-check.json`, `results/baseline-*.json` and the
 generated table `reports/params-study.md`.
 
+## Which "stock" baseline
+
+In this document and in `ref-q11`, "stock" means the library default window: `-q 11 -w 22`.
+That is not what `brotli -q 11 FILE` does. With no `--lgwin`, the stock CLI picks the smallest
+window whose backward limit `2^w - 16` covers the file (at most 24) and passes the file size as
+the size hint (`third_party/brotli-upstream/c/tools/brotli.c`, `CompressFiles`). The built-in
+encoder `ref-q11-cli` measures that behavior; `ref-q11` measures the library default window.
+The two differ in size for many files, so quote which one a number is relative to.
+
 ## Method
 
 `native/refenc.c` links the upstream encoder and exposes all ten public parameters
