@@ -9,8 +9,9 @@ use krapfli::ir::BlockSplit;
 const MAX_DECISION_BITS: usize = 1 << 31;
 
 /// Chooses a block type for each of `n` symbols minimizing the sum of
-/// `cost(i, t)` plus `switch` per change of type. `None` when the decision
-/// table would be too large.
+/// per-symbol costs plus `switch` per change of type. `fill(i, row)` writes
+/// the cost of symbol `i` under every type into `row`. `None` when the
+/// decision table would be too large.
 ///
 /// # Errors
 /// [`Error::AllocationFailed`] if the decision table cannot be allocated.
@@ -18,10 +19,10 @@ pub(super) fn viterbi<F>(
     n: usize,
     num_types: usize,
     switch: f64,
-    cost: F,
+    mut fill: F,
 ) -> Result<Option<Vec<u8>>, Error>
 where
-    F: Fn(usize, usize) -> f64,
+    F: FnMut(usize, &mut [f64]),
 {
     if num_types == 0 || num_types > 256 || n == 0 {
         return Ok(None);
@@ -43,19 +44,15 @@ where
         .try_reserve_exact(n)
         .map_err(|_| Error::AllocationFailed)?;
     let mut acc = vec![0.0f64; num_types];
-    for (i, row) in switched.chunks_exact_mut(words).enumerate() {
-        let (min_t, min) = argmin(&acc);
+    let mut row = vec![0.0f64; num_types];
+    let (mut min_t, mut min) = (0usize, 0.0f64);
+    for (i, bits) in switched.chunks_exact_mut(words).enumerate() {
         best_prev.push(u8::try_from(min_t).unwrap_or(0));
-        let threshold = min + switch;
-        for (t, a) in acc.iter_mut().enumerate() {
-            if i > 0 && *a > threshold {
-                *a = threshold;
-                set_bit(row, t);
-            }
-            *a = *a - min + cost(i, t);
-        }
+        fill(i, &mut row);
+        let threshold = if i == 0 { f64::INFINITY } else { min + switch };
+        (min_t, min) = step(&mut acc, &row, threshold, min, bits);
     }
-    let (mut t, _) = argmin(&acc);
+    let mut t = min_t;
     let mut out = vec![0u8; n];
     for i in (0..n).rev() {
         if let Some(o) = out.get_mut(i) {
@@ -69,19 +66,99 @@ where
     Ok(Some(out))
 }
 
-fn argmin(v: &[f64]) -> (usize, f64) {
-    let mut best = (0usize, f64::INFINITY);
-    for (i, &x) in v.iter().enumerate() {
-        if x < best.1 {
-            best = (i, x);
+/// One dynamic programming step: every type either continues or switches
+/// from the cheapest type (`threshold = min + switch`), then pays `row`.
+/// Records switches in `bits`; returns the first cheapest type and its cost.
+fn step(acc: &mut [f64], row: &[f64], threshold: f64, min: f64, bits: &mut [u64]) -> (usize, f64) {
+    if acc.len() < 16 {
+        return step_scalar(acc, row, threshold, min, bits);
+    }
+    let lanes = acc.chunks_mut(64).zip(row.chunks(64)).zip(bits.iter_mut());
+    for ((a64, r64), word) in lanes {
+        let mut flags = [0u8; 64];
+        for ((a, &r), f) in a64.iter_mut().zip(r64).zip(&mut flags) {
+            let switch = *a > threshold;
+            *f = u8::from(switch);
+            let v = if switch { threshold } else { *a };
+            *a = v - min + r;
         }
+        *word = pack(&flags);
+    }
+    first_min(acc)
+}
+
+/// [`step`] for few types.
+fn step_scalar(
+    acc: &mut [f64],
+    row: &[f64],
+    threshold: f64,
+    min: f64,
+    bits: &mut [u64],
+) -> (usize, f64) {
+    let mut best = (0usize, f64::INFINITY);
+    let mut mask = 0u64;
+    for (t, (a, &r)) in acc.iter_mut().zip(row).enumerate() {
+        let switch = *a > threshold;
+        if switch {
+            *a = threshold;
+            mask |= 1u64.wrapping_shl(u32::try_from(t).unwrap_or(0));
+        }
+        *a = *a - min + r;
+        if *a < best.1 {
+            best = (t, *a);
+        }
+    }
+    if let Some(w) = bits.first_mut() {
+        *w = mask;
     }
     best
 }
 
-fn set_bit(row: &mut [u64], t: usize) {
-    if let Some(w) = row.get_mut(t / 64) {
-        *w |= 1u64.wrapping_shl(u32::try_from(t % 64).unwrap_or(0));
+/// Bit `k` of the result is `flags[k]` (each 0 or 1).
+fn pack(flags: &[u8; 64]) -> u64 {
+    let (octets, _) = flags.as_chunks::<8>();
+    let mut out = 0u64;
+    for (k, o) in octets.iter().enumerate() {
+        // Gathers the low bit of every byte into one byte.
+        let byte = u64::from_le_bytes(*o).wrapping_mul(0x0102_0408_1020_4080) >> 56;
+        out |= byte.wrapping_shl(u32::try_from(k.saturating_mul(8)).unwrap_or(0));
+    }
+    out
+}
+
+/// The first index of the smallest value (by `<`) and that value;
+/// `(0, INFINITY)` if no value is below infinity.
+fn first_min(v: &[f64]) -> (usize, f64) {
+    // Four interleaved lanes, each keeping its first minimum; the earliest
+    // index among the lanes holding the overall minimum is the answer.
+    let mut val = [f64::INFINITY; 4];
+    let mut idx = [usize::MAX; 4];
+    let (quads, rest) = v.as_chunks::<4>();
+    for (q, quad) in quads.iter().enumerate() {
+        let lanes = quad.iter().zip(&mut val).zip(&mut idx).enumerate();
+        for (l, ((&x, v), i)) in lanes {
+            if x < *v {
+                *v = x;
+                *i = q.saturating_mul(4).saturating_add(l);
+            }
+        }
+    }
+    let tail = v.len().saturating_sub(rest.len());
+    let mut best = (usize::MAX, f64::INFINITY);
+    for (k, &x) in rest.iter().enumerate() {
+        if x < best.1 {
+            best = (tail.saturating_add(k), x);
+        }
+    }
+    for (&x, &i) in val.iter().zip(&idx) {
+        if x < best.1 || (x <= best.1 && i < best.0) {
+            best = (i, x);
+        }
+    }
+    if best.0 == usize::MAX {
+        (0, f64::INFINITY)
+    } else {
+        best
     }
 }
 
@@ -154,18 +231,28 @@ mod tests {
     fn dp_finds_blocks() {
         // Symbols 0..10 prefer type 0, 10..20 type 1.
         let cost = |i: usize, t: usize| if (i < 10) == (t == 0) { 0.0 } else { 3.0 };
-        let out = viterbi(20, 2, 5.0, cost).unwrap().unwrap();
+        let fill = |i: usize, row: &mut [f64]| {
+            for (t, r) in row.iter_mut().enumerate() {
+                *r = cost(i, t);
+            }
+        };
+        let out = viterbi(20, 2, 5.0, fill).unwrap().unwrap();
         assert_eq!(&out[..10], &[0; 10]);
         assert_eq!(&out[10..], &[1; 10]);
         // A switch costing more than the gain keeps one type.
-        let out = viterbi(20, 2, 100.0, cost).unwrap().unwrap();
+        let out = viterbi(20, 2, 100.0, fill).unwrap().unwrap();
         assert!(out.iter().all(|&t| t == out[0]));
     }
 
     #[test]
     fn many_types() {
         let cost = |i: usize, t: usize| if t == (i / 5) % 70 { 0.0 } else { 9.0 };
-        let out = viterbi(350, 70, 4.0, cost).unwrap().unwrap();
+        let fill = |i: usize, row: &mut [f64]| {
+            for (t, r) in row.iter_mut().enumerate() {
+                *r = cost(i, t);
+            }
+        };
+        let out = viterbi(350, 70, 4.0, fill).unwrap().unwrap();
         for (i, &t) in out.iter().enumerate() {
             assert_eq!(usize::from(t), (i / 5) % 70);
         }

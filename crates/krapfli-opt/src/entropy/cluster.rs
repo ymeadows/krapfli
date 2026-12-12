@@ -7,7 +7,10 @@
 //! past the point where merges stop paying for themselves to account for
 //! the context map, whose cost falls with fewer trees.
 
-use super::cost::{bit_table, context_map_bits, tree_estimate};
+use super::cost::{bit_table, context_map_bits};
+use super::kernel::{Sparse, dot_below};
+use super::merge::add_into;
+pub(super) use super::merge::{MergeRule, merge_greedy};
 
 /// Unit histograms stored densely, one row of `alphabet` counts per unit.
 #[derive(Debug, Clone)]
@@ -32,23 +35,6 @@ impl Units {
 
     fn is_empty_unit(&self, u: usize) -> bool {
         self.row(u).iter().all(|&c| c == 0)
-    }
-
-    /// Sparse (symbol, count) list of unit `u`.
-    fn sparse(&self, u: usize) -> Vec<(usize, u32)> {
-        self.row(u)
-            .iter()
-            .enumerate()
-            .filter(|&(_, &c)| c != 0)
-            .map(|(s, &c)| (s, c))
-            .collect()
-    }
-}
-
-/// Adds `src` into `dst`.
-fn add_into(dst: &mut [u32], src: &[u32]) {
-    for (d, &s) in dst.iter_mut().zip(src) {
-        *d = d.saturating_add(s);
     }
 }
 
@@ -82,33 +68,31 @@ pub(super) fn fill_empty(units: &Units, assign: &mut [u8]) {
 
 /// One Lloyd pass: every non-empty unit moves to its cheapest tree.
 /// Returns whether anything moved.
-fn reassign_pass(units: &Units, assign: &mut [u8], trees: usize) -> bool {
+fn reassign_pass(units: &Units, sparse: &Sparse, assign: &mut [u8], trees: usize) -> bool {
     let hists = tree_hists(units, assign, trees);
-    let a = units.alphabet;
+    let a = units.alphabet.max(1);
     let mut tables = vec![0.0f64; trees.saturating_mul(a)];
-    for (h, out) in hists.iter().zip(tables.chunks_exact_mut(a.max(1))) {
+    for (h, out) in hists.iter().zip(tables.chunks_exact_mut(a)) {
         bit_table(h, out);
     }
     let mut moved = false;
     for (u, slot) in assign.iter_mut().enumerate() {
-        let sparse = units.sparse(u);
-        if sparse.is_empty() {
+        let (syms, counts) = sparse.row(u);
+        if syms.is_empty() {
             continue;
         }
-        let cost_in = |table: &[f64]| -> f64 {
-            sparse
-                .iter()
-                .map(|&(s, c)| f64::from(c) * table.get(s).copied().unwrap_or(0.0))
-                .sum()
-        };
         let current = usize::from(*slot);
         let mut best = (current, f64::INFINITY);
-        if let Some(t) = tables.chunks_exact(a.max(1)).nth(current) {
-            best.1 = cost_in(t);
+        if let Some(t) = tables.chunks_exact(a).nth(current) {
+            best.1 = dot_below(syms, counts, t, f64::INFINITY).unwrap_or(f64::INFINITY);
         }
-        for (t, table) in tables.chunks_exact(a.max(1)).enumerate() {
-            let c = cost_in(table);
-            if c < best.1 - 1e-9 {
+        // Costs are sums of non-negative terms, so a partial sum past the
+        // incumbent ends a candidate early with the same outcome.
+        for (t, table) in tables.chunks_exact(a).enumerate() {
+            if t == current {
+                continue;
+            }
+            if let Some(c) = dot_below(syms, counts, table, best.1 - 1e-9) {
                 best = (t, c);
             }
         }
@@ -124,211 +108,15 @@ fn reassign_pass(units: &Units, assign: &mut [u8], trees: usize) -> bool {
 /// `iters` passes). Returns the tree count after compaction.
 pub(super) fn refine(units: &Units, assign: &mut [u8], iters: usize) -> usize {
     let mut trees = compact(assign);
+    let sparse = Sparse::of(&units.counts, units.alphabet);
     for _ in 0..iters {
-        if !reassign_pass(units, assign, trees) {
+        if !reassign_pass(units, &sparse, assign, trees) {
             break;
         }
         trees = compact(assign);
     }
     fill_empty(units, assign);
     compact(assign)
-}
-
-/// A set of clusters being merged.
-struct Pool {
-    hists: Vec<Vec<u32>>,
-    cost: Vec<f64>,
-    alive: Vec<bool>,
-    /// Cluster of every item.
-    of_item: Vec<usize>,
-}
-
-/// How far greedy merging goes.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct MergeRule {
-    /// Merges are forced while there are more clusters than this.
-    pub(super) max_clusters: usize,
-    /// Continue past non-improving merges, scoring with the context map.
-    pub(super) map_aware: bool,
-}
-
-fn merged_cost(a: &[u32], b: &[u32]) -> f64 {
-    let h: Vec<u32> = a
-        .iter()
-        .zip(b)
-        .map(|(&x, &y)| x.saturating_add(y))
-        .collect();
-    tree_estimate(&h)
-}
-
-impl Pool {
-    fn new(hists: Vec<Vec<u32>>) -> Self {
-        let cost = hists.iter().map(|h| tree_estimate(h)).collect();
-        let n = hists.len();
-        Self {
-            hists,
-            cost,
-            alive: vec![true; n],
-            of_item: (0..n).collect(),
-        }
-    }
-
-    fn alive_count(&self) -> usize {
-        self.alive.iter().filter(|&&a| a).count()
-    }
-
-    fn delta(&self, i: usize, j: usize) -> f64 {
-        match (self.hists.get(i), self.hists.get(j)) {
-            (Some(a), Some(b)) => {
-                let base = self.cost.get(i).copied().unwrap_or(0.0)
-                    + self.cost.get(j).copied().unwrap_or(0.0);
-                merged_cost(a, b) - base
-            }
-            _ => f64::INFINITY,
-        }
-    }
-
-    /// Merges cluster `j` into `i`.
-    fn merge(&mut self, i: usize, j: usize) {
-        let taken = self.hists.get_mut(j).map_or_else(Vec::new, core::mem::take);
-        if let Some(h) = self.hists.get_mut(i) {
-            add_into(h, &taken);
-            let c = tree_estimate(h);
-            if let Some(slot) = self.cost.get_mut(i) {
-                *slot = c;
-            }
-        }
-        if let Some(a) = self.alive.get_mut(j) {
-            *a = false;
-        }
-        if let Some(c) = self.cost.get_mut(j) {
-            *c = 0.0;
-        }
-        for c in &mut self.of_item {
-            if *c == j {
-                *c = i;
-            }
-        }
-    }
-
-    fn total(&self) -> f64 {
-        self.cost.iter().sum()
-    }
-}
-
-/// Pairwise merge deltas, kept up to date as clusters merge.
-struct PairTable {
-    n: usize,
-    delta: Vec<f64>,
-}
-
-impl PairTable {
-    fn new(pool: &Pool) -> Self {
-        let n = pool.hists.len();
-        let mut delta = vec![f64::INFINITY; n.saturating_mul(n)];
-        for (i, row) in delta.chunks_exact_mut(n.max(1)).enumerate() {
-            for (j, d) in row.iter_mut().enumerate().skip(i.saturating_add(1)) {
-                *d = pool.delta(i, j);
-            }
-        }
-        Self { n, delta }
-    }
-
-    /// The cheapest live pair (dead clusters have infinite deltas).
-    fn best(&self) -> Option<(usize, usize, f64)> {
-        self.delta
-            .chunks_exact(self.n.max(1))
-            .enumerate()
-            .filter_map(|(i, row)| {
-                row.iter()
-                    .enumerate()
-                    .skip(i.saturating_add(1))
-                    .min_by(|a, b| a.1.total_cmp(b.1))
-                    .map(|(j, &d)| (i, j, d))
-            })
-            .filter(|x| x.2.is_finite())
-            .min_by(|a, b| a.2.total_cmp(&b.2))
-    }
-
-    /// Recomputes the deltas of cluster `i` (infinite if `i` is dead).
-    fn update(&mut self, pool: &Pool, i: usize) {
-        let alive = |x: usize| pool.alive.get(x).copied().unwrap_or(false);
-        for j in 0..self.n {
-            let live = alive(i) && alive(j);
-            let d = if live && j != i {
-                pool.delta(i, j)
-            } else {
-                f64::INFINITY
-            };
-            let (a, b) = (i.min(j), i.max(j));
-            if let Some(slot) = self
-                .delta
-                .get_mut(a.saturating_mul(self.n).saturating_add(b))
-            {
-                *slot = d;
-            }
-        }
-    }
-}
-
-/// Greedy agglomerative merging of `hists` (one per item). Returns the
-/// cluster of every item, numbered `0..k`.
-///
-/// `score` maps an item partition to a context map cost; it is used only
-/// when `rule.map_aware` is set.
-pub(super) fn merge_greedy<F>(hists: Vec<Vec<u32>>, rule: MergeRule, score: F) -> Vec<usize>
-where
-    F: Fn(&[usize]) -> f64,
-{
-    let mut pool = Pool::new(hists);
-    let mut table = PairTable::new(&pool);
-    let mut best_total = f64::INFINITY;
-    let mut best: Vec<usize> = pool.of_item.clone();
-    loop {
-        let count = pool.alive_count();
-        let forced = count > rule.max_clusters;
-        let total = if rule.map_aware {
-            pool.total() + score(&pool.of_item)
-        } else {
-            pool.total()
-        };
-        if !forced && total < best_total {
-            best_total = total;
-            best.clone_from(&pool.of_item);
-        }
-        let Some((i, j, d)) = table.best() else {
-            break;
-        };
-        if !forced && d >= 0.0 && !rule.map_aware {
-            break;
-        }
-        pool.merge(i, j);
-        table.update(&pool, i);
-        table.update(&pool, j);
-    }
-    if best_total.is_infinite() {
-        best.clone_from(&pool.of_item);
-    }
-    dense_labels(&best)
-}
-
-/// Relabels cluster ids to `0..k` in first-occurrence order.
-fn dense_labels(of_item: &[usize]) -> Vec<usize> {
-    let mut map: Vec<Option<usize>> = vec![None; of_item.len()];
-    let mut next = 0usize;
-    of_item
-        .iter()
-        .map(|&c| match map.get_mut(c) {
-            Some(Some(v)) => *v,
-            Some(slot) => {
-                let v = next;
-                *slot = Some(v);
-                next = next.saturating_add(1);
-                v
-            }
-            None => 0,
-        })
-        .collect()
 }
 
 /// Merges the current trees of `assign` greedily (see [`merge_greedy`]),
