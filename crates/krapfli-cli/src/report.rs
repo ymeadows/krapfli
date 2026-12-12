@@ -94,7 +94,7 @@ fn status_text(status: &Status) -> (&'static str, Option<&str>) {
 
 fn candidate_json(r: &CandidateReport) -> Json {
     let (status, detail) = status_text(&r.status);
-    Json::Obj(vec![
+    Json::Obj(Vec::from([
         ("index", uint(r.index)),
         ("label", Json::Str(r.label.clone())),
         ("status", Json::Str(status.to_string())),
@@ -107,22 +107,22 @@ fn candidate_json(r: &CandidateReport) -> Json {
         ("optimized", Json::Bool(r.optimized)),
         ("note", r.note.clone().map_or(Json::Null, Json::Str)),
         ("elapsed_ms", Json::Uint(millis(r.elapsed))),
-    ])
+    ]))
 }
 
 /// Renders the machine-readable statistics as one JSON document ending in a newline.
 #[must_use]
 pub fn stats_json(s: &RunSummary<'_>) -> String {
     let winner = s.winner_report().map_or(Json::Null, |r| {
-        Json::Obj(vec![
+        Json::Obj(Vec::from([
             ("index", uint(r.index)),
             ("label", Json::Str(r.label.clone())),
-        ])
+        ]))
     });
     let baseline_source = s
         .baseline()
         .map_or(Json::Null, |r| Json::Str(r.label.clone()));
-    let doc = Json::Obj(vec![
+    let doc = Json::Obj(Vec::from([
         ("tool", Json::Str("krapfli".to_string())),
         ("version", Json::Str(env!("CARGO_PKG_VERSION").to_string())),
         (
@@ -161,7 +161,7 @@ pub fn stats_json(s: &RunSummary<'_>) -> String {
             "candidates",
             Json::Arr(s.reports.iter().map(candidate_json).collect()),
         ),
-    ]);
+    ]));
     let mut text = doc.render();
     text.push('\n');
     text

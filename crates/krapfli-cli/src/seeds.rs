@@ -8,6 +8,8 @@
 //! always added as a second guarantee, unoptimized at effort 1. Higher effort
 //! adds more reference parameter choices.
 
+use crate::checked;
+use core::num::NonZeroUsize;
 use krapfli::Error as CoreError;
 use krapfli::ir::{
     BlockSplit, Command, CompressedMetaBlock, ContextMode, DistSymbol, DistanceParams, MetaBlock,
@@ -21,7 +23,10 @@ pub const MAX_LGWIN: u8 = 24;
 /// The reference default window size exponent.
 pub const DEFAULT_LGWIN: u8 = 22;
 /// Maximum symbols in one meta-block.
-const MAX_META_BLOCK: usize = 1 << 24;
+const MAX_META_BLOCK: NonZeroUsize = match NonZeroUsize::new(1 << 24) {
+    Some(n) => n,
+    None => NonZeroUsize::MIN,
+};
 
 /// How a seed stream is produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -249,25 +254,24 @@ mod reference {
 /// meta-blocks (the serializer stores a block uncompressed if that is smaller).
 #[must_use]
 pub fn builtin_stream(data: &[u8], lgwin: u8) -> Stream {
-    let meta_blocks = data
-        .chunks(MAX_META_BLOCK)
+    let meta_blocks = checked::chunks(data, MAX_META_BLOCK)
         .map(|chunk| {
             let insert_len = u32::try_from(chunk.len()).unwrap_or(u32::MAX);
             MetaBlock::Compressed(Box::new(CompressedMetaBlock {
-                commands: vec![Command {
+                commands: Vec::from([Command {
                     insert_len,
                     copy_len: 0,
                     distance: 0,
                     dist_symbol: DistSymbol::Implicit,
-                }],
+                }]),
                 literals: chunk.to_vec(),
                 distance_params: DistanceParams::default(),
                 literal_split: BlockSplit::single(insert_len),
                 command_split: BlockSplit::single(1),
                 distance_split: BlockSplit::single(0),
-                context_modes: vec![ContextMode::Lsb6],
-                literal_context_map: vec![0; 64],
-                distance_context_map: vec![0; 4],
+                context_modes: Vec::from([ContextMode::Lsb6]),
+                literal_context_map: Vec::from([0; 64]),
+                distance_context_map: Vec::from([0; 4]),
                 codes: None,
             }))
         })

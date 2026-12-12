@@ -7,6 +7,11 @@
     clippy::arithmetic_side_effects,
     reason = "integration test helpers fail the test by panicking"
 )]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 use krapfli::Limits;
 use std::fs;

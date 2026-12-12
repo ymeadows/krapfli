@@ -4,18 +4,26 @@
 use crate::error::Error;
 use crate::ir::{BlockSplit, Command, CompressedMetaBlock, DistSymbol};
 use crate::parse::header::UNBOUNDED_BLOCK;
-use crate::tables::{BLOCK_LENGTH, COPY_LENGTH, INSERT_LENGTH, find_code};
+use crate::tables::BLOCK_LENGTH;
+use krapfli_verified::tables as verified;
 
 /// Insert and copy length codes of a command (copy code 0 for insert-only).
+///
+/// The codes come from the `krapfli_verified::tables` encoders.
 pub(crate) fn length_codes(cmd: &Command) -> Result<(u32, u32), Error> {
-    let ins = find_code(&INSERT_LENGTH, cmd.insert_len).ok_or(Error::InvalidIr("insert length"))?;
+    let (ins, _, _) = verified::insert_length_encode(cmd.insert_len);
+    if ins == verified::CODE_INVALID {
+        return Err(Error::InvalidIr("insert length"));
+    }
     let copy = if cmd.copy_len == 0 {
         0
     } else {
-        find_code(&COPY_LENGTH, cmd.copy_len).ok_or(Error::InvalidIr("copy length"))?
+        let (copy, _, _) = verified::copy_length_encode(cmd.copy_len);
+        if copy == verified::CODE_INVALID {
+            return Err(Error::InvalidIr("copy length"));
+        }
+        copy
     };
-    let ins = u32::try_from(ins).map_err(|_| Error::Overflow)?;
-    let copy = u32::try_from(copy).map_err(|_| Error::Overflow)?;
     Ok((ins, copy))
 }
 
@@ -131,6 +139,11 @@ pub(crate) fn validate_structure(mb: &CompressedMetaBlock) -> Result<(), Error> 
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

@@ -33,6 +33,11 @@ pub fn escape_os(text: &OsStr) -> String {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
 

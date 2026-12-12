@@ -1,6 +1,7 @@
 //! Distance codes, distance parameters, and the distance cache (RFC 7932 section 4).
 
 use crate::error::Error;
+use krapfli_verified::distance as verified;
 
 /// Number of short (cache-relative) distance codes.
 pub const NUM_SHORT_CODES: u32 = 16;
@@ -132,44 +133,34 @@ pub struct DistanceCache(pub [u32; 4]);
 
 impl Default for DistanceCache {
     fn default() -> Self {
-        Self([4, 11, 15, 16])
+        Self(verified::INITIAL_CACHE)
     }
 }
 
 impl DistanceCache {
     /// Resolves short code `code` (0..=15); `None` if the result is not positive.
+    ///
+    /// Computed by the Anneal-verified
+    /// [`krapfli_verified::distance::resolve_short_code`], which returns 0 for
+    /// codes above 15 and the exact (possibly non-positive) RFC value otherwise.
     #[must_use]
     pub fn resolve(&self, code: u8) -> Option<u32> {
-        let [last, second, third, fourth] = self.0;
-        let (base, delta): (u32, i32) = match code {
-            0 => (last, 0),
-            1 => (second, 0),
-            2 => (third, 0),
-            3 => (fourth, 0),
-            4..=9 => (last, short_delta(code.saturating_sub(4))),
-            10..=15 => (second, short_delta(code.saturating_sub(10))),
-            _ => return None,
-        };
-        let value = base.checked_add_signed(delta)?;
-        (value > 0).then_some(value)
+        let value = verified::resolve_short_code(self.0, u32::from(code));
+        u32::try_from(value).ok().filter(|&v| v > 0)
     }
 
     /// Pushes a newly used distance.
     pub fn push(&mut self, distance: u32) {
-        let [a, b, c, _] = self.0;
-        self.0 = [distance, a, b, c];
+        // Any non-zero distance code that is not a dictionary reference pushes.
+        self.update(NUM_SHORT_CODES, distance, false);
     }
-}
 
-/// Offsets -1, +1, -2, +2, -3, +3 for short codes 4..=9 and 10..=15.
-const fn short_delta(index: u8) -> i32 {
-    match index {
-        0 => -1,
-        1 => 1,
-        2 => -2,
-        3 => 2,
-        4 => -3,
-        _ => 3,
+    /// Applies the RFC 7932 section 4 cache update after a command with
+    /// distance code `code` (0 for the implicit or reused last distance) that
+    /// used `distance`, through the Anneal-verified
+    /// [`krapfli_verified::distance::update_cache`].
+    pub(crate) fn update(&mut self, code: u32, distance: u32, is_dictionary_ref: bool) {
+        self.0 = verified::update_cache(self.0, code, distance, is_dictionary_ref);
     }
 }
 
@@ -249,6 +240,40 @@ mod tests {
         assert_eq!(small.resolve(8), None);
         small.push(9);
         assert_eq!(small.0, [9, 1, 2, 3]);
+    }
+
+    /// The implementation used before the verified functions, kept as an
+    /// independent oracle for them.
+    fn reference_resolve(cache: [u32; 4], code: u8) -> Option<u32> {
+        let deltas = [-1i64, 1, -2, 2, -3, 3];
+        let value = match code {
+            0..=3 => i64::from(cache[usize::from(code)]),
+            4..=9 => i64::from(cache[0]) + deltas[usize::from(code - 4)],
+            10..=15 => i64::from(cache[1]) + deltas[usize::from(code - 10)],
+            _ => return None,
+        };
+        u32::try_from(value).ok().filter(|&v| v > 0)
+    }
+
+    #[test]
+    fn resolve_and_update_match_reference() {
+        let values = [0u32, 1, 5, 1000, u32::MAX - 3, u32::MAX - 2, u32::MAX];
+        let pairs = values
+            .iter()
+            .flat_map(|&a| values.iter().map(move |&b| (a, b)));
+        for (a, b) in pairs {
+            let mut cache = DistanceCache([a, b, 7, 9]);
+            for code in 0..=20u8 {
+                assert_eq!(cache.resolve(code), reference_resolve(cache.0, code));
+            }
+            let before = cache.0;
+            cache.update(0, 5, false);
+            assert_eq!(cache.0, before);
+            cache.update(3, 5, true);
+            assert_eq!(cache.0, before);
+            cache.update(3, 5, false);
+            assert_eq!(cache.0, [5, a, b, 7]);
+        }
     }
 
     #[test]

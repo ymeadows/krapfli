@@ -2,6 +2,7 @@
 //! both move-to-front settings are tried, and the cheapest is kept.
 
 use crate::bit_writer::BitSink;
+use crate::checked;
 use crate::encode::code_table::CodeTable;
 use crate::error::Error;
 use crate::prefix::optimize::search_code;
@@ -41,13 +42,11 @@ impl ContextMapEncoding {
 /// Forward move-to-front transform.
 pub(crate) fn move_to_front(values: &[u8]) -> Vec<u8> {
     let mut mtf: [u8; 256] = core::array::from_fn(|i| u8::try_from(i).unwrap_or(0));
-    let mut out = Vec::with_capacity(values.len());
+    let mut out = checked::with_capacity(values.len());
     for &v in values {
         let index = mtf.iter().position(|&x| x == v).unwrap_or(0);
         out.push(u8::try_from(index).unwrap_or(0));
-        if let Some(prefix) = mtf.get_mut(..=index) {
-            prefix.rotate_right(1);
-        }
+        checked::move_to_front(&mut mtf, index);
     }
     out
 }
@@ -101,7 +100,7 @@ fn symbol_histogram(
     alphabet: u32,
     rle_max: u32,
 ) -> Option<(Vec<u32>, u64)> {
-    let mut histogram = vec![0u32; usize::try_from(alphabet).ok()?];
+    let mut histogram = checked::filled(usize::try_from(alphabet).ok()?, 0u32)?;
     let mut extra_bits = 0u64;
     for &(sym, _) in symbols {
         let slot = histogram.get_mut(usize::from(sym))?;
@@ -168,7 +167,9 @@ fn refine(values: &[u8], start: ContextMapEncoding, effort: CodeEffort) -> Conte
     }
     for _ in 0..MAP_ROUNDS {
         let costs = best.code.symbol_costs();
-        let symbols = runs::optimal_tokens(values, best.rle_max, &costs);
+        let Some(symbols) = runs::optimal_tokens(values, best.rle_max, &costs) else {
+            break;
+        };
         match measured(symbols, shape, effort) {
             Some(c) if c.bits < best.bits => best = c,
             _ => break,
@@ -190,7 +191,10 @@ pub(crate) fn encode_context_map(
     }
     let trees = usize::try_from(num_trees).ok()?;
     let mut quick: Option<(ContextMapEncoding, Vec<u8>)> = None;
-    for order in relabel::candidate_orders(map, trees) {
+    let Some(orders) = relabel::candidate_orders(map, trees) else {
+        return Some(best);
+    };
+    for order in orders {
         let values = relabel::relabel(map, &order)?;
         let Some(mut enc) = encode_values(&values, num_trees, CodeEffort::Exact) else {
             continue;
@@ -252,7 +256,7 @@ fn encode_values(map: &[u8], num_trees: u32, effort: CodeEffort) -> Option<Conte
             }
         }
     }
-    refined.sort_by_key(|c| c.bits);
+    checked::sort_by_key(&mut refined, |c| c.bits);
     for c in refined.into_iter().take(SEARCHED_VARIANTS) {
         let values = if c.imtf { mtf.as_slice() } else { map };
         let candidate = refine(values, c, CodeEffort::Search);
@@ -302,6 +306,11 @@ pub(crate) fn code_of(enc: &ContextMapEncoding) -> &crate::ir::PrefixCode {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

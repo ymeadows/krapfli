@@ -7,9 +7,10 @@ use crate::distance::DistanceParams;
 use crate::error::{Budget, Error};
 use crate::exec::ExecState;
 use crate::ir::{BlockSplit, Command, DistSymbol};
-use crate::parse::header::{CategoryHeader, read_block_length};
+use crate::parse::header::{CategoryHeader, read_block_length, read_coded_value};
 use crate::prefix::decode::Decoder;
-use crate::tables::{COPY_LENGTH, INSERT_LENGTH, distance_context, split_command};
+use crate::tables::{distance_context, split_command};
+use krapfli_verified::tables as verified;
 
 /// Block switching state for one symbol category, recording the split.
 pub(crate) struct SplitState {
@@ -131,8 +132,18 @@ pub(crate) fn decode_body(
             .ok_or(Error::BlockSwitch)?;
         let symbol = tree.decode(m.reader)?;
         let code = split_command(u32::from(symbol)).ok_or(Error::HuffmanSpace)?;
-        let insert_len = read_length(m.reader, &INSERT_LENGTH, code.insert_code)?;
-        let copy_len = read_length(m.reader, &COPY_LENGTH, code.copy_code)?;
+        let insert_len = read_coded_value(
+            m.reader,
+            &verified::INSERT_EXTRA,
+            verified::insert_length_decode,
+            code.insert_code,
+        )?;
+        let copy_len = read_coded_value(
+            m.reader,
+            &verified::COPY_EXTRA,
+            verified::copy_length_decode,
+            code.copy_code,
+        )?;
         if insert_len > remaining {
             return Err(Error::BlockLength);
         }
@@ -167,17 +178,6 @@ fn record(m: &mut Machine<'_, '_>, rec: &mut Recorded, cmd: Command) -> Result<(
         m.exec.budget.push(&mut rec.commands, cmd)?;
     }
     Ok(())
-}
-
-fn read_length(
-    r: &mut BitReader<'_>,
-    table: &[crate::tables::CodeRange],
-    code: u32,
-) -> Result<u32, Error> {
-    let range = table
-        .get(usize::try_from(code).map_err(|_| Error::Overflow)?)
-        .ok_or(Error::HuffmanSpace)?;
-    Ok(range.base.saturating_add(r.read(range.extra_bits)?))
 }
 
 fn decode_literals(

@@ -84,8 +84,8 @@ impl RunTable {
             lit,
             chain: chain_symbol.saturating_add(shift),
             shift,
-            cost: vec![0],
-            choice: vec![0],
+            cost: Vec::from([0]),
+            choice: Vec::from([0]),
         }
     }
 
@@ -276,6 +276,11 @@ pub(crate) fn token_histogram(tokens: &[Token]) -> [u32; NUM_CODE_LENGTH_SYMBOLS
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

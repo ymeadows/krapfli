@@ -2,7 +2,7 @@
 //! buffer with limits, backward copies, and static dictionary references.
 
 use crate::dictionary;
-use crate::distance::DistanceCache;
+use crate::distance::{DistanceCache, NUM_SHORT_CODES};
 use crate::error::{Budget, Error};
 use crate::ir::DistSymbol;
 use crate::transform::{self, Transformed};
@@ -141,23 +141,37 @@ impl ExecState<'_> {
         remaining: u32,
     ) -> Result<u32, Error> {
         let max_distance = self.max_distance();
-        if distance > max_distance {
+        let is_dictionary_ref = distance > max_distance;
+        let produced = if is_dictionary_ref {
             let word = dictionary_reference(copy_len, distance, max_distance)?;
             let n = u32::try_from(word.bytes().len()).map_err(|_| Error::Overflow)?;
             if n > remaining {
                 return Err(Error::BlockLength);
             }
             self.output.extend(word.bytes(), self.budget)?;
-            return Ok(n);
-        }
-        if copy_len > remaining {
-            return Err(Error::BlockLength);
-        }
-        self.output.copy_back(distance, copy_len, self.budget)?;
-        if !matches!(dist_symbol, DistSymbol::Implicit | DistSymbol::Cache(0)) {
-            self.cache.push(distance);
-        }
-        Ok(copy_len)
+            n
+        } else {
+            if copy_len > remaining {
+                return Err(Error::BlockLength);
+            }
+            self.output.copy_back(distance, copy_len, self.budget)?;
+            copy_len
+        };
+        self.cache
+            .update(cache_code(dist_symbol), distance, is_dictionary_ref);
+        Ok(produced)
+    }
+}
+
+/// The distance code that the RFC 7932 section 4 cache update sees: 0 for the
+/// implicit last distance, the short code for a cache reference, and
+/// [`NUM_SHORT_CODES`] (the first explicit code; any non-zero code behaves
+/// the same) for an explicit distance.
+fn cache_code(dist_symbol: DistSymbol) -> u32 {
+    match dist_symbol {
+        DistSymbol::Implicit => 0,
+        DistSymbol::Cache(code) => u32::from(code),
+        DistSymbol::Explicit => NUM_SHORT_CODES,
     }
 }
 
@@ -199,6 +213,11 @@ pub(crate) fn dictionary_reference_len(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

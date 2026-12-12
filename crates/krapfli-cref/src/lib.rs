@@ -17,8 +17,10 @@
 //! # Ok::<(), krapfli_cref::Error>(())
 //! ```
 
+use core::num::NonZeroUsize;
 use std::fmt;
 
+mod checked;
 #[expect(
     unsafe_code,
     reason = "the single, minimal FFI boundary to the vendored Brotli C encoder"
@@ -218,7 +220,10 @@ impl Params {
 /// reference `brotli` command-line tool (512 KiB). At qualities 0 and 1 the
 /// encoder cuts blocks at call boundaries, so the chunk size is part of what
 /// makes the output byte-identical to the CLI's.
-const INPUT_CHUNK: usize = 1 << 19;
+const INPUT_CHUNK: NonZeroUsize = match NonZeroUsize::new(1 << 19) {
+    Some(n) => n,
+    None => NonZeroUsize::MIN,
+};
 
 /// Returns the version of the vendored Brotli encoder as `(major, minor, patch)`.
 ///
@@ -266,9 +271,9 @@ pub fn compress(input: &[u8], params: &Params) -> Result<Vec<u8>, Error> {
 
     let bound = ffi::max_compressed_size(input.len());
     let guess = input.len().checked_div(2).unwrap_or(0).saturating_add(1024);
-    let mut out = Vec::with_capacity(if bound == 0 { guess } else { bound.min(guess) });
+    let mut out = checked::with_capacity(if bound == 0 { guess } else { bound.min(guess) });
 
-    for chunk in input.chunks(INPUT_CHUNK) {
+    for chunk in checked::chunks(input, INPUT_CHUNK) {
         let mut remaining = chunk;
         while !remaining.is_empty() {
             let before = remaining.len();

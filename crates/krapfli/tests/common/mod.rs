@@ -1,6 +1,11 @@
 //! Shared helpers for integration tests: locating test data and driving the
 //! reference `brotli` command line tool.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 pub(crate) mod ir_gen;
 

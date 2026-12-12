@@ -55,15 +55,15 @@ pub fn kraft_sum(lengths: &[u8]) -> Option<u64> {
 }
 
 /// True when `code` is a valid prefix code over an alphabet of `alphabet_size` symbols.
+///
+/// Code lengths are checked by [`krapfli_verified::kraft::is_complete_code`]
+/// (Lean model proof), which also rejects alphabets larger than 704 symbols,
+/// the largest Brotli alphabet.
 #[must_use]
 pub fn is_valid_code(code: &PrefixCode, alphabet_size: usize) -> bool {
     match code {
         PrefixCode::Single(s) => usize::from(*s) < alphabet_size,
-        PrefixCode::Lengths(l) => {
-            l.len() == alphabet_size
-                && l.iter().filter(|&&x| x != 0).count() >= 2
-                && kraft_sum(l) == Some(1 << 15)
-        }
+        PrefixCode::Lengths(l) => krapfli_verified::kraft::is_complete_code(l, alphabet_size),
     }
 }
 
@@ -124,6 +124,11 @@ pub fn canonical_codes(lengths: &[u8]) -> Vec<u16> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

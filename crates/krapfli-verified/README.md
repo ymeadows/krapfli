@@ -3,10 +3,18 @@
 Small building blocks of the krapfli Brotli encoder, written so that they can
 be formally verified with [Anneal](https://github.com/google/anneal) and Lean 4.
 The crate has no dependencies, is `#![no_std]` and `#![forbid(unsafe_code)]`,
-and is not used by `krapfli` itself yet. Its functions mirror the semantics of
-krapfli code, and `tests/cross_check.rs` checks them against krapfli (a
+and `krapfli` depends on it: the three Anneal-verified functions and most of
+the Lean-modeled ones run on krapfli's decode and serialize paths (section 13
+of `VERIFICATION.md` lists every call site and the functions that are not
+used). `tests/cross_check.rs` checks the functions against krapfli (a
 dev-dependency) exhaustively where the input space is small and with proptest
-elsewhere.
+elsewhere; where krapfli now calls the verified function, that comparison is
+with itself, and the independent oracles are listed in the same section.
+
+Changing a function here changes krapfli's behavior. Do not edit the
+Anneal-verified functions (`distance::update_cache`,
+`distance::resolve_short_code`, `bits::peek_bits`) without regenerating their
+proofs: each proof restates the compiled code.
 
 | Module | Functions | krapfli counterpart |
 | --- | --- | --- |

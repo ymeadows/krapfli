@@ -2,11 +2,13 @@
 //! context map decoding (section 7.3).
 
 use crate::bit_reader::BitReader;
+use crate::checked;
 use crate::error::{Budget, Error};
 use crate::ir::PrefixCode;
 use crate::prefix::decode::Decoder;
 use crate::prefix::read::read_prefix_code;
-use crate::tables::{BLOCK_LENGTH, NUM_BLOCK_LENGTH_SYMBOLS};
+use crate::tables::NUM_BLOCK_LENGTH_SYMBOLS;
+use krapfli_verified::tables as verified;
 
 /// Reads the `WBITS` field.
 pub(crate) fn read_window_bits(r: &mut BitReader<'_>) -> Result<u8, Error> {
@@ -98,10 +100,33 @@ pub(crate) fn read_var_len_u8(r: &mut BitReader<'_>) -> Result<u32, Error> {
 /// Reads a block count with the given block count code.
 pub(crate) fn read_block_length(r: &mut BitReader<'_>, code: &Decoder) -> Result<u32, Error> {
     let sym = code.decode(r)?;
-    let range = BLOCK_LENGTH
-        .get(usize::from(sym))
-        .ok_or(Error::HuffmanSpace)?;
-    Ok(range.base.saturating_add(r.read(range.extra_bits)?))
+    read_coded_value(
+        r,
+        &verified::BLOCK_EXTRA,
+        verified::block_count_decode,
+        u32::from(sym),
+    )
+}
+
+/// Reads the extra bits of insert length, copy length, or block count code
+/// `code` (`extra_bits` is the table's extra-bit counts) and decodes the value
+/// with the matching `krapfli_verified::tables` decoder.
+///
+/// Fails with [`Error::HuffmanSpace`] for a code outside the table, before
+/// reading any bits.
+pub(crate) fn read_coded_value(
+    r: &mut BitReader<'_>,
+    extra_bits: &[u32],
+    decode: impl Fn(u32, u32) -> u32,
+    code: u32,
+) -> Result<u32, Error> {
+    let index = usize::try_from(code).map_err(|_| Error::Overflow)?;
+    let nbits = extra_bits.get(index).copied().ok_or(Error::HuffmanSpace)?;
+    let value = decode(code, r.read(nbits)?);
+    if value == verified::VALUE_INVALID {
+        return Err(Error::HuffmanSpace);
+    }
+    Ok(value)
 }
 
 /// Per-category block switch information from the meta-block header.
@@ -197,13 +222,16 @@ pub(crate) fn inverse_move_to_front(values: &mut [u8]) {
         let index = usize::from(*v);
         let value = mtf.get(index).copied().unwrap_or(0);
         *v = value;
-        if let Some(prefix) = mtf.get_mut(..=index) {
-            prefix.rotate_right(1);
-        }
+        checked::move_to_front(&mut mtf, index);
     }
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

@@ -10,6 +10,7 @@
 //! under the current code length code costs; each search result is then
 //! re-measured exactly and kept only if the exact total improves.
 
+use crate::checked;
 use crate::ir::PrefixCode;
 use crate::prefix::build::data_cost;
 use crate::prefix::read::INITIAL_REPEAT_LEN;
@@ -88,7 +89,7 @@ pub fn search_code(hist: &[u32], alphabet: u32) -> Option<PrefixCode> {
         .into_iter()
         .filter_map(|code| Some((exact_total(hist, &code, alphabet)?, code)))
         .collect();
-    ranked.sort_by_key(|(total, _)| *total);
+    checked::sort_by_key(&mut ranked, |(total, _)| *total);
     let Some((mut best_total, mut best_code)) = ranked.first().cloned() else {
         return Some(first);
     };
@@ -113,7 +114,9 @@ fn descend(hist: &[u32], alphabet: u32, start: (u64, PrefixCode)) -> (u64, Prefi
             break;
         };
         let costs = choose_encoding_with(&best_code, alphabet, CodeEffort::Exact).token_costs();
-        let found = Search::new(hist, lengths.clone(), &costs).run();
+        let Some(found) = Search::new(hist, lengths.clone(), &costs).run() else {
+            break;
+        };
         let code = PrefixCode::Lengths(found);
         match exact_total(hist, &code, alphabet) {
             Some(total) if total < best_total => {
@@ -246,8 +249,8 @@ impl<'a> Search<'a> {
     }
 
     fn rebuild_lists(&mut self) {
-        let mut lists: Vec<Vec<usize>> =
-            vec![Vec::new(); usize::from(MAX_CODE_LEN).saturating_add(1)];
+        // One list per code length 0..=MAX_CODE_LEN.
+        let mut lists: Vec<Vec<usize>> = Vec::from([const { Vec::new() }; 16]);
         for (i, &l) in self.len.iter().enumerate() {
             if let Some(list) = lists.get_mut(usize::from(l))
                 && l != 0
@@ -256,20 +259,21 @@ impl<'a> Search<'a> {
             }
         }
         for list in &mut lists {
-            list.sort_by_key(|&i| self.hist.get(i).copied().unwrap_or(0));
+            checked::sort_by_key(list, |&i| self.hist.get(i).copied().unwrap_or(0));
         }
         self.by_len = lists;
     }
 
-    /// Tries moves from a work list until none improves; returns the lengths.
-    fn run(mut self) -> Vec<u8> {
+    /// Tries moves from a work list until none improves; returns the lengths,
+    /// or `None` if an allocation fails.
+    fn run(mut self) -> Option<Vec<u8>> {
         let end = self
             .len
             .iter()
             .rposition(|&l| l != 0)
             .map_or(0, |p| p.saturating_add(1));
         let mut queue: VecDeque<usize> = (0..end).collect();
-        let mut queued = vec![true; end];
+        let mut queued = checked::filled(end, true)?;
         let mut budget = end.saturating_mul(PASSES);
         while let Some(i) = queue.pop_front() {
             if let Some(q) = queued.get_mut(i) {
@@ -293,14 +297,14 @@ impl<'a> Search<'a> {
                 enqueue(&mut queue, &mut queued, k);
             }
         }
-        self.len
+        Some(self.len)
     }
 
     /// Lengths worth trying for symbol `i`.
     fn targets(&self, i: usize) -> Vec<u8> {
         let li = self.len.get(i).copied().unwrap_or(0);
         let used = self.count(i) != 0;
-        let mut out: Vec<u8> = Vec::with_capacity(4);
+        let mut out: Vec<u8> = checked::with_capacity(4);
         let left = i.checked_sub(1).and_then(|j| self.len.get(j)).copied();
         let right = self.len.get(i.saturating_add(1)).copied();
         let around = [left, right];
@@ -325,7 +329,7 @@ impl<'a> Search<'a> {
     /// objective improves.
     fn try_move(&mut self, i: usize, t: u8) -> Option<Vec<usize>> {
         let old = self.len.get(i).copied()?;
-        let mut undo = vec![(i, old)];
+        let mut undo = Vec::from([(i, old)]);
         self.set(i, t);
         let delta = weight(t).saturating_sub(weight(old));
         if self.compensate(delta, &mut undo) {
@@ -448,7 +452,7 @@ impl<'a> Search<'a> {
     /// direction: cheapest first, at most [`CANDIDATES`].
     fn options(&self, free: bool, e: u8, undo: &[(usize, u8)]) -> Vec<(usize, u8)> {
         let taken = |j: usize| undo.iter().any(|&(k, _)| k == j);
-        let mut out = Vec::with_capacity(CANDIDATES.saturating_add(1));
+        let mut out = checked::with_capacity(CANDIDATES.saturating_add(1));
         // Lengthening m -> m + 1 frees 2^(14 - m); shortening m -> m - 1 consumes 2^(15 - m).
         let m = if free {
             14u8.checked_sub(e)
@@ -501,6 +505,11 @@ impl<'a> Search<'a> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

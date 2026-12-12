@@ -7,6 +7,11 @@
     clippy::expect_used,
     reason = "test-only parser that fails the test by panicking on malformed JSON"
 )]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 #[derive(Debug)]
 pub(crate) enum Value {

@@ -1,7 +1,9 @@
 //! Literal context modes and context id computation (RFC 7932 section 7.1).
 //!
-//! The lookup tables are ported from `c/common/context.c` of Google Brotli
-//! (MIT license); see `THIRD_PARTY_NOTICES.md`.
+//! The context id is computed by `krapfli_verified::context`. The lookup
+//! tables below are ported from `c/common/context.c` of Google Brotli (MIT
+//! license; see `THIRD_PARTY_NOTICES.md`) and are compiled only for tests,
+//! as an independent oracle for the verified tables.
 
 /// Literal context mode of a literal block type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -41,33 +43,18 @@ impl ContextMode {
 }
 
 /// Context id (0..=63) of a literal given the previous two output bytes.
+///
+/// Computed by [`krapfli_verified::context::literal_context_id`] (Lean model
+/// proof, see `VERIFICATION.md`).
 #[must_use]
 pub fn literal_context(mode: ContextMode, p1: u8, p2: u8) -> u8 {
-    match mode {
-        ContextMode::Lsb6 => p1 & 0x3F,
-        ContextMode::Msb6 => p1 >> 2,
-        ContextMode::Utf8 => {
-            let a = UTF8_LAST.get(usize::from(p1)).copied().unwrap_or(0);
-            let b = UTF8_SECOND_LAST.get(usize::from(p2)).copied().unwrap_or(0);
-            a | b
-        }
-        ContextMode::Signed => {
-            let a = SIGNED_SECOND_LAST
-                .get(usize::from(p1))
-                .copied()
-                .unwrap_or(0);
-            let b = SIGNED_SECOND_LAST
-                .get(usize::from(p2))
-                .copied()
-                .unwrap_or(0);
-            (a << 3) | b
-        }
-    }
+    krapfli_verified::context::literal_context_id(mode.to_bits(), p1, p2)
 }
 
 #[rustfmt::skip]
 /// UTF8 context contribution of the last byte (p1).
-pub(crate) const UTF8_LAST: [u8; 256] = [
+#[cfg(test)]
+const UTF8_LAST: [u8; 256] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 0, 0, 4, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     8, 12, 16, 12, 12, 20, 12, 16, 24, 28, 12, 12, 32, 12, 36, 12,
@@ -88,7 +75,8 @@ pub(crate) const UTF8_LAST: [u8; 256] = [
 
 #[rustfmt::skip]
 /// UTF8 context contribution of the second-to-last byte (p2).
-pub(crate) const UTF8_SECOND_LAST: [u8; 256] = [
+#[cfg(test)]
+const UTF8_SECOND_LAST: [u8; 256] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -109,7 +97,8 @@ pub(crate) const UTF8_SECOND_LAST: [u8; 256] = [
 
 #[rustfmt::skip]
 /// Signed context class of a byte (0..=7).
-pub(crate) const SIGNED_SECOND_LAST: [u8; 256] = [
+#[cfg(test)]
+const SIGNED_SECOND_LAST: [u8; 256] = [
     0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
@@ -163,6 +152,30 @@ mod tests {
         ];
         for (p1, p2) in (0..=255u8).flat_map(|a| (0..=255u8).map(move |b| (a, b))) {
             assert!(modes.iter().all(|&m| literal_context(m, p1, p2) < 64));
+        }
+    }
+
+    /// The implementation used before the verified function, over the
+    /// tables ported from Google Brotli.
+    fn reference_context(mode: ContextMode, p1: u8, p2: u8) -> u8 {
+        let (p1, p2) = (usize::from(p1), usize::from(p2));
+        match mode {
+            ContextMode::Lsb6 => (p1 & 0x3F) as u8,
+            ContextMode::Msb6 => (p1 >> 2) as u8,
+            ContextMode::Utf8 => UTF8_LAST[p1] | UTF8_SECOND_LAST[p2],
+            ContextMode::Signed => (SIGNED_SECOND_LAST[p1] << 3) | SIGNED_SECOND_LAST[p2],
+        }
+    }
+
+    #[test]
+    fn verified_matches_ported_tables_exhaustively() {
+        for i in 0..4 * 256 * 256u32 {
+            let mode = ContextMode::from_bits(i >> 16);
+            let (p1, p2) = ((i >> 8) as u8, i as u8);
+            assert_eq!(
+                literal_context(mode, p1, p2),
+                reference_context(mode, p1, p2)
+            );
         }
     }
 

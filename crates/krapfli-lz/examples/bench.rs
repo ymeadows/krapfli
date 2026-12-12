@@ -4,6 +4,11 @@
 //! The default testdata directory is `third_party/brotli-upstream/tests/testdata`.
 //! An optional second argument sets the size in MiB of the repeated-English input
 //! (default 10), for example `-- third_party/brotli-upstream/tests/testdata 100`.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 use std::error::Error;
 use std::path::{Path, PathBuf};

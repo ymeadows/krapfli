@@ -8,6 +8,7 @@
 
 pub mod bit_reader;
 pub mod bit_writer;
+mod checked;
 pub mod context;
 pub mod dictionary;
 pub mod distance;

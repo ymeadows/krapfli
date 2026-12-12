@@ -2,6 +2,7 @@
 //! input, write atomically, and refuse surprising output paths.
 
 use crate::args::InputSpec;
+use crate::checked;
 use crate::error::RunError;
 use crate::escape::escape_os;
 use std::ffi::OsString;
@@ -87,7 +88,7 @@ pub fn read_limited(
         out.try_reserve_exact(want)
             .map_err(|_| RunError::OutOfMemory)?;
     }
-    let mut chunk = vec![0u8; 1 << 16];
+    let mut chunk = checked::filled(1 << 16, 0u8).ok_or(RunError::OutOfMemory)?;
     loop {
         let n = match reader.read(&mut chunk) {
             Ok(0) => return Ok(out),

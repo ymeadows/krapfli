@@ -2,14 +2,13 @@
 //! leaves open: block type symbols, the count of the last block, and the
 //! command symbol of a final insert-only command.
 
+use crate::checked;
 use crate::distance::DistanceParams;
 use crate::error::Error;
 use crate::interpret::validate::length_codes;
 use crate::ir::{BlockSplit, Command, DistSymbol, PrefixCode};
 use crate::prefix::symbol_cost;
-use crate::tables::{
-    BLOCK_LENGTH, COPY_LENGTH, CommandCode, INSERT_LENGTH, find_code, join_command,
-};
+use crate::tables::{BLOCK_LENGTH, COPY_LENGTH, CommandCode, INSERT_LENGTH, join_command};
 
 /// A symbol together with its extra bits (count and value).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,14 +159,14 @@ impl Default for Coded {
 
 /// Encodes block count `len` exactly.
 fn exact_count(len: u32) -> Result<Coded, Error> {
-    let code = find_code(&BLOCK_LENGTH, len).ok_or(Error::InvalidIr("block length"))?;
-    let range = BLOCK_LENGTH
-        .get(code)
-        .ok_or(Error::InvalidIr("block length"))?;
+    let (code, extra_bits, extra) = krapfli_verified::tables::block_count_encode(len);
+    if code == krapfli_verified::tables::CODE_INVALID {
+        return Err(Error::InvalidIr("block length"));
+    }
     Ok(Coded {
         symbol: u16::try_from(code).map_err(|_| Error::Overflow)?,
-        extra_bits: range.extra_bits,
-        extra: len.saturating_sub(range.base),
+        extra_bits,
+        extra,
     })
 }
 
@@ -217,7 +216,7 @@ fn type_symbol(
     code: Option<&PrefixCode>,
     order: TypeOrder,
 ) -> Result<u16, Error> {
-    let mut options: Vec<u32> = Vec::with_capacity(3);
+    let mut options: Vec<u32> = checked::with_capacity(3);
     let next = ring[1].saturating_add(1).checked_rem(n) == Some(block_type);
     let previous = ring[0] == block_type;
     let implicit: [(bool, u32); 2] = match order {
@@ -267,7 +266,7 @@ pub(crate) fn plan_switches_ordered(
     let first_len = split.lengths.first().copied().unwrap_or(0);
     let mut plan = SwitchPlan {
         first_count: count_of(0, first_len)?,
-        switches: Vec::with_capacity(blocks.saturating_sub(1)),
+        switches: checked::with_capacity(blocks.saturating_sub(1)),
     };
     let mut ring = [1u32, 0u32];
     for (i, (&t, &len)) in split.types.iter().zip(&split.lengths).enumerate().skip(1) {
@@ -321,6 +320,11 @@ impl<'a> SplitIter<'a> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

@@ -7,6 +7,11 @@
 
 // Test helpers outside `#[test]` fns are not covered by clippy.toml's allow-expect-in-tests.
 #![allow(clippy::expect_used)]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -11,6 +11,11 @@
     clippy::indexing_slicing,
     clippy::unwrap_used
 )]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 use krapfli_lz::{Config, Match, MatchFinder, longest_match_at_distance};
 

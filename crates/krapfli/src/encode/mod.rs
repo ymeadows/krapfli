@@ -12,6 +12,7 @@ pub mod walk;
 pub(crate) mod write;
 
 use crate::bit_writer::{BitCounter, BitSink, BitWriter, Category};
+use crate::checked;
 use crate::error::{Error, Limits};
 use crate::interpret::{MetaBlockTrace, execute};
 use crate::ir::{CompressedMetaBlock, MetaBlock, Stream};
@@ -341,7 +342,7 @@ fn emit<S: BitSink>(
     write_window_bits(sink, stream.window_bits);
     let last = traces.iter().rposition(|t| t.end > t.start);
     let mut closed = false;
-    let mut reports = Vec::with_capacity(traces.len());
+    let mut reports = checked::with_capacity(traces.len());
     for (i, (block, trace)) in stream.meta_blocks.iter().zip(&traces).enumerate() {
         let before = sink.bit_len();
         if trace.end == trace.start {
@@ -414,8 +415,8 @@ fn emit_compressed<S: BitSink>(
         let raw = uncompressed_bits(pos, len);
         let (end_c, end_u) = if is_last {
             (
-                pos.saturating_add(compressed).div_ceil(8),
-                pos.saturating_add(raw).saturating_add(2).div_ceil(8),
+                checked::bytes_for_bits(pos.saturating_add(compressed)),
+                checked::bytes_for_bits(pos.saturating_add(raw).saturating_add(2)),
             )
         } else {
             (pos.saturating_add(compressed), pos.saturating_add(raw))

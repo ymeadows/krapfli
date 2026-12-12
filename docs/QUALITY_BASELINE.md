@@ -221,3 +221,11 @@ Test-only (all-targets minus non-test): `slice::concat` 4, `slice::windows` 4, `
 `RefCell::borrow`, `RefCell::borrow_mut`, `str::repeat`, `u32::from_str_radix`, `u32::ilog2`. The 15 non-test entries
 add up to 145 sites. None of the other entries in the proposed file flag anything today.
 By crate (non-test): krapfli-opt 104, krapfli 28, krapfli-cli 11, krapfli-cref 2, krapfli-lz 0.
+
+Migration status (December 12, 2026): every entry of the proposed file is in
+docs/clippy-disallowed.patch, not yet applied to clippy.toml. krapfli, krapfli-lz, krapfli-cli,
+krapfli-cref, and krapfli-verified pass `clippy --all-targets -D warnings` with it: their non-test
+call sites (re-counted on that date: krapfli 47, krapfli-cli 10, krapfli-cref 2, krapfli-lz 2,
+krapfli-verified 0) now go through each crate's `src/checked.rs`, and test code carries a reasoned
+`#[allow]`. Still pending: krapfli-opt, with 116 non-test sites on that date. The patch file says
+how to apply the lists once krapfli-opt is migrated or suppressed.

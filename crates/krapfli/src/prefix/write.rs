@@ -82,7 +82,7 @@ pub fn encoded_code_cost(code: &PrefixCode, alphabet_size: u32) -> u64 {
 #[must_use]
 pub fn choose_encoding(code: &PrefixCode, alphabet_size: u32) -> PrefixCodeEncoding {
     let lengths = match code {
-        PrefixCode::Single(s) => return simple(vec![*s], false, alphabet_size),
+        PrefixCode::Single(s) => return simple(Vec::from([*s]), false, alphabet_size),
         PrefixCode::Lengths(l) => l,
     };
     let mut best: Option<PrefixCodeEncoding> = simple_from_lengths(lengths, alphabet_size);
@@ -93,7 +93,7 @@ pub fn choose_encoding(code: &PrefixCode, alphabet_size: u32) -> PrefixCodeEncod
             best = Some(candidate);
         }
     }
-    best.unwrap_or_else(|| simple(vec![0], false, alphabet_size))
+    best.unwrap_or_else(|| simple(Vec::from([0]), false, alphabet_size))
 }
 
 /// Chooses the cheapest encoding of `code` with the given effort; never
@@ -420,6 +420,11 @@ fn write_complex<S: BitSink>(sink: &mut S, c: &ComplexEncoding) {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

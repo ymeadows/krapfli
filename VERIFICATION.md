@@ -2,8 +2,10 @@
 
 Status as of December 12, 2026. This document covers requirement 8.1
 (formal verification with Anneal and Lean 4). Section 12 is the current
-status table for the verified building blocks in `crates/krapfli-verified`;
-sections 5 to 9 record the earlier feasibility spike in `verification/spike`.
+status table for the verified building blocks in `crates/krapfli-verified`,
+and section 13 lists the `crates/krapfli` call sites that now run that
+verified code; sections 5 to 9 record the earlier feasibility spike in
+`verification/spike`.
 
 ## 1. Summary
 
@@ -16,6 +18,9 @@ sections 5 to 9 record the earlier feasibility spike in `verification/spike`.
   the insert/copy/block-count code tables are proven only as plain Lean 4
   models (not linked to the Rust code) and are tested against krapfli.
   `verification/anneal/run-in-docker.sh verify-all` re-checks everything.
+  Since December 12, 2026 `crates/krapfli` depends on `krapfli-verified` and
+  calls all three Anneal-verified functions on the decode path, plus most of
+  the Lean-modeled ones (section 13).
 
 - **Anneal works for krapfli, but not natively on macOS.** On this Apple
   Silicon Mac it runs only inside a native arm64 Linux container, using an
@@ -487,7 +492,7 @@ the assumption list grows, and should diff receipts with
 | `krapfli-verified` functions | See the status table in section 12 |
 | Anneal's own semantics and pinned compiler | Assumed (receipt `assumptions`); Profile v2 is experimental |
 | Patched aarch64-linux toolchain used locally | Assumed equivalent to the qualified x86_64 toolchain; not established |
-| Everything in `crates/krapfli` itself | Not verified; `krapfli-verified` mirrors parts of it and is cross-checked by tests only |
+| Everything in `crates/krapfli` itself | Not verified, except that the call sites in section 13 execute `krapfli-verified` functions. The glue around each call (argument and result conversion) is only tested |
 
 ## 11. Blockers and follow-ups
 
@@ -511,7 +516,9 @@ deviations Anneal forces and every array-indexing site not yet covered by an
 Anneal no-panic proof. `tests/cross_check.rs` compares every function with
 krapfli: exhaustively for `literal_context_id` (4 x 256 x 256 inputs), the
 code tables (every value below 2^17, every code, both limits), and short
-Kraft vectors; with proptest for the rest.
+Kraft vectors; with proptest for the rest. Since krapfli now calls most of
+these functions (section 13), several of those comparisons check a function
+against itself; section 13 says which, and which independent oracles remain.
 
 Levels used below:
 
@@ -619,3 +626,89 @@ makes the proofs brittle against any code change, and the Lean models plus
 exhaustive cross-checks already give good assurance for these small
 functions. Revisit when Anneal ships loop-invariant automation or supports
 dynamic array indexing in its symbolic executor.
+
+## 13. Verified code on the krapfli call path
+
+As of December 12, 2026, `crates/krapfli` depends on `krapfli-verified`
+(`crates/krapfli/Cargo.toml`) and the following core call sites execute the
+verified functions themselves. The verified crate is unchanged; every
+adaptation (argument conversion, error mapping) is on the krapfli side.
+Line numbers are for this date.
+
+Anneal-verified (functional correctness of the compiled MIR):
+
+| Verified function | krapfli call site | Reached from |
+| :--- | :--- | :--- |
+| `distance::resolve_short_code` | `DistanceCache::resolve`, `src/distance.rs:148` | decode: `parse/body.rs:222` (implicit distance) and `parse/body.rs:243` (short codes 0 to 15); interpret: `interpret/mod.rs:108-109` |
+| `distance::update_cache` | `DistanceCache::update`, `src/distance.rs:163` (also behind the public `DistanceCache::push`, `src/distance.rs:153`) | decode and interpret: `ExecState::copy`, `src/exec.rs:160`, after every copy and dictionary reference |
+| `bits::peek_bits` | `BitReader::peek`, `src/bit_reader.rs:66` | every prefix code symbol and every `BitReader::read` |
+
+Lean model only (the model is proven; the Rust is linked to it only by tests):
+
+| Verified function | krapfli call site | Reached from |
+| :--- | :--- | :--- |
+| `bits::consume_bits` | `BitReader::consume`, `src/bit_reader.rs:79` | every prefix code symbol and every `BitReader::read` |
+| `bits::write_bits` | `BitWriter::put`, `src/bit_writer.rs:111` | every bit the serializer writes |
+| `context::literal_context_id` | `literal_context`, `src/context.rs:51` | decode `parse/body.rs:194`, serializer `encode/walk.rs:122` |
+| `tables::insert_length_decode`, `tables::copy_length_decode` | `parse/body.rs:135-146` through `read_coded_value`, `src/parse/header.rs:117` | decode, every command |
+| `tables::block_count_decode` | `read_block_length`, `src/parse/header.rs:101-109` | decode, every block switch and first block count |
+| `tables::insert_length_encode`, `tables::copy_length_encode` | `length_codes`, `src/interpret/validate.rs:14` and `:21` | IR validation (`interpret/validate.rs:75`) and the serializer (`encode/symbols.rs:43`, `encode/histogram.rs:125`, `encode/plan.rs:247`) |
+| `tables::block_count_encode` | `exact_count`, `src/encode/symbols.rs:162` | serializer block counts |
+| `kraft::is_complete_code` | `is_valid_code`, `src/prefix/mod.rs:66` (the `PrefixCode::Lengths` arm) | serializer: `encode/plan.rs` (reusing kept codes) and `prefix/optimize.rs` |
+
+Not used, and why:
+
+- `bits::refill_byte` is not called by `BitReader::refill`
+  (`src/bit_reader.rs:47`). It re-checks its precondition `acc < 2^n_acc` for
+  every input byte, and the compiler cannot remove that check because the
+  invariant is a property of the struct. Measured on five large streams, the
+  reader with `refill_byte` decoded about 12% slower in total (7% to 20% per
+  stream) than the same code without it, far above the 3% budget. A
+  branch-free variant (assigning the returned state unconditionally and
+  bounding the loop at 8 bytes) was not faster. `refill` still does exactly
+  the same arithmetic.
+- `kraft::kraft_sum` is not called: krapfli's public `prefix::kraft_sum`
+  returns `Option<u64>` for slices of any length, while the verified one
+  returns a `u32` with a sentinel and rejects slices longer than 704. Making
+  them agree would change a public signature. The decoder's own Kraft check
+  (`prefix/read.rs`, `read_symbol_lengths`) is incremental and stops as soon
+  as the code is full, so it cannot use either function.
+- `is_valid_code` through `is_complete_code` rejects alphabets of more than
+  704 symbols, which the old code accepted. No Brotli alphabet is that large
+  and no caller passes one (the largest is the 704-symbol command alphabet).
+
+Inlining: the verified functions carry no `#[inline]`. With the workspace
+release profile (`lto = "thin"`, `codegen-units = 4`) every call above is
+inlined (no `krapfli_verified` symbol remains in a release binary that only
+decodes). One caveat: when the length decoders were passed as `fn` pointers,
+`insert_length_decode` and `copy_length_decode` stayed out of line;
+`read_coded_value` therefore takes `impl Fn`, which monomorphizes each call.
+
+Decode speed (release profile, Apple Silicon, minimum over 12 interleaved
+rounds of 5 decodes each, final code including the clippy migration; streams
+made with the reference `brotli` 1.2.1 command line tool):
+
+| Stream | Before (ms) | After (ms) | Change |
+| :--- | ---: | ---: | ---: |
+| silesia/dickens, q11 | 32.2 | 28.7 | -10.9% |
+| silesia/mozilla, q9 | 182.9 | 184.9 | +1.1% |
+| silesia/webster, q5 | 132.5 | 118.5 | -10.6% |
+| silesia/xml, q11 | 6.8 | 6.3 | -7.4% |
+| silesia/x-ray, q11 | 51.9 | 50.2 | -3.3% |
+| Total | 406.3 | 388.6 | -4.4% |
+
+The gain appeared when the length decoders became directly inlined calls
+(`impl Fn` in `read_coded_value`); measured in isolation, the verified bit
+reader calls (`peek_bits`, `consume_bits`) cost about 1% to 2%. Run-to-run
+noise on this machine is about 1% to 2%.
+
+Tests that remain independent of the verified code: `src/distance.rs`
+(`resolve_and_update_match_reference`, against the previous implementation),
+`src/context.rs` (`verified_matches_ported_tables_exhaustively`, against the
+lookup tables ported from Google Brotli, now compiled only for tests), the
+hand-computed vectors in the `bit_reader`, `bit_writer`, `tables`, and
+`prefix` unit tests, the krapfli `CodeRange` tables and `find_code` (still
+compared exhaustively in `krapfli-verified/tests/cross_check.rs`), and the
+reference decoder differential tests. In `cross_check.rs`, the comparisons for
+`resolve_short_code`, `update_cache`, `literal_context_id`, `peek_bits`,
+`consume_bits`, and `write_bits` now compare a function with itself.
