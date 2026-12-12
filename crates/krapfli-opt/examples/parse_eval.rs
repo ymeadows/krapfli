@@ -58,6 +58,7 @@ fn base() -> ParseConfig {
         cost_mode: CostMode::Shannon,
         missing_penalty: 2.0,
         label_memory: krapfli_opt::parse::DEFAULT_LABEL_MEMORY,
+        segment: krapfli_opt::parse::DEFAULT_SEGMENT,
     }
 }
 

@@ -58,6 +58,7 @@
 
 #![forbid(unsafe_code)]
 
+mod checked;
 mod compare;
 mod config;
 mod error;
@@ -65,12 +66,14 @@ mod finder;
 mod search;
 mod table;
 mod tree;
+mod window;
 
 pub use compare::longest_match_at_distance;
 pub use config::{Config, DEFAULT_MAX_LEN, MAX_DISTANCE, MIN_MATCH_LEN};
 pub use error::Error;
 pub use finder::MatchFinder;
 pub use table::MatchTable;
+pub use window::MatchWindow;
 
 /// One backward match: copy `len` bytes from `dist` bytes back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

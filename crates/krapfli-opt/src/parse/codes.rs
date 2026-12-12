@@ -2,25 +2,57 @@
 
 use krapfli::dictionary;
 use krapfli::distance::DistanceCache;
-use krapfli::tables::{COPY_LENGTH, CodeRange, CommandCode, INSERT_LENGTH, join_command};
+use krapfli::tables::{COPY_LENGTH, CommandCode, INSERT_LENGTH, join_command};
 use krapfli::transform::{self, Transformed};
 
 /// Number of insert (and copy) length codes.
 pub(super) const NUM_LEN_CODES: usize = 24;
 
-/// Index of the range of `table` containing `value` (the last range for larger values).
-fn code_of(table: &[CodeRange], value: u32) -> usize {
-    table.partition_point(|r| r.base <= value).saturating_sub(1)
+/// `floor(log2(v))`, 0 for 0.
+const fn log2_floor(v: u32) -> u32 {
+    match v.checked_ilog2() {
+        Some(b) => b,
+        None => 0,
+    }
 }
 
-/// Insert length code of `len`.
+/// Code of a value in a group of codes that use `b` extra bits two at a time:
+/// `2 * (b - 1) + ((v >> (b - 1)) & 1) + first` with `b = floor(log2(v))`
+/// (the closed form of the RFC 7932 tables, as in the reference encoder).
+fn paired_code(v: u32, first: u32) -> usize {
+    let nbits = log2_floor(v).saturating_sub(1);
+    let code = (nbits << 1)
+        .saturating_add(v.checked_shr(nbits).unwrap_or(0))
+        .saturating_add(first);
+    usize::try_from(code).unwrap_or(usize::MAX)
+}
+
+/// Insert length code of `len` (equal to the range of [`INSERT_LENGTH`]
+/// containing it; the last code for larger values).
 pub(super) fn insert_code(len: u32) -> usize {
-    code_of(&INSERT_LENGTH, len)
+    match len {
+        0..6 => usize::try_from(len).unwrap_or(0),
+        6..130 => paired_code(len.saturating_sub(2), 2),
+        130..2114 => {
+            usize::try_from(log2_floor(len.saturating_sub(66)).saturating_add(10)).unwrap_or(0)
+        }
+        2114..6210 => 21,
+        6210..22594 => 22,
+        _ => 23,
+    }
 }
 
-/// Copy length code of `len` (`len >= 2`).
+/// Copy length code of `len` (`len >= 2`; equal to the range of
+/// [`COPY_LENGTH`] containing it, the last code for larger values).
 pub(super) fn copy_code(len: u32) -> usize {
-    code_of(&COPY_LENGTH, len)
+    match len {
+        0..10 => usize::try_from(len.saturating_sub(2)).unwrap_or(0),
+        10..134 => paired_code(len.saturating_sub(6), 4),
+        134..2118 => {
+            usize::try_from(log2_floor(len.saturating_sub(70)).saturating_add(12)).unwrap_or(0)
+        }
+        _ => 23,
+    }
 }
 
 /// Number of extra bits of insert code `code`.

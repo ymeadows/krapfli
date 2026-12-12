@@ -6,6 +6,8 @@ use crate::types::Error;
 
 /// Marker for "no label".
 pub(super) const NONE: u32 = u32::MAX;
+/// Index of the root label: where the first command of a segment starts.
+pub(super) const ROOT: u32 = u32::MAX - 1;
 /// Kind of an explicit (prefix-coded) backward distance.
 pub(super) const KIND_EXPLICIT: u8 = 16;
 /// Kind of an implicit last distance (command symbol below 128).
@@ -64,22 +66,32 @@ pub(super) struct Arrival {
     pub(super) cache: [u32; 4],
 }
 
-/// Labels of every position.
+/// Labels of the positions `lo..=hi` of one segment, plus the root label (the
+/// start of the segment's first command, at or before `lo`).
 pub(super) struct Graph {
     labels: Vec<Label>,
     m: usize,
+    lo: usize,
+    root: Label,
+    root_node: usize,
     start_cache: [u32; 4],
 }
 
 impl Graph {
-    /// A graph over positions `0..=n` with `m` labels per position.
-    pub(super) fn new(n: usize, m: usize, start_cache: [u32; 4]) -> Result<Self, Error> {
+    /// A graph over positions `lo..=hi` with `m` labels per position and its
+    /// root at `root_node <= lo` with distance cache `start_cache`.
+    pub(super) fn new(
+        (root_node, lo, hi): (usize, usize, usize),
+        m: usize,
+        start_cache: [u32; 4],
+    ) -> Result<Self, Error> {
         let m = m.max(1);
-        let count = n
-            .checked_add(1)
+        let count = hi
+            .checked_sub(lo)
+            .and_then(|x| x.checked_add(1))
             .and_then(|x| x.checked_mul(m))
             .ok_or(Error::AllocationFailed)?;
-        if u32::try_from(count).is_err() {
+        if u32::try_from(count).map_or(true, |c| c >= ROOT) || root_node > lo {
             return Err(Error::AllocationFailed);
         }
         let mut labels = Vec::new();
@@ -87,40 +99,53 @@ impl Graph {
             .try_reserve_exact(count)
             .map_err(|_| Error::AllocationFailed)?;
         labels.resize(count, EMPTY);
-        if let Some(root) = labels.first_mut() {
-            *root = Label {
-                cost: 0.0,
-                hash: cache_hash(start_cache),
-                ..EMPTY
-            };
-        }
+        let root = Label {
+            cost: 0.0,
+            hash: cache_hash(start_cache),
+            ..EMPTY
+        };
         Ok(Self {
             labels,
             m,
+            lo,
+            root,
+            root_node,
             start_cache,
         })
     }
 
     /// Index of label `slot` of position `node`.
     pub(super) fn index(&self, node: usize, slot: usize) -> usize {
-        node.saturating_mul(self.m).saturating_add(slot)
+        node.saturating_sub(self.lo)
+            .saturating_mul(self.m)
+            .saturating_add(slot)
     }
 
     /// Position of a label index.
     pub(super) fn node_of(&self, label: u32) -> usize {
+        if label == ROOT {
+            return self.root_node;
+        }
         usize::try_from(label)
             .unwrap_or(usize::MAX)
             .checked_div(self.m)
             .unwrap_or(0)
+            .saturating_add(self.lo)
     }
 
     /// The label at `index`.
     pub(super) fn get(&self, index: u32) -> Option<&Label> {
+        if index == ROOT {
+            return Some(&self.root);
+        }
         self.labels.get(usize::try_from(index).ok()?)
     }
 
-    /// The labels of position `node`.
+    /// The labels of position `node` (none before the first position).
     pub(super) fn at(&self, node: usize) -> &[Label] {
+        if node < self.lo {
+            return &[];
+        }
         let lo = self.index(node, 0);
         self.labels
             .get(lo..lo.saturating_add(self.m))
@@ -151,7 +176,8 @@ impl Graph {
     /// The cost an arrival at `node` must beat to be recorded.
     pub(super) fn threshold(&self, node: usize) -> f64 {
         if self.m == 1 {
-            return self.labels.get(node).map_or(f64::NEG_INFINITY, |l| l.cost);
+            let i = self.index(node, 0);
+            return self.labels.get(i).map_or(f64::NEG_INFINITY, |l| l.cost);
         }
         self.at(node)
             .iter()
@@ -161,6 +187,9 @@ impl Graph {
 
     /// Records `a` at position `node` if it is among the `m` best distinct caches.
     pub(super) fn relax(&mut self, node: usize, a: &Arrival) {
+        if node < self.lo {
+            return;
+        }
         let lo = self.index(node, 0);
         let m = self.m;
         let Some(slots) = self.labels.get_mut(lo..lo.saturating_add(m)) else {
@@ -281,8 +310,8 @@ mod tests {
     #[test]
     fn cache_walk_and_labels() {
         let start = [4, 11, 15, 16];
-        let mut g = Graph::new(10, 2, start).unwrap();
-        g.relax(2, &arrival(5.0, 0, KIND_EXPLICIT, 7, [7, 4, 11, 15]));
+        let mut g = Graph::new((0, 0, 10), 2, start).unwrap();
+        g.relax(2, &arrival(5.0, ROOT, KIND_EXPLICIT, 7, [7, 4, 11, 15]));
         let l2 = u32::try_from(g.index(2, 0)).unwrap();
         assert_eq!(g.cache_of(l2), [7, 4, 11, 15]);
         let mut a = arrival(9.0, l2, 0, 7, [7, 4, 11, 15]);
@@ -291,12 +320,30 @@ mod tests {
         let l4 = u32::try_from(g.index(4, 0)).unwrap();
         assert_eq!(g.cache_of(l4), [7, 4, 11, 15]);
         // A second label with another cache is kept; a costlier duplicate is not.
-        g.relax(4, &arrival(10.0, 0, KIND_EXPLICIT, 3, [3, 4, 11, 15]));
-        g.relax(4, &arrival(11.0, 0, KIND_EXPLICIT, 3, [3, 4, 11, 15]));
+        g.relax(4, &arrival(10.0, ROOT, KIND_EXPLICIT, 3, [3, 4, 11, 15]));
+        g.relax(4, &arrival(11.0, ROOT, KIND_EXPLICIT, 3, [3, 4, 11, 15]));
         let costs: Vec<f64> = g.at(4).iter().map(|l| l.cost).collect();
         assert_eq!(costs, vec![9.0, 10.0]);
-        assert_eq!(g.cache_of(0), start);
+        assert_eq!(g.cache_of(ROOT), start);
         assert_eq!(g.node_of(l4), 4);
+    }
+
+    #[test]
+    fn segment_offsets() {
+        let start = [1, 2, 3, 4];
+        let mut g = Graph::new((5, 8, 12), 1, start).unwrap();
+        assert_eq!(g.node_of(ROOT), 5);
+        assert_eq!(g.get(ROOT).map(|l| l.cost), Some(0.0));
+        assert!(g.at(7).is_empty());
+        assert_eq!(g.at(12).len(), 1);
+        assert!(g.at(13).is_empty());
+        g.relax(10, &arrival(3.0, ROOT, KIND_EXPLICIT, 9, [9, 1, 2, 3]));
+        g.relax(7, &arrival(1.0, ROOT, KIND_EXPLICIT, 9, [9, 1, 2, 3]));
+        let l = u32::try_from(g.index(10, 0)).unwrap();
+        assert_eq!(g.node_of(l), 10);
+        assert_eq!(g.cache_of(l), [9, 1, 2, 3]);
+        assert_eq!(g.threshold(10), 3.0);
+        assert!(Graph::new((9, 8, 12), 1, start).is_err());
     }
 
     #[test]

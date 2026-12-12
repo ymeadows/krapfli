@@ -9,8 +9,20 @@ mod short;
 use super::DictMatch;
 use super::codes::{NUM_LEN_CODES, copy_code, distance_context, insert_code, pushed};
 use super::dp::DpInput;
+use super::frontier::Frontiers;
 use super::graph::{Arrival, Graph, KIND_EXPLICIT, Start};
 use super::layout::max_distance;
+use super::model::LiteralPrefix;
+
+/// What the evaluator reads that changes from segment to segment.
+pub(super) struct Segment<'a> {
+    /// Match frontiers of the segment's positions.
+    pub(super) frontiers: &'a Frontiers<'a>,
+    /// Literal costs from the segment's root to its end.
+    pub(super) prefix: &'a LiteralPrefix,
+    /// End of the segment (relative): copies end at or before it.
+    pub(super) hi: usize,
+}
 
 /// Per-start values that do not depend on the copy.
 #[derive(Debug, Clone, Copy)]
@@ -47,6 +59,7 @@ struct Short {
 /// Copy-position state and reusable buffers.
 pub(super) struct Evaluator<'a> {
     inp: &'a DpInput<'a>,
+    seg: &'a Segment<'a>,
     /// Output up to the end of the meta-block.
     data: &'a [u8],
     window: u32,
@@ -76,10 +89,16 @@ pub(super) struct Evaluator<'a> {
 }
 
 impl<'a> Evaluator<'a> {
-    pub(super) fn new(inp: &'a DpInput<'a>, data: &'a [u8], window: u32) -> Self {
+    pub(super) fn new(
+        inp: &'a DpInput<'a>,
+        seg: &'a Segment<'a>,
+        data: &'a [u8],
+        window: u32,
+    ) -> Self {
         let cap = inp.params.length_cap.max(2);
         Self {
             inp,
+            seg,
             data,
             window,
             cap,
@@ -110,7 +129,7 @@ impl<'a> Evaluator<'a> {
     /// Relaxes every candidate command whose copy starts at `s`; returns the
     /// longest copy length seen.
     pub(super) fn eval(&mut self, graph: &mut Graph, pos: usize, starts: &[Start]) -> u32 {
-        let total = self.inp.lay.n;
+        let total = self.seg.hi;
         self.s = pos;
         self.abs = self.inp.env.start.saturating_add(pos);
         self.avail = u32::try_from(total.saturating_sub(pos)).unwrap_or(u32::MAX);
@@ -140,12 +159,11 @@ impl<'a> Evaluator<'a> {
     }
 
     fn prepare(&mut self, starts: &[Start]) {
-        let model = self.inp.model;
         self.prep.clear();
         for st in starts {
             let ins_len = u32::try_from(self.s.saturating_sub(st.node)).unwrap_or(u32::MAX);
             self.prep.push(Prep {
-                base: st.cost + model.literals(st.node, self.s),
+                base: st.cost + self.seg.prefix.literals(st.node, self.s),
                 ins: insert_code(ins_len),
             });
         }
@@ -216,7 +234,7 @@ impl<'a> Evaluator<'a> {
     /// minimum distance costs.
     fn load_frontier(&mut self) {
         self.front.clear();
-        for m in self.inp.table.get(self.abs) {
+        for m in self.seg.frontiers.get(self.abs) {
             if m.dist > self.max_dist {
                 break;
             }

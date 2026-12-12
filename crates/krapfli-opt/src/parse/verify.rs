@@ -66,8 +66,10 @@ fn copy(
     if cmd.distance > max {
         let offset = cmd.distance.saturating_sub(max).saturating_sub(1);
         let word = dictionary_bytes(cmd.copy_len, offset).ok_or(BAD)?;
+        // A transform may produce an empty word (for example "omit first 9" of
+        // a 4-byte word); that is valid and produces no bytes.
         let len = word.bytes().len();
-        if len == 0 || env.data.get(abs..abs.saturating_add(len)) != Some(word.bytes()) {
+        if env.data.get(abs..abs.saturating_add(len)) != Some(word.bytes()) {
             return Err(BAD);
         }
         return Ok((len, cache));

@@ -6,7 +6,7 @@ use super::codes::{NUM_LEN_CODES, command_symbol, copy_extra, insert_extra};
 use super::layout::Layout;
 use crate::types::Error;
 use krapfli::context::literal_context;
-use krapfli::ir::{CompressedMetaBlock, DistanceParams, PrefixCode};
+use krapfli::ir::{CompressedMetaBlock, ContextMode, DistanceParams, PrefixCode};
 use krapfli::prefix::optimal_code;
 use krapfli::{Histograms, MetaBlockEnv};
 
@@ -27,7 +27,9 @@ const CELLS: usize = NUM_LEN_CODES * NUM_LEN_CODES;
 
 /// Bit costs of every decision of the parser.
 pub(super) struct CostModel {
-    lit_prefix: Vec<f64>,
+    lit: Vec<Vec<f64>>,
+    context_modes: Vec<ContextMode>,
+    lit_map: Vec<u8>,
     cmd_explicit: Vec<Vec<f64>>,
     cmd_implicit: Vec<Vec<f64>>,
     final_cost: Vec<Vec<f64>>,
@@ -114,10 +116,9 @@ pub(super) struct ModelOptions {
 }
 
 impl CostModel {
-    /// Builds the model from the statistics and layout of `mb`.
+    /// Builds the model from the statistics of `mb`.
     pub(super) fn build(
         mb: &CompressedMetaBlock,
-        lay: &Layout,
         env: &MetaBlockEnv<'_>,
         opts: ModelOptions,
     ) -> Result<Self, Error> {
@@ -143,7 +144,9 @@ impl CostModel {
             .map(|t| symbol_costs(t, opts.mode, pen))
             .collect();
         Ok(Self {
-            lit_prefix: literal_prefix(mb, lay, env, &lit),
+            lit,
+            context_modes: mb.context_modes.clone(),
+            lit_map: mb.literal_context_map.clone(),
             cmd_explicit,
             cmd_implicit,
             final_cost,
@@ -153,11 +156,28 @@ impl CostModel {
         })
     }
 
-    /// Cost of the literals at relative positions `from..to`.
-    pub(super) fn literals(&self, from: usize, to: usize) -> f64 {
-        let a = self.lit_prefix.get(from).copied().unwrap_or(0.0);
-        let b = self.lit_prefix.get(to).copied().unwrap_or(f64::INFINITY);
-        b - a
+    /// Cost of the literal at relative position `p` when literal block type
+    /// `t` is in effect there.
+    fn literal_at(&self, env: &MetaBlockEnv<'_>, t: u8, p: usize) -> f64 {
+        let abs = env.start.saturating_add(p);
+        let byte = |back: usize| {
+            abs.checked_sub(back)
+                .and_then(|i| env.data.get(i))
+                .copied()
+                .unwrap_or(0)
+        };
+        let mode = self.context_modes.get(usize::from(t)).copied();
+        let ctx = mode.map_or(0, |m| literal_context(m, byte(1), byte(2)));
+        let at = usize::from(t)
+            .saturating_mul(64)
+            .saturating_add(usize::from(ctx));
+        let tree = usize::from(self.lit_map.get(at).copied().unwrap_or(0));
+        let value = usize::from(env.data.get(abs).copied().unwrap_or(0));
+        self.lit
+            .get(tree)
+            .and_then(|c| c.get(value))
+            .copied()
+            .unwrap_or(8.0)
     }
 
     /// Command symbol plus insert and copy extra bits.
@@ -217,38 +237,41 @@ impl CostModel {
     }
 }
 
-/// Prefix sums of the literal cost at every position.
-fn literal_prefix(
-    mb: &CompressedMetaBlock,
-    lay: &Layout,
-    env: &MetaBlockEnv<'_>,
-    lit: &[Vec<f64>],
-) -> Vec<f64> {
-    let mut prefix = Vec::with_capacity(lay.n.saturating_add(1));
-    let mut acc = 0.0f64;
-    prefix.push(acc);
-    for (p, &t) in lay.lit_type.iter().enumerate() {
-        let abs = env.start.saturating_add(p);
-        let byte = |back: usize| {
-            abs.checked_sub(back)
-                .and_then(|i| env.data.get(i))
-                .copied()
-                .unwrap_or(0)
-        };
-        let mode = mb.context_modes.get(usize::from(t)).copied();
-        let ctx = mode.map_or(0, |m| literal_context(m, byte(1), byte(2)));
-        let at = usize::from(t)
-            .saturating_mul(64)
-            .saturating_add(usize::from(ctx));
-        let tree = usize::from(mb.literal_context_map.get(at).copied().unwrap_or(0));
-        let value = env.data.get(abs).copied().unwrap_or(0);
-        let cost = lit
-            .get(tree)
-            .and_then(|c| c.get(usize::from(value)))
-            .copied()
-            .unwrap_or(8.0);
-        acc += cost;
-        prefix.push(acc);
+/// Prefix sums of the literal cost over a range of relative positions.
+pub(super) struct LiteralPrefix {
+    lo: usize,
+    sums: Vec<f64>,
+}
+
+impl LiteralPrefix {
+    /// The sums over positions `lo..hi` of the meta-block (`hi <= lay.n`).
+    pub(super) fn new(
+        model: &CostModel,
+        lay: &Layout,
+        env: &MetaBlockEnv<'_>,
+        (lo, hi): (usize, usize),
+    ) -> Result<Self, Error> {
+        let types = lay
+            .lit_type
+            .get(lo..hi)
+            .ok_or(Error::InvariantViolated("literal range"))?;
+        let mut sums = Vec::new();
+        sums.try_reserve_exact(types.len().saturating_add(1))
+            .map_err(|_| Error::AllocationFailed)?;
+        let mut acc = 0.0f64;
+        sums.push(acc);
+        for (p, &t) in (lo..).zip(types) {
+            acc += model.literal_at(env, t, p);
+            sums.push(acc);
+        }
+        Ok(Self { lo, sums })
     }
-    prefix
+
+    /// Cost of the literals at relative positions `from..to` (inside the range).
+    pub(super) fn literals(&self, from: usize, to: usize) -> f64 {
+        let at = |p: usize| p.checked_sub(self.lo).and_then(|k| self.sums.get(k));
+        let a = at(from).copied().unwrap_or(f64::INFINITY);
+        let b = at(to).copied().unwrap_or(f64::INFINITY);
+        if a.is_finite() { b - a } else { f64::INFINITY }
+    }
 }
