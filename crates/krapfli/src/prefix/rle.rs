@@ -365,4 +365,57 @@ mod tests {
             assert_eq!(priced, rc.sequence(&lengths));
         }
     }
+
+    #[test]
+    fn costs_of_a_one_symbol_code_are_free_for_that_symbol_only() {
+        let mut lengths = [0u8; NUM_CODE_LENGTH_SYMBOLS];
+        let bits = [0u8; NUM_CODE_LENGTH_SYMBOLS];
+        lengths[5] = 1;
+        let costs = costs_of(&lengths, &bits);
+        for (s, &c) in costs.iter().enumerate() {
+            assert_eq!(c, if s == 5 { 0 } else { ABSENT_COST }, "symbol {s}");
+        }
+        // With real codewords the costs are the codeword lengths.
+        let mut bits = [0u8; NUM_CODE_LENGTH_SYMBOLS];
+        bits[1] = 1;
+        bits[2] = 2;
+        bits[3] = 2;
+        let costs = costs_of(&lengths, &bits);
+        assert_eq!(
+            (costs[1], costs[2], costs[3], costs[5]),
+            (1, 2, 2, ABSENT_COST)
+        );
+    }
+
+    #[test]
+    fn random_costs_parse_round_trips_and_prices_match() {
+        let mut seed = 7u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) as u32
+        };
+        for _ in 0..400 {
+            let mut costs: TokenCosts = [0; NUM_CODE_LENGTH_SYMBOLS];
+            for c in &mut costs {
+                *c = next() % 9 + 1;
+            }
+            let mut lengths = Vec::new();
+            for _ in 0..6 {
+                let v = [0u8, 0, 5, 7][(next() % 4) as usize];
+                let r = (next() % 70) as usize + 1;
+                lengths.extend(std::iter::repeat_n(v, r));
+            }
+            lengths.push(3);
+            let mut rc = RunCoster::new(&costs);
+            let tokens = rc.tokens(&lengths);
+            assert_eq!(expand(&tokens), lengths);
+            let priced: u32 = tokens
+                .iter()
+                .map(|&(s, _)| {
+                    costs[s as usize] + [0, 2, 3][usize::from(s == 16) + 2 * usize::from(s == 17)]
+                })
+                .sum();
+            assert_eq!(priced, rc.sequence(&lengths));
+        }
+    }
 }

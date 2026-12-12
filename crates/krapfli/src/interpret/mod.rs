@@ -260,4 +260,24 @@ mod tests {
         assert_eq!(trace[0].cache_after.0, [1, 4, 11, 15]);
         assert_eq!((trace[0].start, trace[0].end), (0, 5));
     }
+
+    #[test]
+    fn a_final_copy_that_produces_nothing_is_rejected() {
+        // Dictionary reference whose transform omits the whole 4-byte word.
+        let id = (0..121u32)
+            .find(|&id| crate::transform::transformed_len(4, id) == Some(0))
+            .unwrap();
+        let empty = cmd(0, 4, 1 + id * 1024, DistSymbol::Explicit);
+        assert_eq!(
+            run(vec![mb(vec![empty], b"")]),
+            Err(Error::InvalidIr("final command copies nothing"))
+        );
+        // The same copy before another command is fine and adds no bytes.
+        let out = run(vec![mb(
+            vec![empty, cmd(1, 0, 0, DistSymbol::Implicit)],
+            b"z",
+        )])
+        .unwrap();
+        assert_eq!(out, b"z");
+    }
 }

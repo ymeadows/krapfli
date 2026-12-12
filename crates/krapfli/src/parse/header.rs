@@ -347,4 +347,29 @@ mod tests {
         inverse_move_to_front(&mut v);
         assert_eq!(v, [1, 0, 0, 2]);
     }
+
+    #[test]
+    fn coded_values_reject_invalid_codes_and_invalid_decodes() {
+        let data = [0xFFu8; 4];
+        let mut r = BitReader::new(&data);
+        // A code past the table fails before reading any bit.
+        assert_eq!(
+            read_coded_value(&mut r, &[0, 1], |_, _| 0, 2),
+            Err(Error::HuffmanSpace)
+        );
+        assert_eq!(r.read(1), Ok(1));
+        // The decoder flags an invalid pair.
+        let mut r = BitReader::new(&data);
+        assert_eq!(
+            read_coded_value(&mut r, &[1], |_, _| verified::VALUE_INVALID, 0),
+            Err(Error::HuffmanSpace)
+        );
+        // A valid decode returns the decoder's value and consumes `nbits`.
+        let mut r = BitReader::new(&data);
+        assert_eq!(
+            read_coded_value(&mut r, &[3], |code, extra| code + extra + 10, 0),
+            Ok(17)
+        );
+        assert_eq!(r.read(1), Ok(1));
+    }
 }

@@ -410,4 +410,40 @@ mod tests {
         assert_eq!(last_count(17, Some(&code)).unwrap().symbol, 25);
         assert_eq!(last_count(0, None).unwrap().symbol, 0);
     }
+
+    #[test]
+    fn default_coded_and_switch_plan() {
+        let c = Coded::default();
+        assert_eq!((c.symbol, c.extra_bits, c.extra), (0, 2, 0));
+        let plan = SwitchPlan::default();
+        assert_eq!(plan.first_count, c);
+        assert_eq!(plan.switches.len(), 0);
+    }
+
+    #[test]
+    fn distance_symbols_by_kind() {
+        let cmd = |distance, dist_symbol| Command {
+            insert_len: 0,
+            copy_len: 4,
+            distance,
+            dist_symbol,
+        };
+        let params = DistanceParams::default();
+        let cached = distance_symbol(&cmd(7, DistSymbol::Cache(3)), params).unwrap();
+        assert_eq!((cached.symbol, cached.extra_bits, cached.extra), (3, 0, 0));
+        // Distance 1 is the first coded distance after the 16 short codes (one extra bit).
+        let explicit = distance_symbol(&cmd(1, DistSymbol::Explicit), params).unwrap();
+        assert_eq!(
+            (explicit.symbol, explicit.extra_bits, explicit.extra),
+            (16, 1, 0)
+        );
+        assert_eq!(
+            distance_symbol(&cmd(0, DistSymbol::Explicit), params),
+            Err(Error::InvalidIr("distance not encodable"))
+        );
+        assert_eq!(
+            distance_symbol(&cmd(1, DistSymbol::Implicit), params),
+            Err(Error::InvalidIr("implicit distance has no symbol"))
+        );
+    }
 }

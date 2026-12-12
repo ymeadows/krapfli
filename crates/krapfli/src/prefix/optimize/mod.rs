@@ -304,4 +304,19 @@ mod tests {
         assert_eq!(weight(15), 1);
         assert_eq!(weight(16), 0);
     }
+
+    #[test]
+    fn extent_and_exact_total_edge_cases() {
+        assert_eq!(extent(&PrefixCode::Single(7)), 1);
+        assert_eq!(extent(&PrefixCode::Lengths(vec![0, 1, 0, 1, 0, 0])), 4);
+        assert_eq!(extent(&PrefixCode::Lengths(vec![0; 4])), 0);
+        // A code that does not fit the alphabet is not measured.
+        let wide = PrefixCode::Lengths(vec![1, 1, 0, 0]);
+        assert_eq!(exact_total(&[3, 3], &wide, 2), None);
+        assert!(exact_total(&[3, 3, 0, 0], &wide, 4).is_some());
+        assert_eq!(
+            exact_units(&PrefixCode::Single(0)),
+            EXACT_UNITS_PER_LENGTH + EXACT_UNITS_FIXED
+        );
+    }
 }

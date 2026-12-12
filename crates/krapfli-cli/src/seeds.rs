@@ -109,13 +109,23 @@ pub struct Seed {
     pub role: Role,
     /// Whether the optimizers run on this seed (otherwise it is only a fallback).
     pub optimize: bool,
-    /// The lowest effort preset (1, 5, 100, or 1000) whose plan has this
+    /// The lowest effort preset (1, 5, 10, 100, or 1000) whose plan has this
     /// seed. The best screened seed of each group up to the effort gets the
     /// full effort, so a higher effort never loses a lower effort's choice.
+    /// Seeds of [`BASIN_GROUP`] are screened whatever their size.
     pub group: u32,
     /// Whether it can be produced without the encoder.
     pub derive: Derive,
 }
+
+/// The seed group of the basin seeds: streams of another encoder quality,
+/// often larger than the quality 11 seeds, that are screened anyway because
+/// they can lead the optimizers to a different (sometimes much better) local
+/// optimum. Measured on the dev sample at effort 10: a quality 10 seed won
+/// the level-1 screen on 4 of 27 files and took
+/// `world-atlas-2.0.2-land-110m.json` from 17,417 to 16,977 bytes; a quality
+/// 5 seed (best of all on that file at effort 10) never won the screen.
+pub const BASIN_GROUP: u32 = 10;
 
 /// Largest size hint the stock command line passes.
 const MAX_SIZE_HINT: u64 = 1 << 30;
@@ -213,8 +223,8 @@ fn builtin_seeds(seeds: &mut Vec<Seed>, len: usize, effort: u32, cap: u8) {
 #[cfg(feature = "cref")]
 mod reference {
     use super::{
-        DEFAULT_LGWIN, Derive, MAX_LGWIN, MIN_LGWIN, Role, Seed, SeedKind, add, covering_lgwin,
-        stock_size_hint,
+        BASIN_GROUP, DEFAULT_LGWIN, Derive, MAX_LGWIN, MIN_LGWIN, Role, Seed, SeedKind, add,
+        covering_lgwin, stock_size_hint,
     };
     use krapfli_cref::{Mode, Params};
 
@@ -300,6 +310,9 @@ mod reference {
             // the encoder ends meta-blocks.
             specs.push(((MAX_LGWIN, Mode::Generic, 0, false), 5));
         }
+        if effort >= 6 && std::env::var("KRAPFLI_NOSEED").is_err() {
+            basin(seeds, len, cap);
+        }
         if effort >= 11 {
             tier_100(&mut specs, covering);
         }
@@ -315,6 +328,25 @@ mod reference {
             };
             push(seeds, len, spec, cap, &extra);
         }
+    }
+
+    /// The basin seed: quality 10 with the stock window.
+    fn basin(seeds: &mut Vec<Seed>, len: usize, cap: u8) {
+        let p = Params {
+            quality: 10,
+            ..params(len, (covering_lgwin(len), Mode::Generic, 0, false), cap)
+        };
+        add(
+            seeds,
+            Seed {
+                label: format!("ref q10 lgwin{}", p.lgwin),
+                kind: SeedKind::Reference(Box::new(p)),
+                role: Role::Extra,
+                optimize: true,
+                group: BASIN_GROUP,
+                derive: Derive::Never,
+            },
+        );
     }
 
     fn label(lgwin: u8, mode: Mode, lgblock: u8, hint: bool) -> String {
@@ -451,6 +483,19 @@ mod tests {
             assert_eq!(fallback.role, Role::LibraryDefault);
             assert!(!fallback.optimize);
             assert!(mid[1].optimize);
+            // From effort 6 on, one quality 10 basin seed with the stock window.
+            let basins = |p: &[Seed]| {
+                p.iter()
+                    .filter(|s| s.group == BASIN_GROUP)
+                    .map(|s| match &s.kind {
+                        SeedKind::Reference(p) => (p.quality, p.lgwin),
+                        _ => (0, 0),
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(basins(&plan(5000, 5, 24, None)), []);
+            assert_eq!(basins(&mid), [(10, 13)]);
+            assert_eq!(basins(&high), [(10, 13)]);
         }
     }
 
@@ -478,5 +523,37 @@ mod tests {
             plan(10, 1, 16, Some(22)).first().map(|s| &s.kind),
             Some(&SeedKind::Original)
         );
+    }
+    #[test]
+    fn original_seed_is_copied_or_reported_missing() {
+        assert_eq!(
+            produce(&SeedKind::Original, b"data", Some(b"orig")).unwrap(),
+            b"orig"
+        );
+        assert_eq!(
+            produce(&SeedKind::Original, b"data", None).unwrap_err(),
+            "no original stream"
+        );
+    }
+
+    #[test]
+    fn window_of_each_seed_kind() {
+        assert_eq!(SeedKind::Original.lgwin(), None);
+        assert_eq!(SeedKind::Builtin { lgwin: 18 }.lgwin(), Some(18));
+    }
+
+    #[cfg(feature = "cref")]
+    #[test]
+    fn reference_seed_reports_encoder_errors_without_input_bytes() {
+        let bad = krapfli_cref::Params {
+            quality: 12,
+            ..krapfli_cref::Params::default()
+        };
+        let err = produce(&SeedKind::Reference(Box::new(bad)), b"secret", None).unwrap_err();
+        assert_eq!(err, "reference encoder: quality 12 is outside 0..=11");
+        let good = krapfli_cref::Params::new(5, 16).unwrap();
+        let out = produce(&SeedKind::Reference(Box::new(good.clone())), b"abc", None).unwrap();
+        assert_eq!(out, krapfli_cref::compress(b"abc", &good).unwrap());
+        assert_eq!(SeedKind::Reference(Box::new(good)).lgwin(), Some(16));
     }
 }

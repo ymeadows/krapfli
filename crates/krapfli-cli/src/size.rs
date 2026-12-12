@@ -100,4 +100,18 @@ mod tests {
         assert_eq!(parse_size("5\u{e9}"), Err(SizeError::UnknownSuffix));
         assert_eq!(parse_size("\u{e9}"), Err(SizeError::NotANumber));
     }
+
+    #[test]
+    fn reasons_are_fixed_texts() {
+        assert_eq!(
+            SizeError::NotANumber.reason(),
+            "expected a number such as 512M or 2G"
+        );
+        assert_eq!(
+            SizeError::UnknownSuffix.reason(),
+            "unknown size suffix (use K, M, or G)"
+        );
+        assert_eq!(SizeError::Overflow.reason(), "size is too large");
+        assert_eq!(SizeError::Zero.reason(), "size must be greater than zero");
+    }
 }
