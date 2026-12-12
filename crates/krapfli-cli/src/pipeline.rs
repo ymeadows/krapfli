@@ -7,7 +7,7 @@
 
 use crate::error::RunError;
 use crate::seeds::{Role, Seed, produce};
-use krapfli::{Limits, decode, parse, serialize};
+use krapfli::{Limits, SerializeOptions, decode, parse, serialize, serialize_with};
 use krapfli_opt::{Effort, optimize_stream};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -296,6 +296,14 @@ fn optimize_loop(
             Ok(_) => break,
             Err(note) => return (best, Some(note)),
         }
+    }
+    // Final serialization of the best stream with the strongest (slowest)
+    // serializer settings; never larger than the default by construction.
+    if let Ok(bytes) = serialize_with(&stream, &SerializeOptions::strongest())
+        && bytes.len() < best_len
+        && cfg.verify(&bytes).is_ok()
+    {
+        best = Some(bytes);
     }
     (best, None)
 }

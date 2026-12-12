@@ -20,7 +20,7 @@ fuzz_target!(|data: &[u8]| {
     for keep_codes in [true, false] {
         for allow_uncompressed in [true, false] {
             for refine_rounds in [0u8, 2] {
-                let opts = SerializeOptions { keep_codes, allow_uncompressed, refine_rounds };
+                let opts = SerializeOptions { keep_codes, allow_uncompressed, refine_rounds, ..SerializeOptions::default() };
                 let (bytes, reports) = krapfli::serialize_report(&stream, &opts)
                     .unwrap_or_else(|e| panic!("serialize failed {e:?} {opts:?}"));
                 let back = krapfli::decode(&bytes, &limits).expect("own decode of serialized");

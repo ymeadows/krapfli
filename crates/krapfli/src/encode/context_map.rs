@@ -3,10 +3,19 @@
 
 use crate::bit_writer::BitSink;
 use crate::encode::code_table::CodeTable;
-use crate::prefix::{MAX_CODE_LEN, optimal_code};
+use crate::error::Error;
+use crate::prefix::optimize::search_code;
+use crate::prefix::{CodeEffort, MAX_CODE_LEN, optimal_code};
+
+mod relabel;
+mod runs;
 
 /// Largest `RLEMAX` the format allows.
 const MAX_RLE: u32 = 16;
+/// Parse-and-rebuild rounds when zero runs are chosen by cost.
+const MAP_ROUNDS: usize = 4;
+/// Best variants refined with the code length search.
+const SEARCHED_VARIANTS: usize = 2;
 
 /// A chosen context map encoding (for maps with two or more trees).
 #[derive(Debug, Clone)]
@@ -17,6 +26,8 @@ pub(crate) struct ContextMapEncoding {
     symbols: Vec<(u16, u32)>,
     code: CodeTable,
     bits: u64,
+    /// Tree written at each position (empty: trees in their own order).
+    order: Vec<usize>,
 }
 
 impl ContextMapEncoding {
@@ -84,20 +95,43 @@ fn push_zero_run(out: &mut Vec<(u16, u32)>, mut run: u32, rle_max: u32) {
     }
 }
 
-/// Encodes one variant and measures it.
-fn variant(values: &[u8], num_trees: u32, rle_max: u32, imtf: bool) -> Option<ContextMapEncoding> {
-    let symbols = tokenize(values, rle_max);
-    let alphabet = num_trees.saturating_add(rle_max);
+/// Histogram of `symbols` over `alphabet` and their run-length extra bits.
+fn symbol_histogram(
+    symbols: &[(u16, u32)],
+    alphabet: u32,
+    rle_max: u32,
+) -> Option<(Vec<u32>, u64)> {
     let mut histogram = vec![0u32; usize::try_from(alphabet).ok()?];
     let mut extra_bits = 0u64;
-    for &(sym, _) in &symbols {
+    for &(sym, _) in symbols {
         let slot = histogram.get_mut(usize::from(sym))?;
         *slot = slot.saturating_add(1);
         if sym != 0 && u32::from(sym) <= rle_max {
             extra_bits = extra_bits.saturating_add(u64::from(sym));
         }
     }
-    let code = CodeTable::new(optimal_code(&histogram, MAX_CODE_LEN)?, alphabet);
+    Some((histogram, extra_bits))
+}
+
+/// The code for a context map symbol histogram at `effort`.
+fn symbol_code(histogram: &[u32], alphabet: u32, effort: CodeEffort) -> Option<CodeTable> {
+    let code = match effort {
+        CodeEffort::Search => search_code(histogram, alphabet)?,
+        _ => optimal_code(histogram, MAX_CODE_LEN)?,
+    };
+    Some(CodeTable::with_effort(code, alphabet, effort))
+}
+
+/// Measures `symbols` coded with a code built at `effort`.
+fn measured(
+    symbols: Vec<(u16, u32)>,
+    shape: (u32, u32, bool),
+    effort: CodeEffort,
+) -> Option<ContextMapEncoding> {
+    let (num_trees, rle_max, imtf) = shape;
+    let alphabet = num_trees.saturating_add(rle_max);
+    let (histogram, extra_bits) = symbol_histogram(&symbols, alphabet, rle_max)?;
+    let code = symbol_code(&histogram, alphabet, effort)?;
     let data = code.data_bits(&histogram)?;
     let header = if rle_max == 0 { 1u64 } else { 5 };
     let bits = header
@@ -111,25 +145,119 @@ fn variant(values: &[u8], num_trees: u32, rle_max: u32, imtf: bool) -> Option<Co
         symbols,
         code,
         bits,
+        order: Vec::new(),
     })
 }
 
-/// Chooses the cheapest encoding of `map` for `num_trees >= 2` trees.
-pub(crate) fn encode_context_map(map: &[u8], num_trees: u32) -> Option<ContextMapEncoding> {
+/// Encodes one variant and measures it.
+fn variant(values: &[u8], num_trees: u32, rle_max: u32, imtf: bool) -> Option<ContextMapEncoding> {
+    let symbols = tokenize(values, rle_max);
+    measured(symbols, (num_trees, rle_max, imtf), CodeEffort::Fast)
+}
+
+/// Re-tokenizes zero runs optimally under the costs of `start`'s code and
+/// rebuilds the code at `effort`, while the total shrinks.
+fn refine(values: &[u8], start: ContextMapEncoding, effort: CodeEffort) -> ContextMapEncoding {
+    let num_trees = start.code.alphabet().saturating_sub(start.rle_max);
+    let shape = (num_trees, start.rle_max, start.imtf);
+    let mut best = start;
+    if let Some(again) = measured(best.symbols.clone(), shape, effort)
+        && again.bits < best.bits
+    {
+        best = again;
+    }
+    for _ in 0..MAP_ROUNDS {
+        let costs = best.code.symbol_costs();
+        let symbols = runs::optimal_tokens(values, best.rle_max, &costs);
+        match measured(symbols, shape, effort) {
+            Some(c) if c.bits < best.bits => best = c,
+            _ => break,
+        }
+    }
+    best
+}
+
+/// Chooses the cheapest encoding of `map` for `num_trees >= 2` trees; with
+/// [`CodeEffort::Search`] the trees may also be renumbered.
+pub(crate) fn encode_context_map(
+    map: &[u8],
+    num_trees: u32,
+    effort: CodeEffort,
+) -> Option<ContextMapEncoding> {
+    let mut best = encode_values(map, num_trees, effort)?;
+    if effort != CodeEffort::Search {
+        return Some(best);
+    }
+    let trees = usize::try_from(num_trees).ok()?;
+    let mut quick: Option<(ContextMapEncoding, Vec<u8>)> = None;
+    for order in relabel::candidate_orders(map, trees) {
+        let values = relabel::relabel(map, &order)?;
+        let Some(mut enc) = encode_values(&values, num_trees, CodeEffort::Exact) else {
+            continue;
+        };
+        enc.order = order;
+        if quick.as_ref().is_none_or(|(q, _)| enc.bits < q.bits) {
+            quick = Some((enc, values));
+        }
+    }
+    if let Some((enc, values)) = quick {
+        let order = enc.order.clone();
+        let candidate =
+            encode_values(&values, num_trees, CodeEffort::Search).map_or(enc, |mut c| {
+                c.order = order;
+                c
+            });
+        if candidate.bits < best.bits {
+            best = candidate;
+        }
+    }
+    Some(best)
+}
+
+/// The tree written at each position: `order[i]` is the tree of number `i`.
+pub(crate) fn tree_order(enc: Option<&ContextMapEncoding>, num_trees: usize) -> Vec<usize> {
+    match enc {
+        Some(e) if !e.order.is_empty() => e.order.clone(),
+        _ => (0..num_trees).collect(),
+    }
+}
+
+/// Chooses the cheapest encoding of the values `map` (no renumbering).
+fn encode_values(map: &[u8], num_trees: u32, effort: CodeEffort) -> Option<ContextMapEncoding> {
     let mtf = move_to_front(map);
     let mut best: Option<ContextMapEncoding> = None;
+    let mut refined: Vec<ContextMapEncoding> = Vec::new();
     for (values, imtf) in [(map, false), (mtf.as_slice(), true)] {
         let longest_run = longest_zero_run(values);
         let useful = 31u32
             .saturating_sub(longest_run.max(1).leading_zeros())
             .min(MAX_RLE);
-        for rle_max in 0..=useful {
-            let Some(candidate) = variant(values, num_trees, rle_max, imtf) else {
+        let top = if effort == CodeEffort::Search {
+            MAX_RLE
+        } else {
+            useful
+        };
+        for rle_max in 0..=top {
+            let Some(mut candidate) = variant(values, num_trees, rle_max, imtf) else {
                 continue;
             };
+            if effort != CodeEffort::Fast {
+                candidate = refine(values, candidate, CodeEffort::Exact);
+            }
+            if effort == CodeEffort::Search {
+                refined.push(candidate.clone());
+            }
             if best.as_ref().is_none_or(|b| candidate.bits < b.bits) {
                 best = Some(candidate);
             }
+        }
+    }
+    refined.sort_by_key(|c| c.bits);
+    for c in refined.into_iter().take(SEARCHED_VARIANTS) {
+        let values = if c.imtf { mtf.as_slice() } else { map };
+        let candidate = refine(values, c, CodeEffort::Search);
+        if best.as_ref().is_none_or(|b| candidate.bits < b.bits) {
+            best = Some(candidate);
         }
     }
     best
@@ -146,7 +274,10 @@ fn longest_zero_run(values: &[u8]) -> u32 {
 }
 
 /// Writes an encoded context map (after the `NTREES` field).
-pub(crate) fn write_context_map<S: BitSink>(sink: &mut S, enc: &ContextMapEncoding) {
+pub(crate) fn write_context_map<S: BitSink>(
+    sink: &mut S,
+    enc: &ContextMapEncoding,
+) -> Result<(), Error> {
     if enc.rle_max == 0 {
         sink.put(1, 0);
     } else {
@@ -155,12 +286,13 @@ pub(crate) fn write_context_map<S: BitSink>(sink: &mut S, enc: &ContextMapEncodi
     }
     enc.code.write_definition(sink);
     for &(sym, extra) in &enc.symbols {
-        enc.code.write_symbol(sink, usize::from(sym));
+        enc.code.write_symbol(sink, usize::from(sym))?;
         if sym != 0 && u32::from(sym) <= enc.rle_max {
             sink.put(u32::from(sym), u64::from(extra));
         }
     }
     sink.put(1, u64::from(enc.imtf));
+    Ok(())
 }
 
 /// Allows tests to inspect a code.
@@ -183,23 +315,34 @@ mod tests {
     use crate::parse::header::read_context_map;
 
     fn round_trip(map: &[u8]) {
+        let fast = round_trip_with(map, CodeEffort::Fast);
+        let exact = round_trip_with(map, CodeEffort::Exact);
+        let search = round_trip_with(map, CodeEffort::Search);
+        assert!(exact <= fast && search <= exact, "{fast} {exact} {search}");
+    }
+
+    fn round_trip_with(map: &[u8], effort: CodeEffort) -> u64 {
         let trees = u32::from(*map.iter().max().unwrap()) + 1;
-        let enc = encode_context_map(map, trees).unwrap();
+        let enc = encode_context_map(map, trees, effort).unwrap();
         let _ = code_of(&enc);
         let mut w = BitWriter::new();
         // NTREES field, as the meta-block writer emits it.
         crate::encode::write::write_var_len_u8(&mut w, trees - 1);
         let ntrees_bits = w.bit_len();
-        write_context_map(&mut w, &enc);
+        write_context_map(&mut w, &enc).unwrap();
         assert_eq!(w.bit_len() - ntrees_bits, enc.bits());
         let mut c = BitCounter::new(0);
-        write_context_map(&mut c, &enc);
+        write_context_map(&mut c, &enc).unwrap();
         assert_eq!(c.bit_len(), enc.bits());
         let bytes = w.finish();
         let mut r = BitReader::new(&bytes);
         let (back, n) = read_context_map(&mut r, map.len(), &mut Budget::new(usize::MAX)).unwrap();
         assert_eq!(n, trees);
-        assert_eq!(back, map);
+        // Renumbered trees: value `i` read back means tree `order[i]`.
+        let order = tree_order(Some(&enc), trees as usize);
+        let mapped: Vec<u8> = back.iter().map(|&v| order[usize::from(v)] as u8).collect();
+        assert_eq!(mapped, map);
+        enc.bits()
     }
 
     #[test]
@@ -216,6 +359,11 @@ mod tests {
         let mut sparse = vec![0u8; 4000];
         sparse[3999] = 1;
         round_trip(&sparse);
+        // Trees numbered against their first appearance and frequency.
+        let shuffled: Vec<u8> = (0..640u32)
+            .map(|i| [5u8, 5, 3, 0, 5, 1, 4, 2][(i / 9 % 8) as usize])
+            .collect();
+        round_trip(&shuffled);
     }
 
     #[test]

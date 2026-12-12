@@ -324,7 +324,7 @@ fuzz_target!(|data: &[u8]| {
     let interp = krapfli::interpret::execute(&stream, &limits);
     let opts_list = [
         SerializeOptions::default(),
-        SerializeOptions { keep_codes: false, allow_uncompressed: false, refine_rounds: 0 },
+        SerializeOptions { keep_codes: false, allow_uncompressed: false, refine_rounds: 0, ..SerializeOptions::default() },
     ];
     for opts in opts_list {
         let ser = krapfli::serialize_report(&stream, &opts);

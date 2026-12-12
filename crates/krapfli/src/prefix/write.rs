@@ -7,14 +7,19 @@
 
 use crate::bit_writer::BitSink;
 use crate::ir::PrefixCode;
+use crate::prefix::cl_code::{CL_CODE_LENS, ClCode, best_cl_code};
 use crate::prefix::read::INITIAL_REPEAT_LEN;
-use crate::prefix::{MAX_CODE_LENGTH_CODE_LEN, canonical_codes, optimal_code};
+use crate::prefix::rle::{
+    FLAT_COSTS, RunCoster, Token, TokenCosts, costs_of, push_chain, token_histogram,
+};
+use crate::prefix::{CodeEffort, MAX_CODE_LENGTH_CODE_LEN, canonical_codes, optimal_code};
 use crate::tables::{CODE_LENGTH_ORDER, NUM_CODE_LENGTH_SYMBOLS, alphabet_bits};
 
 /// Bit patterns (LSB first) of the fixed code for code length code lengths 0..=5.
 const CL_CODE_BITS: [u8; 6] = [0, 7, 3, 2, 1, 15];
-/// Bit counts of the fixed code for code length code lengths 0..=5.
-const CL_CODE_LENS: [u8; 6] = [2, 4, 3, 2, 2, 4];
+
+/// Parse-and-rebuild rounds of the exact code length encoding.
+const EXACT_ROUNDS: usize = 4;
 
 /// A concrete encoding of one prefix code.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +62,14 @@ impl PrefixCodeEncoding {
             Self::Complex(c) => c.bits,
         }
     }
+
+    /// Code length token costs implied by this encoding's code length code.
+    pub(crate) fn token_costs(&self) -> TokenCosts {
+        match self {
+            Self::Simple { .. } => FLAT_COSTS,
+            Self::Complex(c) => costs_of(&c.cl_lengths, &c.cl_bits),
+        }
+    }
 }
 
 /// Bits needed to define `code` over an alphabet of `alphabet_size` symbols.
@@ -81,6 +94,103 @@ pub fn choose_encoding(code: &PrefixCode, alphabet_size: u32) -> PrefixCodeEncod
         }
     }
     best.unwrap_or_else(|| simple(vec![0], false, alphabet_size))
+}
+
+/// Chooses the cheapest encoding of `code` with the given effort; never
+/// more bits than [`choose_encoding`].
+#[must_use]
+pub fn choose_encoding_with(
+    code: &PrefixCode,
+    alphabet_size: u32,
+    effort: CodeEffort,
+) -> PrefixCodeEncoding {
+    let lengths = match (code, effort) {
+        (_, CodeEffort::Fast) | (PrefixCode::Single(_), _) => {
+            return choose_encoding(code, alphabet_size);
+        }
+        (PrefixCode::Lengths(l), _) => l,
+    };
+    let complex = PrefixCodeEncoding::Complex(exact_complex(lengths));
+    match simple_from_lengths(lengths, alphabet_size) {
+        Some(s) if s.bits() <= complex.bits() => s,
+        _ => complex,
+    }
+}
+
+/// Bits of the cheapest complex encoding of `lengths`, as
+/// [`choose_encoding_with`] with an exact effort would find it.
+#[cfg(test)]
+pub(crate) fn exact_complex_bits(lengths: &[u8]) -> u64 {
+    exact_complex(lengths).bits
+}
+
+/// The cheapest complex encoding found by iterating an optimal run-length
+/// parse with an exact code length code, starting from every greedy variant.
+fn exact_complex(lengths: &[u8]) -> ComplexEncoding {
+    let mut best = complex_exact(tokenize(lengths, false, false));
+    for (rle_nonzero, rle_zero) in [(false, true), (true, false), (true, true)] {
+        let candidate = complex_exact(tokenize(lengths, rle_nonzero, rle_zero));
+        if candidate.bits < best.bits {
+            best = candidate;
+        }
+    }
+    let starts = [costs_of(&best.cl_lengths, &best.cl_bits), FLAT_COSTS];
+    for start in starts {
+        if let Some(found) = iterate_parse(lengths, start)
+            && found.bits < best.bits
+        {
+            best = found;
+        }
+    }
+    best
+}
+
+/// Alternates optimal parsing and code length code choice from `costs`.
+fn iterate_parse(lengths: &[u8], mut costs: TokenCosts) -> Option<ComplexEncoding> {
+    let mut best: Option<ComplexEncoding> = None;
+    for _ in 0..EXACT_ROUNDS {
+        let tokens = RunCoster::new(&costs).tokens(lengths);
+        let candidate = complex_exact(tokens);
+        if best.as_ref().is_some_and(|b| candidate.bits >= b.bits) {
+            break;
+        }
+        costs = costs_of(&candidate.cl_lengths, &candidate.cl_bits);
+        best = Some(candidate);
+    }
+    best
+}
+
+/// Builds the complex encoding of `tokens` with the exact best code length code.
+fn complex_exact(tokens: Vec<Token>) -> ComplexEncoding {
+    match best_cl_code(&token_histogram(&tokens)) {
+        Some(cl) => complex_with(tokens, &cl),
+        None => complex(tokens),
+    }
+}
+
+/// The complex encoding of `tokens` with code length code `cl`.
+fn complex_with(tokens: Vec<Token>, cl: &ClCode) -> ComplexEncoding {
+    let codes = canonical_codes(&cl.bits);
+    let mut cl_codes = [0u16; NUM_CODE_LENGTH_SYMBOLS];
+    for (dst, &src) in cl_codes.iter_mut().zip(codes.iter()) {
+        *dst = src;
+    }
+    let extra = tokens
+        .iter()
+        .map(|&(s, _)| u64::from(token_extra_bits(s)))
+        .fold(0u64, u64::saturating_add);
+    ComplexEncoding {
+        hskip: cl.hskip,
+        last: cl.last,
+        cl_lengths: cl.lengths,
+        cl_bits: cl.bits,
+        cl_codes,
+        tokens,
+        bits: cl
+            .header_bits
+            .saturating_add(cl.data_bits)
+            .saturating_add(extra),
+    }
 }
 
 fn simple(symbols: Vec<u16>, tree_select: bool, alphabet_size: u32) -> PrefixCodeEncoding {
@@ -160,7 +270,7 @@ fn push_value_run(out: &mut Vec<(u8, u8)>, prev: u8, value: u8, mut reps: usize)
         out.extend(core::iter::repeat_n((value, 0), reps));
         return;
     }
-    push_repeat(out, 16, 2, reps);
+    push_chain(out, 16, 2, reps);
 }
 
 /// Emits a run of `reps` zero lengths.
@@ -173,26 +283,7 @@ fn push_zero_run(out: &mut Vec<(u8, u8)>, mut reps: usize) {
         out.extend(core::iter::repeat_n((0, 0), reps));
         return;
     }
-    push_repeat(out, 17, 3, reps);
-}
-
-/// Emits repeat code `symbol` tokens covering `reps >= 3` lengths, using the
-/// decoder's rule that consecutive repeat codes multiply.
-fn push_repeat(out: &mut Vec<(u8, u8)>, symbol: u8, extra_bits: u32, reps: usize) {
-    let mask = 1usize.wrapping_shl(extra_bits).wrapping_sub(1);
-    let start = out.len();
-    let mut rest = reps.saturating_sub(3);
-    loop {
-        out.push((symbol, u8::try_from(rest & mask).unwrap_or(0)));
-        rest = rest.wrapping_shr(extra_bits);
-        if rest == 0 {
-            break;
-        }
-        rest = rest.saturating_sub(1);
-    }
-    if let Some(tail) = out.get_mut(start..) {
-        tail.reverse();
-    }
+    push_chain(out, 17, 3, reps);
 }
 
 /// Extra bits carried by a code length symbol.
@@ -342,7 +433,19 @@ mod tests {
     use crate::prefix::read::read_prefix_code;
 
     fn round_trip(code: &PrefixCode, alphabet: u32) -> u64 {
-        let enc = choose_encoding(code, alphabet);
+        let fast = round_trip_with(code, alphabet, CodeEffort::Fast);
+        let exact = round_trip_with(code, alphabet, CodeEffort::Exact);
+        assert!(exact <= fast, "exact {exact} > fast {fast}");
+        if let PrefixCode::Lengths(l) = code
+            && simple_from_lengths(l, alphabet).is_none()
+        {
+            assert_eq!(exact_complex_bits(l), exact);
+        }
+        fast
+    }
+
+    fn round_trip_with(code: &PrefixCode, alphabet: u32, effort: CodeEffort) -> u64 {
+        let enc = choose_encoding_with(code, alphabet, effort);
         let mut w = BitWriter::new();
         write_encoding(&mut w, &enc, alphabet);
         let mut counter = BitCounter::new(0);

@@ -198,19 +198,34 @@ fn last_count(len: u32, code: Option<&PrefixCode>) -> Result<Coded, Error> {
         .ok_or(Error::InvalidIr("block count code"))
 }
 
+/// Which block type symbol to prefer when no code prices them yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TypeOrder {
+    /// Code 1 (previous type plus one), then 0 (the type before), then explicit.
+    Next,
+    /// Code 0, then 1, then explicit.
+    Previous,
+    /// Always the explicit type code.
+    Explicit,
+}
+
 /// Chooses the block type symbol for switching to `block_type`.
 fn type_symbol(
     block_type: u32,
     ring: [u32; 2],
     n: u32,
     code: Option<&PrefixCode>,
+    order: TypeOrder,
 ) -> Result<u16, Error> {
     let mut options: Vec<u32> = Vec::with_capacity(3);
-    if ring[1].saturating_add(1).checked_rem(n) == Some(block_type) {
-        options.push(1);
-    }
-    if ring[0] == block_type {
-        options.push(0);
+    let next = ring[1].saturating_add(1).checked_rem(n) == Some(block_type);
+    let previous = ring[0] == block_type;
+    let implicit: [(bool, u32); 2] = match order {
+        TypeOrder::Previous => [(previous, 0), (next, 1)],
+        TypeOrder::Next | TypeOrder::Explicit => [(next, 1), (previous, 0)],
+    };
+    if order != TypeOrder::Explicit || code.is_some() {
+        options.extend(implicit.iter().filter(|(ok, _)| *ok).map(|&(_, sym)| sym));
     }
     options.push(block_type.saturating_add(2));
     let pick = match code {
@@ -230,6 +245,15 @@ pub(crate) fn plan_switches(
     split: &BlockSplit,
     codes: Option<(&PrefixCode, &PrefixCode)>,
 ) -> Result<SwitchPlan, Error> {
+    plan_switches_ordered(split, codes, TypeOrder::Next)
+}
+
+/// As [`plan_switches`], with the symbol preference used without codes.
+pub(crate) fn plan_switches_ordered(
+    split: &BlockSplit,
+    codes: Option<(&PrefixCode, &PrefixCode)>,
+    order: TypeOrder,
+) -> Result<SwitchPlan, Error> {
     let n = u32::from(split.num_types);
     let count_code = codes.map(|(_, c)| c);
     let blocks = split.lengths.len();
@@ -248,7 +272,7 @@ pub(crate) fn plan_switches(
     let mut ring = [1u32, 0u32];
     for (i, (&t, &len)) in split.types.iter().zip(&split.lengths).enumerate().skip(1) {
         let block_type = u32::from(t);
-        let sym = type_symbol(block_type, ring, n, codes.map(|(t, _)| t))?;
+        let sym = type_symbol(block_type, ring, n, codes.map(|(t, _)| t), order)?;
         ring = [ring[1], block_type];
         plan.switches.push((sym, count_of(i, len)?));
     }
@@ -335,6 +359,23 @@ mod tests {
         let syms: Vec<u16> = plan.switches.iter().map(|s| s.0).collect();
         // 0->1 is "last + 1"; 1->0 is "second last"; 0->2 is explicit 2 + 2 = 4.
         assert_eq!(syms, vec![1, 0, 4]);
+        // The first switch (0 -> 1) is both "last + 1" and "second last" (1).
+        let prev = plan_switches_ordered(&split, None, TypeOrder::Previous).unwrap();
+        let syms: Vec<u16> = prev.switches.iter().map(|s| s.0).collect();
+        assert_eq!(syms, vec![0, 0, 4]);
+        let split2 = BlockSplit {
+            num_types: 2,
+            types: vec![0, 1, 0, 1],
+            lengths: vec![1, 1, 1, 1],
+        };
+        let sym_of = |order| -> Vec<u16> {
+            let p = plan_switches_ordered(&split2, None, order).unwrap();
+            p.switches.iter().map(|s| s.0).collect()
+        };
+        // With two types every switch is both "last + 1" and "second last".
+        assert_eq!(sym_of(TypeOrder::Next), vec![1, 1, 1]);
+        assert_eq!(sym_of(TypeOrder::Previous), vec![0, 0, 0]);
+        assert_eq!(sym_of(TypeOrder::Explicit), vec![3, 2, 3]);
         let mut it = SplitIter::new(&split);
         let types: Vec<(u8, Option<usize>)> = (0..29).map(|_| it.next_symbol().unwrap()).collect();
         assert_eq!(types[0], (0, None));

@@ -16,8 +16,10 @@ use common::ir_gen;
 use krapfli::bit_reader::BitReader;
 use krapfli::bit_writer::{BitSink, BitWriter};
 use krapfli::ir::{MetaBlock, PrefixCode};
-use krapfli::prefix::{MAX_CODE_LEN, kraft_sum, optimal_code};
-use krapfli::{Limits, SerializeOptions};
+use krapfli::prefix::{
+    CodeEffort, MAX_CODE_LEN, choose_encoding_with, kraft_sum, optimal_code, search_code,
+};
+use krapfli::{BlockEncoding, Limits, MetaBlockEnv, SerializeOptions};
 use proptest::prelude::*;
 
 fn small_limits() -> Limits {
@@ -110,6 +112,51 @@ proptest! {
             // Re-serializing the parsed stream with its codes is stable in size or smaller.
             let again = krapfli::serialize(&parsed).unwrap();
             prop_assert!(again.len() <= bytes.len());
+        }
+    }
+
+    #[test]
+    fn strongest_options_are_exact_and_never_larger(seed in any::<u64>()) {
+        let (stream, expected) = ir_gen::stream(seed);
+        let base = krapfli::serialize(&stream).unwrap();
+        for effort in [CodeEffort::Exact, CodeEffort::Search] {
+            let opts = SerializeOptions { code_effort: effort, ..SerializeOptions::strongest() };
+            let (bytes, reports) = krapfli::serialize_report(&stream, &opts).unwrap();
+            prop_assert!(bytes.len() <= base.len(), "{} > {}", bytes.len(), base.len());
+            prop_assert_eq!(krapfli::stream_bits(&stream, &opts).unwrap(), bytes.len() as u64 * 8);
+            prop_assert!(krapfli::decode(&bytes, &Limits::default()).unwrap() == expected);
+            let (data, traces) = krapfli::interpret::execute(&stream, &Limits::default()).unwrap();
+            for ((mb, report), trace) in stream.meta_blocks.iter().zip(&reports).zip(&traces) {
+                let (MetaBlock::Compressed(c), BlockEncoding::Compressed) = (mb, report.encoding) else {
+                    continue;
+                };
+                let env = MetaBlockEnv { data: &data, start: trace.start, window_bits: stream.window_bits };
+                prop_assert_eq!(krapfli::meta_block_cost(c, &env, &opts).unwrap().total(), report.bits);
+            }
+        }
+    }
+
+    #[test]
+    fn search_codes_are_complete_and_round_trip(
+        hist in proptest::collection::vec(prop_oneof![Just(0u32), 1u32..4, 1u32..300, 1u32..100_000], 2..300),
+    ) {
+        let alphabet = hist.len() as u32;
+        let Some(code) = search_code(&hist, alphabet) else {
+            return Err(TestCaseError::fail("no code"));
+        };
+        let base = optimal_code(&hist, MAX_CODE_LEN).unwrap();
+        let cost = |c: &PrefixCode, e: CodeEffort| -> u64 {
+            let data: u64 = match c {
+                PrefixCode::Single(_) => 0,
+                PrefixCode::Lengths(l) => hist.iter().zip(l).map(|(&h, &x)| u64::from(h) * u64::from(x)).sum(),
+            };
+            data + choose_encoding_with(c, alphabet, e).bits()
+        };
+        prop_assert!(cost(&code, CodeEffort::Exact) <= cost(&base, CodeEffort::Fast));
+        if let PrefixCode::Lengths(lens) = &code {
+            prop_assert!(lens.iter().all(|&l| l <= 15));
+            prop_assert_eq!(kraft_sum(lens), Some(1u64 << 15));
+            prop_assert!(hist.iter().zip(lens).all(|(&c, &l)| c == 0 || l != 0));
         }
     }
 

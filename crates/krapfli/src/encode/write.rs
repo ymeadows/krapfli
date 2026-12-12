@@ -1,7 +1,8 @@
 //! Emitting meta-blocks through a [`BitSink`].
 
 use crate::bit_writer::{BitSink, Category};
-use crate::encode::context_map::write_context_map;
+use crate::encode::code_table::CodeTable;
+use crate::encode::context_map::{tree_order, write_context_map};
 use crate::encode::histogram::num_trees;
 use crate::encode::plan::Plan;
 use crate::encode::symbols::{Coded, CommandSymbols};
@@ -74,50 +75,71 @@ struct Emitter<'s, 'p, S> {
     plan: &'p Plan,
 }
 
+/// Error for a plan that cannot code what the meta-block contains.
+const INCONSISTENT: Error = Error::InvalidIr("plan does not match the meta-block");
+
 impl<S: BitSink> Visitor for Emitter<'_, '_, S> {
-    fn switch(&mut self, category: usize, index: usize) {
-        let Some(Some(side)) = self.plan.switches.get(category) else {
-            return;
-        };
-        let Some(&(type_sym, count)) = side.plan.switches.get(index.saturating_sub(1)) else {
-            return;
-        };
+    fn switch(&mut self, category: usize, index: usize) -> Result<(), Error> {
+        let side = self
+            .plan
+            .switches
+            .get(category)
+            .and_then(Option::as_ref)
+            .ok_or(INCONSISTENT)?;
+        let at = index.checked_sub(1).ok_or(INCONSISTENT)?;
+        let &(type_sym, count) = side.plan.switches.get(at).ok_or(INCONSISTENT)?;
         self.sink.set_category(Category::BlockSwitches);
-        side.types.write_symbol(self.sink, usize::from(type_sym));
+        side.types.write_symbol(self.sink, usize::from(type_sym))?;
         side.counts
-            .write_symbol(self.sink, usize::from(count.symbol));
+            .write_symbol(self.sink, usize::from(count.symbol))?;
         self.sink.put(count.extra_bits, u64::from(count.extra));
+        Ok(())
     }
 
-    fn command(&mut self, block_type: u8, s: &CommandSymbols) {
+    fn command(&mut self, block_type: u8, s: &CommandSymbols) -> Result<(), Error> {
         self.sink.set_category(Category::Commands);
-        if let Some(t) = self.plan.command.get(usize::from(block_type)) {
-            t.write_symbol(self.sink, usize::from(s.symbol));
-        }
+        let table = self
+            .plan
+            .command
+            .get(usize::from(block_type))
+            .ok_or(INCONSISTENT)?;
+        table.write_symbol(self.sink, usize::from(s.symbol))?;
         self.sink.set_category(Category::CommandExtra);
         self.sink.put(s.insert.0, u64::from(s.insert.1));
         self.sink.put(s.copy.0, u64::from(s.copy.1));
+        Ok(())
     }
 
-    fn literal(&mut self, tree: u8, byte: u8) {
+    fn literal(&mut self, tree: u8, byte: u8) -> Result<(), Error> {
         self.sink.set_category(Category::Literals);
-        if let Some(t) = self.plan.literal.get(usize::from(tree)) {
-            t.write_symbol(self.sink, usize::from(byte));
-        }
+        let table = self
+            .plan
+            .literal
+            .get(usize::from(tree))
+            .ok_or(INCONSISTENT)?;
+        table.write_symbol(self.sink, usize::from(byte))
     }
 
-    fn distance(&mut self, tree: u8, coded: &Coded) {
+    fn distance(&mut self, tree: u8, coded: &Coded) -> Result<(), Error> {
         self.sink.set_category(Category::Distances);
-        if let Some(t) = self.plan.distance.get(usize::from(tree)) {
-            t.write_symbol(self.sink, usize::from(coded.symbol));
-        }
+        let table = self
+            .plan
+            .distance
+            .get(usize::from(tree))
+            .ok_or(INCONSISTENT)?;
+        table.write_symbol(self.sink, usize::from(coded.symbol))?;
         self.sink.set_category(Category::DistanceExtra);
         self.sink.put(coded.extra_bits, u64::from(coded.extra));
+        Ok(())
     }
 }
 
 /// Writes the block-type section of the header for the three categories.
-fn write_block_types<S: BitSink>(sink: &mut S, mb: &CompressedMetaBlock, plan: &Plan) {
+fn write_block_types<S: BitSink>(
+    sink: &mut S,
+    mb: &CompressedMetaBlock,
+    plan: &Plan,
+) -> Result<(), Error> {
     let types = [
         mb.literal_split.num_types,
         mb.command_split.num_types,
@@ -132,10 +154,11 @@ fn write_block_types<S: BitSink>(sink: &mut S, mb: &CompressedMetaBlock, plan: &
             side.counts.write_definition(sink);
             sink.set_category(Category::Header);
             let first = side.plan.first_count;
-            side.counts.write_symbol(sink, usize::from(first.symbol));
+            side.counts.write_symbol(sink, usize::from(first.symbol))?;
             sink.put(first.extra_bits, u64::from(first.extra));
         }
     }
+    Ok(())
 }
 
 fn write_context_maps<S: BitSink>(
@@ -152,7 +175,7 @@ fn write_context_maps<S: BitSink>(
         let trees = u32::try_from(num_trees(map)).map_err(|_| Error::Overflow)?;
         write_var_len_u8(sink, trees.saturating_sub(1));
         if let Some(enc) = enc {
-            write_context_map(sink, enc);
+            write_context_map(sink, enc)?;
         }
     }
     Ok(())
@@ -172,7 +195,7 @@ pub(crate) fn write_compressed<S: BitSink>(
     }
     sink.set_category(Category::Header);
     write_header(sink, len, is_last, false);
-    write_block_types(sink, mb, plan);
+    write_block_types(sink, mb, plan)?;
     sink.set_category(Category::Header);
     sink.put(2, u64::from(mb.distance_params.npostfix));
     sink.put(4, u64::from(mb.distance_params.ndirect_field()));
@@ -181,15 +204,22 @@ pub(crate) fn write_compressed<S: BitSink>(
     }
     write_context_maps(sink, mb, plan)?;
     sink.set_category(Category::PrefixCodes);
-    for table in plan
-        .literal
-        .iter()
-        .chain(&plan.command)
-        .chain(&plan.distance)
-    {
+    let literal = tree_order(plan.literal_map.as_ref(), plan.literal.len());
+    let distance = tree_order(plan.distance_map.as_ref(), plan.distance.len());
+    let literal = ordered(&plan.literal, literal)?;
+    let distance = ordered(&plan.distance, distance)?;
+    for table in literal.into_iter().chain(&plan.command).chain(distance) {
         table.write_definition(sink);
     }
     walk(mb, env, plan.final_symbol, &mut Emitter { sink, plan })
+}
+
+/// The tables of `tables` in the given order.
+fn ordered(tables: &[CodeTable], order: Vec<usize>) -> Result<Vec<&CodeTable>, Error> {
+    order
+        .into_iter()
+        .map(|i| tables.get(i).ok_or(INCONSISTENT))
+        .collect()
 }
 
 /// Output length of a compressed meta-block, from the decoded data.

@@ -33,16 +33,18 @@ struct Totals {
     reference: u64,
     kept: u64,
     dropped: u64,
+    strongest: u64,
     worst_kept: i64,
     worst_dropped: i64,
     cases: u64,
 }
 
 impl Totals {
-    fn record(&mut self, name: &str, (reference, kept, dropped): (u64, u64, u64)) {
+    fn record(&mut self, name: &str, (reference, kept, dropped, strongest): Sizes) {
         self.reference += reference;
         self.kept += kept;
         self.dropped += dropped;
+        self.strongest += strongest;
         self.worst_kept = self.worst_kept.max(kept as i64 - reference as i64);
         self.worst_dropped = self.worst_dropped.max(dropped as i64 - reference as i64);
         self.cases += 1;
@@ -57,6 +59,8 @@ impl Totals {
 }
 
 type Job = (std::path::PathBuf, u32, u32);
+/// Reference, kept codes, dropped codes, and strongest options, in bytes.
+type Sizes = (u64, u64, u64, u64);
 
 /// Runs jobs from the shared queue until it is empty.
 fn worker(jobs: &Mutex<Vec<Job>>, totals: &Mutex<Totals>) {
@@ -107,7 +111,7 @@ fn check_costs(stream: &Stream, data: &[u8], opts: SerializeOptions, name: &str)
     bytes
 }
 
-fn run_case(data: &[u8], quality: u32, window: u32, name: &str) -> (u64, u64, u64) {
+fn run_case(data: &[u8], quality: u32, window: u32, name: &str) -> Sizes {
     let reference = common::ref_compress(data, quality, window);
     let (stream, out) = krapfli::parse_with_output(&reference, &Limits::default())
         .unwrap_or_else(|e| panic!("{name}: parse failed: {e}"));
@@ -129,10 +133,22 @@ fn run_case(data: &[u8], quality: u32, window: u32, name: &str) -> (u64, u64, u6
         common::ref_decompress(&dropped).as_deref() == Some(data),
         "{name}: dropped rejected"
     );
+    // Strongest options: exact costs, accepted by the reference decoder, and
+    // never larger than the default options on the same IR.
+    let strong = check_costs(&stream, data, SerializeOptions::strongest(), name);
+    assert!(
+        common::ref_decompress(&strong).as_deref() == Some(data),
+        "{name}: strongest rejected"
+    );
+    assert!(
+        strong.len() <= kept.len(),
+        "{name}: strongest larger than default"
+    );
     (
         reference.len() as u64,
         kept.len() as u64,
         dropped.len() as u64,
+        strong.len() as u64,
     )
 }
 
@@ -151,9 +167,15 @@ fn reference_streams_round_trip() {
         .collect();
     let jobs = Mutex::new(jobs);
     let totals = Mutex::new(Totals::default());
-    let threads = std::thread::available_parallelism()
-        .map_or(4, std::num::NonZero::get)
-        .min(12);
+    let threads = std::env::var("KRAPFLI_REF_THREADS")
+        .ok()
+        .and_then(|t| t.parse::<usize>().ok())
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map_or(4, std::num::NonZero::get)
+                .min(12)
+        })
+        .max(1);
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| worker(&jobs, &totals));
@@ -162,7 +184,7 @@ fn reference_streams_round_trip() {
     let t = totals.into_inner().unwrap();
     let pct = |x: u64| (x as f64 - t.reference as f64) / t.reference as f64 * 100.0;
     println!(
-        "{} cases: reference {} bytes; kept codes {} ({:+.3}%, worst {:+} bytes); dropped codes {} ({:+.3}%, worst {:+} bytes)",
+        "{} cases: reference {} bytes; kept codes {} ({:+.3}%, worst {:+} bytes); dropped codes {} ({:+.3}%, worst {:+} bytes); strongest {} ({:+.3}%)",
         t.cases,
         t.reference,
         t.kept,
@@ -170,7 +192,9 @@ fn reference_streams_round_trip() {
         t.worst_kept,
         t.dropped,
         pct(t.dropped),
-        t.worst_dropped
+        t.worst_dropped,
+        t.strongest,
+        pct(t.strongest)
     );
     for v in &t.violations {
         println!("over bound: {v}");
