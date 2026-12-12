@@ -72,8 +72,9 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 
 1. Integrate hand-backs: fmt, clippy `-D warnings`, tests, separate commits.
 2. Act on the skeptic's findings if any refute the ceiling; otherwise accept about 2% and record it.
-3. Decide whether the effort 10 kick restart is worth its CPU (23x to 36x for +0.04 points); snapshot 4
-   and E-005 on dev and held-out.
+3. Done in E-006: the kick moved to effort 11 and up; effort 10 gained literal clustering and a
+   quality 10 basin seed; K-piece splits and basin restarts start at effort 11. Next: snapshot 4
+   on dev and held-out.
 4. Coverage and mutation thresholds per `docs/QUALITY_BASELINE.md`; rerun mutation shards; fuzz `ir_build`
    needs a pruned corpus.
 5. README, final benchmark report with Pareto frontier, cross-decoder tests in the suite, browser decode test.

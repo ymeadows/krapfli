@@ -310,7 +310,7 @@ mod reference {
             // the encoder ends meta-blocks.
             specs.push(((MAX_LGWIN, Mode::Generic, 0, false), 5));
         }
-        if effort >= 6 && std::env::var("KRAPFLI_NOSEED").is_err() {
+        if effort >= 6 {
             basin(seeds, len, cap);
         }
         if effort >= 11 {

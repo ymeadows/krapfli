@@ -18,6 +18,7 @@
 //! caller keeps the result only if the whole stream got smaller.
 
 mod cuts;
+mod pieces;
 mod runs;
 mod search;
 pub mod surgery;
@@ -30,6 +31,7 @@ use crate::pipeline::{Ctx as BlockCtx, optimize_block, optimize_stream_with, sma
 use crate::types::{Effort, Error};
 use krapfli::ir::{MetaBlock, Stream};
 use krapfli::{Limits, MetaBlockEnv};
+pub(crate) use pieces::split_pieces;
 use search::{Ctx, Item, Plan};
 
 /// Which stages [`optimize`] runs.

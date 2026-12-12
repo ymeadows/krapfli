@@ -243,3 +243,55 @@ about 2.2% to 2.4% stands.
 split search that tries 4 and 8 pieces directly, basin restarts (minimum copy length 4 and
 8, and a second pass from a q5 or q10 seed at effort 10 and above), and an agglomerative
 literal clustering candidate.
+
+## E-006: fixing the search failures found in E-005 (December 12, 2026)
+
+**Question.** E-005 found a tail of files that lose 0.5% to 3.3% to search failures. Which
+of the proposed fixes pay for their CPU, and what should efforts 5 and 10 run?
+
+**Setup.** 27 dev files: the 20 files of E-005, `kennedy.xls`, `vega-movies.json`,
+`countries-mledoze.json`, `UnicodeData-15.1.0.txt`, `world192.txt`, and two large files
+(`E.coli`, `silesia/xml`). Release CLI, `--threads 1`, user plus system CPU, 4 jobs in
+parallel on a shared machine, baseline stock `brotli -q 11`. Every output was decoded by the
+reference decoder and compared. Each item was measured alone at effort 10 against the
+same binary without it. CPU in this setup varies by up to 25% between runs, so the final
+comparison reran the old binary right after the new one.
+
+**Items at effort 10** (aggregate byte change over the 27 files; CPU change of the effort 10
+run):
+
+| item | bytes | CPU | files that changed | verdict |
+|---|---:|---:|---|---|
+| literal clustering from scratch (Shannon cost, K = 1x and 2x the tree count, Lloyd) | -0.017% | +1% | `vega-flights-5k` -0.81%, 3 more small gains | effort 10 and up |
+| quality 10 basin seed, screened at level 1 whatever its size | -0.015% | +13% | `world-atlas` -2.53%, `vega-cars`, `bib` | effort 10 and up |
+| code-length kick restart (removing it) | +0.008% | -15% | median -0.03 points | from effort 11 only |
+| K-piece splits (K = 4, 8; even and block-boundary cuts; 2% literal divergence screen) | -0.025% | +12% | `kennedy.xls` -1.42% only | from effort 11 |
+| basin restarts, minimum match length 8 and 4 | -0.053% | +48% | 9 files, `world-atlas` -2.32% | from effort 11 |
+| one basin restart (length 8) in place of the kick | -0.017% | +24% | | rejected |
+
+Rejected without a full run: a quality 5 seed. Screened at level 1 it never beat the quality
+11 seed on any of the 27 files, so screening cannot select it, and always running the full
+chain on it would double the CPU. The level-1 screen of the K-piece cut sets does not predict
+the outcome (on `kennedy.xls` every cut set screened 1.4% worse than the whole block and won
+1.3% after full re-optimization), so it only chooses among cut sets. The literal divergence
+screen keeps homogeneous text and JSON at no cost but passes minified JavaScript and CSS,
+which then cost 60% to 80% more without a gain.
+
+**Tiers.** Efforts 1 and 5 are unchanged (byte-identical on all 27 files). Effort 10 drops
+the kick (back to a perturbation restart) and gains the literal clustering candidate and the
+quality 10 basin seed. Effort 11 and up keep the kick and add the K-piece split stage and
+basin restarts at lengths 8 and 4.
+
+| effort | aggregate gain (before / after) | median gain (before / after) | CPU vs q11, sum (before / after) |
+|---:|---:|---:|---:|
+| 1 | 1.568% / 1.568% | 1.595% / 1.595% | 3.7x / 3.9x (same bytes, noise) |
+| 5 | 1.877% / 1.877% | 2.357% / 2.357% | 12.7x / 12.2x (same bytes, noise) |
+| 10 | 2.097% / 2.121% | 2.655% / 2.623% | 32.4x / 36.1x (back-to-back runs) |
+
+The median of per-file CPU ratios at effort 10 rose from 35.7x to 44.9x: on small files the
+level-1 screen of the basin seed is a larger share of the work.
+
+**Reading.** The fixes help the tail as E-005 predicted (`world-atlas` -2.5% and
+`vega-flights` -0.7% at effort 10; `kennedy.xls` -1.4% from the K-piece stage, now at effort
+11 and up) but not the median. `world-atlas` reaches 16,953 bytes at effort 100. The kick restart, which
+raised the effort 10 median by 0.03 to 0.04 points, was the least efficient item measured.

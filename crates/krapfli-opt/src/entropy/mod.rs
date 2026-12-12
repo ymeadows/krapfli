@@ -33,6 +33,7 @@ mod memo;
 mod merge;
 mod modes;
 mod moves;
+mod naive;
 mod plan;
 mod pool;
 mod rows;
@@ -43,6 +44,7 @@ mod streams;
 use crate::checked;
 use crate::types::{Effort, Error, Outcome};
 use category::Kind;
+pub(crate) use cost::{entropy_bits as shannon_bits, f64_of as count_f64};
 use krapfli::ir::{CompressedMetaBlock, DistanceParams};
 use krapfli::{MetaBlockEnv, SerializeOptions, meta_block_cost};
 pub use plan::{Pass, Passes};
@@ -271,7 +273,40 @@ impl<'a, 'e> Session<'a, 'e> {
                 break;
             }
         }
+        if passes.has(Pass::Literals) && !self.plan.literal_trees.is_empty() {
+            self.literal_clusters()?;
+        }
         Ok(())
+    }
+
+    /// Offers the literal context maps clustered from scratch by Shannon
+    /// cost ([`naive`]) at the plan's multiples of the current tree count.
+    fn literal_clusters(&mut self) -> Result<bool, Error> {
+        let src = category::source(Kind::Literal, &self.streams, &[], 0);
+        let n = src.symbols.len();
+        if n == 0 {
+            return Ok(false);
+        }
+        let layout = category::layout_of(Kind::Literal, &self.best, n)?;
+        let units = engine::unit_hists(&src, &layout)?;
+        let trees = engine::tree_count(&layout.map);
+        let counts: Vec<usize> = self
+            .plan
+            .literal_trees
+            .iter()
+            .map(|&m| m.saturating_mul(trees))
+            .collect();
+        let mut improved = false;
+        for map in naive::maps(&units, &counts)? {
+            let mut cand = self.best.clone();
+            let candidate = engine::Layout {
+                map,
+                ..layout.clone()
+            };
+            category::apply(Kind::Literal, &mut cand, &candidate);
+            improved |= self.offer(cand)?;
+        }
+        Ok(improved)
     }
 
     /// Accepts `candidate` if its exact cost is lower.

@@ -112,6 +112,9 @@ pub(super) struct Plan {
     pub(super) map_aware: bool,
     /// Cluster count below which from-scratch clustering merges globally.
     pub(super) global: usize,
+    /// Literal tree counts, as multiples of the current count, of the
+    /// from-scratch Shannon clustering candidates ([`super::naive`]).
+    pub(super) literal_trees: Vec<usize>,
     /// Enabled sub-passes.
     pub(super) passes: Passes,
     /// Worker threads (at least 1).
@@ -173,6 +176,7 @@ impl Plan {
             dist_top: 2,
             restarts: 0,
             map_aware: true,
+            literal_trees: Vec::new(),
             passes,
             threads: 1,
         }
@@ -195,6 +199,7 @@ impl Plan {
             dist_top: 4,
             restarts: 0,
             map_aware: true,
+            literal_trees: Vec::from([1, 2]),
             passes,
             threads: 1,
         }
@@ -221,6 +226,7 @@ impl Plan {
             dist_top: 12,
             restarts: 2,
             map_aware: true,
+            literal_trees: Vec::from([1, 2, 4]),
             passes,
             threads: 1,
         }
@@ -251,6 +257,7 @@ impl Plan {
             dist_top: 64,
             restarts: 8,
             map_aware: true,
+            literal_trees: Vec::from([1, 2, 4]),
             passes,
             threads: 1,
         }

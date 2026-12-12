@@ -224,26 +224,48 @@ fn time_limit_returns_a_valid_never_larger_output() {
 /// An interrupt (SIGINT, default action) while the optimizer runs leaves no
 /// output and no temporary file behind: the output is only ever renamed into
 /// place when complete.
+///
+/// The child must still be running when the signal arrives. Rather than
+/// trusting one fixed delay, the test polls the child and, if it already
+/// finished (a fast machine or an optimized build), starts over with an input
+/// four times larger.
 #[cfg(unix)]
 #[test]
 fn interrupt_leaves_no_partial_output() {
-    let dir = Scratch::new();
-    let input = dir.write("t", &text(300_000, 6));
-    let out = dir.0.join("t.br");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_krapfli"))
-        .args(["--effort", "10", "--threads", "1", "-o"])
-        .arg(&out)
-        .arg(&input)
-        .spawn()
-        .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1000));
-    let pid = child.id().to_string();
-    let sent = Command::new("kill").args(["-INT", &pid]).status().unwrap();
-    assert!(sent.success());
-    let status = child.wait().unwrap();
-    assert!(!status.success());
-    assert!(!out.exists());
-    assert_eq!(dir.names(), ["t"]);
+    let mut size = 300_000;
+    for _ in 0..4 {
+        let dir = Scratch::new();
+        let input = dir.write("t", &text(size, 6));
+        let out = dir.0.join("t.br");
+        let mut child = Command::new(env!("CARGO_BIN_EXE_krapfli"))
+            .args(["--effort", "10", "--threads", "1", "-o"])
+            .arg(&out)
+            .arg(&input)
+            .spawn()
+            .unwrap();
+        // Let the optimizer start, checking that the child is still busy.
+        let mut finished = false;
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            if child.try_wait().unwrap().is_some() {
+                finished = true;
+                break;
+            }
+        }
+        if finished {
+            size *= 4;
+            continue;
+        }
+        let pid = child.id().to_string();
+        let sent = Command::new("kill").args(["-INT", &pid]).status().unwrap();
+        assert!(sent.success());
+        let status = child.wait().unwrap();
+        assert!(!status.success());
+        assert!(!out.exists());
+        assert_eq!(dir.names(), ["t"]);
+        return;
+    }
+    panic!("the child always finished before it could be interrupted");
 }
 
 #[test]

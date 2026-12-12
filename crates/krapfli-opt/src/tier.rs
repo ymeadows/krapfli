@@ -29,6 +29,12 @@ pub(crate) struct Tier {
     pub(crate) kick: bool,
     /// Effort level of the meta-block structure stage, if it runs.
     pub(crate) structure: Option<u32>,
+    /// Minimum explicit match lengths of the basin restarts per meta-block
+    /// (see [`crate::pipeline`]), tried after the other restarts.
+    pub(crate) basins: &'static [u32],
+    /// Piece counts of the non-greedy meta-block split stage
+    /// ([`crate::meta::split_pieces`]); empty when it does not run.
+    pub(crate) pieces: &'static [usize],
 }
 
 /// The top level of each tier below the last, in increasing order: the
@@ -44,6 +50,18 @@ const PRESETS: [u32; 4] = [1, 5, 10, 100];
 /// points of median for about 40% more CPU. Third tier: one round at the
 /// level-10 parse settings; a second round cost about 7 times quality 11 more
 /// for 0.006 points of median.
+///
+/// Effort 10 recipe (E-006, 27 dev files, CPU of the effort-10 run): the
+/// code-length kick as its restart cost 17% more CPU than a perturbation
+/// restart for 0.008% of bytes, so it starts at the fourth tier. The
+/// K-piece split stage ([`crate::meta::split_pieces`]) gained 0.025%
+/// (`kennedy.xls` 1.4% smaller, no other file) but its statistics screen
+/// passed many mid-size files that it then did not shrink (60% to 80% more
+/// CPU on minified JavaScript and CSS), so it starts at the fourth tier as
+/// well. Basin restarts at minimum match
+/// lengths 8 and 4 gained 0.053% (9 of 27 files, `world-atlas` 2.3%) for 48%
+/// more CPU, and one at length 8 in place of the kick 0.026% for 46%, so they
+/// start at the fourth tier too.
 pub(crate) fn of(level: u32) -> Tier {
     match level {
         0..=1 => Tier {
@@ -53,6 +71,8 @@ pub(crate) fn of(level: u32) -> Tier {
             restarts: 0,
             kick: false,
             structure: None,
+            basins: &[],
+            pieces: &[],
         },
         2..=5 => Tier {
             parse_level: 1,
@@ -61,14 +81,18 @@ pub(crate) fn of(level: u32) -> Tier {
             restarts: 1,
             kick: true,
             structure: None,
+            basins: &[],
+            pieces: &[],
         },
         6..=10 => Tier {
             parse_level: 10,
             entropy_level: 10,
             rounds: 1,
             restarts: 1,
-            kick: true,
+            kick: false,
             structure: Some(10),
+            basins: &[],
+            pieces: &[],
         },
         11..=100 => Tier {
             parse_level: 100,
@@ -77,6 +101,8 @@ pub(crate) fn of(level: u32) -> Tier {
             restarts: 2,
             kick: true,
             structure: Some(100),
+            basins: &[8, 4],
+            pieces: &[4, 8],
         },
         _ => Tier {
             parse_level: level,
@@ -85,6 +111,8 @@ pub(crate) fn of(level: u32) -> Tier {
             restarts: 4,
             kick: true,
             structure: Some(level),
+            basins: &[8, 4],
+            pieces: &[4, 8],
         },
     }
 }
@@ -140,5 +168,21 @@ mod tests {
         assert_eq!(of(11), of(100));
         assert_ne!(of(1), of(5));
         assert_ne!(of(5), of(10));
+    }
+
+    #[test]
+    fn expensive_stages_start_where_measured() {
+        // Up to effort 10: no K-piece splits and no basin restarts; effort
+        // 10 restarts by perturbation.
+        assert!(!of(10).kick);
+        for level in [1, 5, 10] {
+            assert!(of(level).pieces.is_empty() && of(level).basins.is_empty());
+        }
+        // From effort 11: the kick and both basin restarts.
+        for level in [11, 100, 1000] {
+            assert!(of(level).kick);
+            assert_eq!(of(level).basins, [8, 4]);
+            assert_eq!(of(level).pieces, [4, 8]);
+        }
     }
 }
