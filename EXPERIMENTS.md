@@ -219,3 +219,27 @@ CPU, and from 1.95% to 1.99% at effort 10 with CPU rising from about 23x to abou
 architecture inside the Brotli format. The estimated ceiling is about 2.2% to 2.4% median at
 extreme CPU. This estimate comes from dev files and one analysis; it has not been
 independently reviewed.
+
+## E-005: adversarial review of the E-004 ceiling (December 12, 2026)
+
+A separate reviewer tried to refute E-004 on 20 dev files (21 KB to 445 KB) plus 5 larger
+ones, with about 290 pipeline runs. Tools are in `crates/krapfli-opt/examples/`
+(`seed_eval`, `basin_eval`, `ir_check`, `tree_eval`, `split_eval`, `labels_eval`).
+
+**Result.** Not refuted. Taking the best verified stream per file over every experiment
+moves the median from 2.00% to 2.18% over stock `brotli -q 11`. The ceiling estimate of
+about 2.2% to 2.4% stands.
+
+| Attack | Finding | Verdict |
+|---|---|---|
+| 10 alternative seeds through the full pipeline | median 0.06% better than the q11 seed; outliers up to 3.3% (`world-atlas` JSON from a q5 seed) | supports the median claim; shows basin problems on outliers |
+| Repeat-distance chains, more cache labels | chain rewrites gain about 0.015%; 64 labels gain 0 to 0.44% at very high CPU | supports |
+| 2x and 4x literal trees with true header cost | worse on 17 of 20 files; one file gains 0.47% from better clustering | supports |
+| Forced splits into 2, 4, 8 meta-blocks | worse on homogeneous files; `kennedy.xls` gains 1.3% at 8 pieces although 2 pieces lose | supports; split search misses non-greedy splits |
+| Baseline fairness | the C encoder parameter search never beats krapfli effort 10 on any of 105 dev files | supports |
+| Avoidable waste in our streams | no duplicate trees; recoding cached distances as short codes is worse on every file | no bugs |
+
+**Follow-ups worth implementing** (help the tail and the aggregate, not the median):
+split search that tries 4 and 8 pieces directly, basin restarts (minimum copy length 4 and
+8, and a second pass from a q5 or q10 seed at effort 10 and above), and an agglomerative
+literal clustering candidate.
