@@ -2,6 +2,7 @@
 //! in effect at every output position, and the output length.
 
 use super::codes::dictionary_len;
+use crate::checked;
 use crate::types::Error;
 use krapfli::MetaBlockEnv;
 use krapfli::ir::{BlockSplit, Command, CompressedMetaBlock, DistSymbol};
@@ -108,9 +109,9 @@ impl Layout {
         let n = output_len(mb, env, window)?;
         let mut lay = Self {
             n,
-            lit_type: vec![UNSET; n],
-            cmd_type: vec![UNSET; n],
-            dist_type: vec![UNSET; n],
+            lit_type: checked::filled(n, UNSET)?,
+            cmd_type: checked::filled(n, UNSET)?,
+            dist_type: checked::filled(n, UNSET)?,
         };
         let mut lit = SplitCursor::new(&mb.literal_split);
         let mut cmd_cur = SplitCursor::new(&mb.command_split);

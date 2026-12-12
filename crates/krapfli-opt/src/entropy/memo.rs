@@ -69,16 +69,19 @@ pub(super) fn tree_cost<E>(
     hist: &[u32],
     compute: impl FnOnce(&[u32]) -> Result<u64, E>,
 ) -> Result<u64, E> {
-    if let Some(v) = TREES.with(|m| m.borrow().get(hist).copied()) {
+    // A cache that is busy (never the case in practice) just misses.
+    if let Some(v) = TREES.with(|m| m.try_borrow().ok().and_then(|m| m.get(hist).copied())) {
         return Ok(v);
     }
     let v = compute(hist)?;
     TREES.with(|m| {
-        let mut m = m.borrow_mut();
-        if m.len() >= CAPACITY {
-            m.clear();
+        // A cache that is busy (never the case in practice) just skips the store.
+        if let Ok(mut m) = m.try_borrow_mut() {
+            if m.len() >= CAPACITY {
+                m.clear();
+            }
+            m.insert(hist.into(), v);
         }
-        m.insert(hist.into(), v);
     });
     Ok(v)
 }
@@ -183,6 +186,11 @@ impl LayoutMemo {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 mod tests {
     use super::*;
 

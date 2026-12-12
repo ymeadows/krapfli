@@ -8,6 +8,8 @@
 
 use super::engine::{Layout, Source};
 use super::streams::FREE;
+use crate::checked;
+use crate::types::Error;
 
 /// Block-type cost rows of the symbols of a source.
 pub(super) struct Rows<'s> {
@@ -27,20 +29,20 @@ pub(super) struct Rows<'s> {
 impl<'s> Rows<'s> {
     /// Rows for the block types of `layout` under the per-tree tables `table`
     /// (`table[tree * alphabet + sym]`).
-    pub(super) fn new(src: &'s Source<'s>, table: &[f64], layout: &Layout) -> Self {
+    pub(super) fn new(src: &'s Source<'s>, table: &[f64], layout: &Layout) -> Result<Self, Error> {
         let types = layout.num_types.max(1);
         let c = src.contexts();
         let a = src.alphabet.max(1);
         let trees = table.len().checked_div(a).unwrap_or(0).max(1);
-        let mut by_sym = vec![0.0f64; a.saturating_mul(trees)];
-        for (tree, tab) in table.chunks_exact(a).enumerate() {
-            let column = by_sym.iter_mut().skip(tree).step_by(trees);
+        let mut by_sym = checked::filled(a.saturating_mul(trees), 0.0f64)?;
+        for (tree, tab) in checked::chunks_exact(table, a).enumerate() {
+            let column = checked::step_by(by_sym.iter_mut().skip(tree), trees);
             for (x, &v) in column.zip(tab) {
                 *x = v;
             }
         }
         // Units beyond the map use tree 0, like a direct lookup would.
-        let mut by_ctx = vec![0u8; c.saturating_mul(types)];
+        let mut by_ctx = checked::filled(c.saturating_mul(types), 0u8)?;
         for (unit, &tree) in layout.map.iter().enumerate() {
             let (t, ctx) = (
                 unit.checked_div(c).unwrap_or(0),
@@ -57,7 +59,7 @@ impl<'s> Rows<'s> {
             Some((&m, rest)) if rest.iter().all(|&x| x == m) => Some(m),
             _ => None,
         };
-        Self {
+        Ok(Self {
             src,
             by_sym,
             trees,
@@ -65,7 +67,7 @@ impl<'s> Rows<'s> {
             types,
             modes,
             uniform,
-        }
+        })
     }
 
     /// Writes the cost of symbol `i` under every block type into `row`.

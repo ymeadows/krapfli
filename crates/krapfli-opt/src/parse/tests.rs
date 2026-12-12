@@ -1,6 +1,11 @@
 //! Unit tests of the parser entry points: segmented parses, frontiers from a
 //! sliding finder window, empty dictionary words, and model predictions.
 #![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
+#![allow(
     clippy::unwrap_used,
     clippy::arithmetic_side_effects,
     clippy::cast_possible_truncation,

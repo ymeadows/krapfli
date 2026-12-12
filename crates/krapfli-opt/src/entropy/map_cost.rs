@@ -10,17 +10,19 @@
 
 use super::cost::{data_bits, f64_of, var_len_bits};
 use super::kernel::xlog32;
+use crate::checked;
+use crate::types::Error;
 use krapfli::prefix::{MAX_CODE_LEN, encoded_code_cost, optimal_code};
 
 /// Forward move-to-front transform.
 fn move_to_front(values: &[u8]) -> Vec<u8> {
     let mut mtf: [u8; 256] = core::array::from_fn(|i| u8::try_from(i).unwrap_or(0));
-    let mut out = Vec::with_capacity(values.len());
+    let mut out = checked::with_capacity(values.len());
     for &v in values {
         let index = mtf.iter().position(|&x| x == v).unwrap_or(0);
         out.push(u8::try_from(index).unwrap_or(0));
         if let Some(prefix) = mtf.get_mut(..=index) {
-            prefix.rotate_right(1);
+            checked::rotate_right_one(prefix);
         }
     }
     out
@@ -65,8 +67,8 @@ struct Shape {
 }
 
 impl Shape {
-    fn of(values: &[u8]) -> Self {
-        let mut counts = vec![0u32; 256];
+    fn of(values: &[u8]) -> Result<Self, Error> {
+        let mut counts = checked::filled(256, 0u32)?;
         let mut lens: Vec<u32> = Vec::new();
         let mut run = 0u32;
         for &v in values {
@@ -94,18 +96,33 @@ impl Shape {
             }
         }
         let longest = runs.last().map_or(0, |&(l, _)| l);
-        Self {
+        Ok(Self {
             values: counts,
             runs,
             longest,
-        }
+        })
     }
 
     /// Bits of the variant with `rle_max`, or `None` if it cannot be coded
     /// or certainly costs at least `bound`.
-    fn variant(&self, trees: u32, rle_max: u32, bound: u64) -> Option<u64> {
+    fn variant(&self, trees: u32, rle_max: u32, bound: u64) -> Result<Option<u64>, Error> {
         let alphabet = trees.saturating_add(rle_max);
-        let mut hist = vec![0u32; usize::try_from(alphabet).ok()?];
+        let Ok(len) = usize::try_from(alphabet) else {
+            return Ok(None);
+        };
+        let hist = checked::filled(len, 0u32)?;
+        Ok(self.variant_with(hist, trees, rle_max, bound))
+    }
+
+    /// [`Self::variant`] with the zeroed histogram of `trees + rle_max` symbols.
+    fn variant_with(
+        &self,
+        mut hist: Vec<u32>,
+        trees: u32,
+        rle_max: u32,
+        bound: u64,
+    ) -> Option<u64> {
+        let alphabet = trees.saturating_add(rle_max);
         for (v, &c) in self.values.iter().enumerate().skip(1) {
             if c == 0 {
                 continue;
@@ -146,29 +163,34 @@ fn shannon_floor(hist: &[u32]) -> f64 {
 }
 
 /// Exact bits of a context map with `trees` trees, including the `NTREES` field.
-pub(super) fn context_map_bits(map: &[u8], trees: usize) -> u64 {
+pub(super) fn context_map_bits(map: &[u8], trees: usize) -> Result<u64, Error> {
     let ntrees = var_len_bits(trees.saturating_sub(1));
     if trees < 2 {
-        return ntrees;
+        return Ok(ntrees);
     }
     let n = u32::try_from(trees).unwrap_or(256);
     let mtf = move_to_front(map);
     let mut best = u64::MAX;
     for values in [map, mtf.as_slice()] {
-        let shape = Shape::of(values);
+        let shape = Shape::of(values)?;
         let useful = 31u32
             .saturating_sub(shape.longest.max(1).leading_zeros())
             .min(16);
         for rle_max in 0..=useful {
-            if let Some(bits) = shape.variant(n, rle_max, best) {
+            if let Some(bits) = shape.variant(n, rle_max, best)? {
                 best = best.min(bits);
             }
         }
     }
-    ntrees.saturating_add(best)
+    Ok(ntrees.saturating_add(best))
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
@@ -262,7 +284,7 @@ mod tests {
                             }
                         })
                         .collect();
-                    assert_eq!(context_map_bits(&map, trees), naive(&map, trees));
+                    assert_eq!(context_map_bits(&map, trees).unwrap(), naive(&map, trees));
                 }
             }
         }

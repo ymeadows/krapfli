@@ -6,6 +6,7 @@
 //! [`krapfli::meta_block_cost`], never with estimated entropy alone.
 
 mod budget;
+mod checked;
 pub mod dict;
 pub mod entropy;
 pub mod meta;

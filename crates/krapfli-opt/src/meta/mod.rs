@@ -24,6 +24,7 @@ pub mod surgery;
 mod window;
 
 use crate::budget::Budget;
+use crate::checked;
 use crate::parse::{DictMatcher, end_cache, rebase_start_cache};
 use crate::pipeline::{Ctx as BlockCtx, optimize_block, optimize_stream_with, smaller};
 use crate::types::{Effort, Error};
@@ -150,7 +151,7 @@ fn finalize(
     block_ctx: &BlockCtx<'_>,
 ) -> Result<Stream, Error> {
     let mut cache = krapfli::distance::DistanceCache::default().0;
-    let mut meta_blocks = Vec::with_capacity(items.len());
+    let mut meta_blocks = checked::with_capacity(items.len());
     for mut item in items {
         if let MetaBlock::Compressed(mb) = &mut item.block {
             let env = MetaBlockEnv {

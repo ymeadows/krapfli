@@ -11,6 +11,7 @@
 //! cost to the input, and the entropy optimizer can improve it from there.
 
 use super::runs::{Runs, compact_trees, finish_split, num_trees, pick_rows};
+use crate::checked;
 use krapfli::MetaBlockEnv;
 use krapfli::ir::{Command, CompressedMetaBlock, ContextMode, DistSymbol, DistanceParams};
 use krapfli::tables::{INSERT_LENGTH, find_code};
@@ -234,8 +235,8 @@ pub fn split(
         return None;
     }
     let left_len = head_len(mb, at, env)?;
-    let (head, tail) = mb.commands.split_at(at);
-    let lits: u64 = head.iter().map(|c| u64::from(c.insert_len)).sum();
+    let (head, tail) = mb.commands.split_at_checked(at)?;
+    let lits = checked::sum_u64(head.iter().map(|c| u64::from(c.insert_len)))?;
     let dists = head.iter().filter(|c| reads_distance(c)).count();
     let lit_at = usize::try_from(lits).ok()?;
     let (lit_l, lit_r) = mb.literals.split_at_checked(lit_at)?;
@@ -263,6 +264,11 @@ pub fn split(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 mod tests {
     use super::*;
     use krapfli::ir::BlockSplit;

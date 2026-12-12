@@ -40,6 +40,7 @@ mod search;
 mod split;
 mod streams;
 
+use crate::checked;
 use crate::types::{Effort, Error, Outcome};
 use category::Kind;
 use krapfli::ir::{CompressedMetaBlock, DistanceParams};
@@ -210,7 +211,7 @@ fn cost_group(
     env: &MetaBlockEnv<'_>,
 ) -> Result<Vec<Option<u64>>, Error> {
     let mut work = best.clone();
-    let mut costs = Vec::with_capacity(group.len());
+    let mut costs = checked::with_capacity(group.len());
     for layout in group {
         category::apply(kind, &mut work, layout);
         costs.push(if work == *best {
@@ -301,7 +302,7 @@ impl<'a, 'e> Session<'a, 'e> {
         if n == 0 {
             return Ok(false);
         }
-        let incoming = category::layout_of(kind, &self.best, n);
+        let incoming = category::layout_of(kind, &self.best, n)?;
         let candidates = search::candidates(kind, &src, &incoming, &self.plan, &mut self.rng)?;
         // A candidate overwrites every field of its category, so it is the
         // same meta-block whether or not an earlier candidate was accepted:
@@ -310,8 +311,8 @@ impl<'a, 'e> Session<'a, 'e> {
         // candidate equal to the current best cannot be cheaper and is not
         // costed.
         let workers = self.plan.threads.clamp(1, candidates.len().max(1));
-        let per = candidates.len().div_ceil(workers).max(1);
-        let groups: Vec<&[engine::Layout]> = candidates.chunks(per).collect();
+        let per = checked::div_ceil(candidates.len(), workers).max(1);
+        let groups: Vec<&[engine::Layout]> = checked::chunks(&candidates, per).collect();
         let (best, env) = (&self.best, self.env);
         let costs = pool::map(&groups, workers, |group| cost_group(kind, best, group, env))?;
         let mut winner: Option<(usize, u64)> = None;
@@ -343,7 +344,7 @@ impl<'a, 'e> Session<'a, 'e> {
             mb.distance_params = params;
             mb.codes = None;
             if !src.symbols.is_empty() {
-                let incoming = category::layout_of(Kind::Distance, &mb, src.symbols.len());
+                let incoming = category::layout_of(Kind::Distance, &mb, src.symbols.len())?;
                 let switch = category::base_switch(Kind::Distance, &incoming);
                 let cfg = category::config(Kind::Distance, &self.plan, switch);
                 let (layout, _) = category::run(&src, &incoming, &cfg)?;

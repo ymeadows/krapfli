@@ -8,6 +8,8 @@
 //! symbols add `+0.0`, which changes nothing).
 
 use super::cost::{f64_of, f64_of_usize, zero_run_bits};
+use crate::checked;
+use crate::types::Error;
 use krapfli::tables::alphabet_bits;
 use std::sync::OnceLock;
 
@@ -82,10 +84,10 @@ impl Sparse {
     /// The sparse form of `rows` rows of `width` counts in `dense`.
     pub(super) fn of(dense: &[u32], width: usize) -> Self {
         let mut out = Self {
-            starts: vec![0],
+            starts: Vec::from([0]),
             ..Self::default()
         };
-        for row in dense.chunks_exact(width.max(1)) {
+        for row in checked::chunks_exact(dense, width.max(1)) {
             let used = row.iter().enumerate().filter(|&(_, &c)| c != 0);
             for (s, &c) in used {
                 out.syms.push(u32::try_from(s).unwrap_or(u32::MAX));
@@ -114,7 +116,7 @@ impl Sparse {
 /// partial sums never decrease and an abandoned sum would reach `limit` too.
 pub(super) fn dot_below(syms: &[u32], counts: &[u32], table: &[f64], limit: f64) -> Option<f64> {
     let mut sum = 0.0f64;
-    let pairs = syms.chunks(8).zip(counts.chunks(8));
+    let pairs = checked::chunks(syms, 8).zip(checked::chunks(counts, 8));
     for (s8, c8) in pairs {
         for (&s, &c) in s8.iter().zip(c8) {
             let v = usize::try_from(s)
@@ -132,16 +134,16 @@ pub(super) fn dot_below(syms: &[u32], counts: &[u32], table: &[f64], limit: f64)
 }
 
 /// Occupancy mask of `hist`: bit `s` is set when `hist[s] != 0`.
-pub(super) fn mask_of(hist: &[u32]) -> Vec<u64> {
-    let mut out = vec![0u64; hist.len().div_ceil(64)];
-    for (w, chunk) in out.iter_mut().zip(hist.chunks(64)) {
+pub(super) fn mask_of(hist: &[u32]) -> Result<Vec<u64>, Error> {
+    let mut out = checked::filled(checked::div_ceil(hist.len(), 64), 0u64)?;
+    for (w, chunk) in out.iter_mut().zip(checked::chunks(hist, 64)) {
         for (bit, &c) in chunk.iter().enumerate() {
             if c != 0 {
                 *w |= 1u64.wrapping_shl(u32::try_from(bit).unwrap_or(0));
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// `dst |= src`, word by word.
@@ -243,6 +245,11 @@ pub(super) fn estimate_sum(left: &[u32], right: &[u32], lmask: &[u64], rmask: &[
 
 #[cfg(test)]
 #[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
+#[allow(
     clippy::float_cmp,
     clippy::indexing_slicing,
     clippy::excessive_nesting,
@@ -277,7 +284,7 @@ mod tests {
                 };
                 let a = gen_hist();
                 let b = gen_hist();
-                let (ma, mb) = (mask_of(&a), mask_of(&b));
+                let (ma, mb) = (mask_of(&a).unwrap(), mask_of(&b).unwrap());
                 assert_eq!(estimate(&a, &ma), tree_estimate(&a));
                 let sum: Vec<u32> = a.iter().zip(&b).map(|(x, y)| x + y).collect();
                 assert_eq!(estimate_sum(&a, &b, &ma, &mb), tree_estimate(&sum));

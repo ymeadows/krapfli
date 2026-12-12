@@ -9,6 +9,11 @@
 //! overrides), and `PR_FULL=1` to run the whole [`optimize_stream`] instead.
 //! The seed is the stock command line stream (covering window, size hint).
 //! Every result is serialized and decoded back before its size is reported.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "an experiment tool for local runs, not library code; it builds buffers and sorts results directly"
+)]
 
 use krapfli::ir::{CompressedMetaBlock, DistSymbol, MetaBlock, Stream};
 use krapfli::{Limits, MetaBlockEnv, SerializeOptions, meta_block_cost};

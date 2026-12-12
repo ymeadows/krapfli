@@ -15,6 +15,7 @@ use super::memo::{LayoutMemo, ReclusterKey};
 use super::plan::{Pass, Passes};
 use super::split::{renumber, runs, viterbi};
 use super::streams::FREE;
+use crate::checked;
 use crate::types::Error;
 
 /// Contexts of the symbols of a category.
@@ -146,13 +147,13 @@ pub(super) fn evaluate(src: &Source<'_>, layout: &Layout) -> Result<f64, Error> 
     let units = unit_hists(src, layout)?;
     let trees = tree_count(&layout.map);
     let mut bits = 0u64;
-    for h in cluster::tree_hists(&units, &layout.map, trees) {
+    for h in cluster::tree_hists(&units, &layout.map, trees)? {
         if h.iter().any(|&x| x != 0) {
             bits = bits.saturating_add(tree_exact(&h)?);
         }
     }
     if src.has_map() {
-        bits = bits.saturating_add(context_map_bits(&layout.map, trees));
+        bits = bits.saturating_add(context_map_bits(&layout.map, trees)?);
     }
     bits = bits.saturating_add(switch_bits(&runs(&layout.types), layout.num_types)?);
     if matches!(src.ctx, Ctx::Modes(_)) {
@@ -205,15 +206,15 @@ fn recluster_uncached(
         map_aware: cfg.map_aware,
     };
     let mut assign = if scratch {
-        cluster::from_scratch(&units, cfg.batch, cfg.global, rule)
+        cluster::from_scratch(&units, cfg.batch, cfg.global, rule)?
     } else {
         layout.map.clone()
     };
-    cluster::refine(&units, &mut assign, cfg.refine_iters);
-    super::moves::local_search(&units, &mut assign, cfg.move_passes);
-    cluster::merge_trees(&units, &mut assign, rule);
-    cluster::refine(&units, &mut assign, cfg.refine_iters);
-    super::moves::local_search(&units, &mut assign, cfg.move_passes);
+    cluster::refine(&units, &mut assign, cfg.refine_iters)?;
+    super::moves::local_search(&units, &mut assign, cfg.move_passes)?;
+    cluster::merge_trees(&units, &mut assign, rule)?;
+    cluster::refine(&units, &mut assign, cfg.refine_iters)?;
+    super::moves::local_search(&units, &mut assign, cfg.move_passes)?;
     if src.has_map() {
         layout.map = assign;
         return Ok(());
@@ -227,23 +228,23 @@ fn recluster_uncached(
     layout.map = (0..trees)
         .map(|t| u8::try_from(t).unwrap_or(u8::MAX))
         .collect();
-    layout.modes = vec![0; trees];
-    normalize(layout);
+    layout.modes = checked::filled(trees, 0)?;
+    normalize(layout)?;
     Ok(())
 }
 
 /// Renumbers block types in first-occurrence order, dropping unused types
 /// and reordering map rows and modes accordingly; renumbers trees too.
-pub(super) fn normalize(layout: &mut Layout) {
+pub(super) fn normalize(layout: &mut Layout) -> Result<(), Error> {
     let c = layout
         .map
         .len()
         .checked_div(layout.num_types.max(1))
         .unwrap_or(1)
         .max(1);
-    let (n, perm) = renumber(&mut layout.types, 256);
-    let mut map = vec![0u8; n.saturating_mul(c)];
-    let mut modes = vec![0u8; n];
+    let (n, perm) = renumber(&mut layout.types);
+    let mut map = checked::filled(n.saturating_mul(c), 0u8)?;
+    let mut modes = checked::filled(n, 0u8)?;
     for (old, new) in perm.iter().enumerate() {
         let Some(new) = new.map(usize::from) else {
             continue;
@@ -253,7 +254,7 @@ pub(super) fn normalize(layout: &mut Layout) {
             .get(old.saturating_mul(c)..old.saturating_add(1).saturating_mul(c));
         let dst = map.get_mut(new.saturating_mul(c)..new.saturating_add(1).saturating_mul(c));
         if let (Some(s), Some(d)) = (src, dst) {
-            d.copy_from_slice(s);
+            checked::copy_exact(d, s);
         }
         if let (Some(m), Some(d)) = (layout.modes.get(old), modes.get_mut(new)) {
             *d = *m;
@@ -263,28 +264,29 @@ pub(super) fn normalize(layout: &mut Layout) {
     layout.modes = modes;
     layout.map = map;
     cluster::compact(&mut layout.map);
+    Ok(())
 }
 
 /// Per-tree `-log2 p` tables, flattened.
-pub(super) fn tables(units: &Units, map: &[u8]) -> Vec<f64> {
+pub(super) fn tables(units: &Units, map: &[u8]) -> Result<Vec<f64>, Error> {
     let trees = tree_count(map);
     let a = units.alphabet.max(1);
-    let mut out = vec![0.0f64; trees.saturating_mul(a)];
-    for (h, o) in cluster::tree_hists(units, map, trees)
+    let mut out = checked::filled(trees.saturating_mul(a), 0.0f64)?;
+    for (h, o) in cluster::tree_hists(units, map, trees)?
         .iter()
-        .zip(out.chunks_exact_mut(a))
+        .zip(checked::chunks_exact_mut(&mut out, a))
     {
         bit_table(h, o);
     }
-    out
+    Ok(out)
 }
 
 /// Re-splits blocks with the current trees and a switch cost of `switch` bits.
 /// Returns whether the split changed.
 pub(super) fn resplit(src: &Source<'_>, layout: &mut Layout, switch: f64) -> Result<bool, Error> {
     let units = unit_hists(src, layout)?;
-    let table = tables(&units, &layout.map);
-    let rows = super::rows::Rows::new(src, &table, layout);
+    let table = tables(&units, &layout.map)?;
+    let rows = super::rows::Rows::new(src, &table, layout)?;
     let fill = |i: usize, row: &mut [f64]| rows.fill(i, row);
     let Some(types) = viterbi(src.symbols.len(), layout.num_types, switch, fill)? else {
         return Ok(false);
@@ -293,7 +295,7 @@ pub(super) fn resplit(src: &Source<'_>, layout: &mut Layout, switch: f64) -> Res
         return Ok(false);
     }
     layout.types = types;
-    normalize(layout);
+    normalize(layout)?;
     Ok(true)
 }
 
@@ -421,6 +423,11 @@ fn consider(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 #[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
@@ -433,7 +440,7 @@ mod tests {
             modes: vec![1, 0, 3],
             map: vec![5, 5, 9, 9, 7, 7, 4, 4, 1, 1, 2, 2],
         };
-        normalize(&mut l);
+        normalize(&mut l).unwrap();
         assert_eq!(l.types, vec![0, 0, 1, 1]);
         assert_eq!(l.num_types, 2);
         assert_eq!(l.modes, vec![3, 1]);

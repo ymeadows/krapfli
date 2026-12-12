@@ -188,13 +188,15 @@ fuzz/Cargo.lock (cargo-fuzz and libfuzzer-sys) was not audited by this baseline.
 scripts/check.sh                      # whole gate; SKIP_<STEP>=1 or ONLY="fmt clippy" to select
 scripts/coverage.sh                   # coverage with thresholds; WARN_ONLY=1 to measure only
 python3 scripts/check_mutants.py mutants.out/outcomes.json --warn-only --list-missed
-python3 scripts/lint_canary.py        # CANARY_PROPOSED=1 also checks docs/proposed-clippy-disallowed.toml
+python3 scripts/lint_canary.py
 ```
 
-## 7. Proposed clippy disallowed lists
+## 7. Clippy disallowed lists
 
-See docs/proposed-clippy-disallowed.toml (not applied). Number of existing call sites each entry
-would flag, measured by running clippy with the list in a scratch copy of the workspace.
+The lists are applied: `disallowed-methods` and `disallowed-macros` in `clippy.toml`, denied through
+`all = "deny"` in `[workspace.lints.clippy]`. The table below is the December 11, 2026 measurement
+made before the migration: the number of existing call sites each entry would flag, measured by
+running clippy with the list in a scratch copy of the workspace.
 `--lib --bins` is the non-test count (what a gate over library and binary targets would see);
 `--all-targets` also counts tests, examples, and benches. Totals: 145 non-test, 394 all targets.
 
@@ -222,10 +224,19 @@ Test-only (all-targets minus non-test): `slice::concat` 4, `slice::windows` 4, `
 add up to 145 sites. None of the other entries in the proposed file flag anything today.
 By crate (non-test): krapfli-opt 104, krapfli 28, krapfli-cli 11, krapfli-cref 2, krapfli-lz 0.
 
-Migration status (December 12, 2026): every entry of the proposed file is in
-docs/clippy-disallowed.patch, not yet applied to clippy.toml. krapfli, krapfli-lz, krapfli-cli,
-krapfli-cref, and krapfli-verified pass `clippy --all-targets -D warnings` with it: their non-test
-call sites (re-counted on that date: krapfli 47, krapfli-cli 10, krapfli-cref 2, krapfli-lz 2,
-krapfli-verified 0) now go through each crate's `src/checked.rs`, and test code carries a reasoned
-`#[allow]`. Still pending: krapfli-opt, with 116 non-test sites on that date. The patch file says
-how to apply the lists once krapfli-opt is migrated or suppressed.
+Final state (December 12, 2026): every entry is applied in `clippy.toml` and
+`cargo clippy --workspace --all-targets -- -D warnings` passes with it. Each crate's non-test code
+goes through its `src/checked.rs` (krapfli, krapfli-cli, krapfli-cref, krapfli-lz, krapfli-opt;
+krapfli-verified has no call sites): fallible allocation (`try_reserve_exact`, reported as the
+crate's allocation error), checked sums and division, chunk helpers that cannot see a zero size,
+and total-order sorts. A disallowed call that remains lives in `checked.rs` only, behind a check
+that rules out its panic condition, with the reason in its `#[allow]`. krapfli-opt was migrated
+last: 116 non-test sites (118 clippy diagnostics, `--lib`) became 10 narrowly allowed calls in
+crates/krapfli-opt/src/checked.rs (`copy_from_slice`, `Vec::insert`, `rotate_right`, the four
+chunk methods, `step_by`, `sort_by`, `sort_unstable_by`, each behind its guard); the worker pool now
+uses `thread::Builder::spawn_scoped` (a refused thread is an error, or fewer workers), and the
+`debug_assert!` that was always true was dropped. Test modules, integration tests, and examples
+that existed at that date carry a reasoned file-level or module-level
+`#[allow(clippy::disallowed_methods, clippy::disallowed_macros, reason = "...")]`; the output of the
+optimizer is byte-identical before and after. New examples must carry the same allow or use the
+`checked` helpers.

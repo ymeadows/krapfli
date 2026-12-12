@@ -10,6 +10,11 @@
 //! 1 only), and `meta` (everything, the default). Every result is serialized
 //! with default options and decoded back before its size is reported.
 //! Files run on up to `META_EVAL_THREADS` threads (default 1, at most 4).
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "an experiment tool for local runs, not library code; it builds buffers and sorts results directly"
+)]
 
 use krapfli::Limits;
 use krapfli::ir::{MetaBlock, Stream};

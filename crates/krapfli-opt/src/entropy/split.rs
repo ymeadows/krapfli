@@ -2,6 +2,7 @@
 //! with a constant switch cost, plus helpers to convert between per-symbol
 //! type labels and block splits.
 
+use crate::checked;
 use crate::types::Error;
 use krapfli::ir::BlockSplit;
 
@@ -27,33 +28,29 @@ where
     if num_types == 0 || num_types > 256 || n == 0 {
         return Ok(None);
     }
-    let words = num_types.div_ceil(64);
+    let words = checked::div_ceil(num_types, 64);
     let Some(cells) = n.checked_mul(words) else {
         return Ok(None);
     };
     if cells.saturating_mul(64) > MAX_DECISION_BITS {
         return Ok(None);
     }
-    let mut switched: Vec<u64> = Vec::new();
-    switched
-        .try_reserve_exact(cells)
-        .map_err(|_| Error::AllocationFailed)?;
-    switched.resize(cells, 0);
+    let mut switched = checked::filled(cells, 0u64)?;
     let mut best_prev: Vec<u8> = Vec::new();
     best_prev
         .try_reserve_exact(n)
         .map_err(|_| Error::AllocationFailed)?;
-    let mut acc = vec![0.0f64; num_types];
-    let mut row = vec![0.0f64; num_types];
+    let mut acc = checked::filled(num_types, 0.0f64)?;
+    let mut row = checked::filled(num_types, 0.0f64)?;
     let (mut min_t, mut min) = (0usize, 0.0f64);
-    for (i, bits) in switched.chunks_exact_mut(words).enumerate() {
+    for (i, bits) in checked::chunks_exact_mut(&mut switched, words).enumerate() {
         best_prev.push(u8::try_from(min_t).unwrap_or(0));
         fill(i, &mut row);
         let threshold = if i == 0 { f64::INFINITY } else { min + switch };
         (min_t, min) = step(&mut acc, &row, threshold, min, bits);
     }
     let mut t = min_t;
-    let mut out = vec![0u8; n];
+    let mut out = checked::filled(n, 0u8)?;
     for i in (0..n).rev() {
         if let Some(o) = out.get_mut(i) {
             *o = u8::try_from(t).unwrap_or(0);
@@ -73,7 +70,9 @@ fn step(acc: &mut [f64], row: &[f64], threshold: f64, min: f64, bits: &mut [u64]
     if acc.len() < 16 {
         return step_scalar(acc, row, threshold, min, bits);
     }
-    let lanes = acc.chunks_mut(64).zip(row.chunks(64)).zip(bits.iter_mut());
+    let lanes = checked::chunks_mut(acc, 64)
+        .zip(checked::chunks(row, 64))
+        .zip(bits.iter_mut());
     for ((a64, r64), word) in lanes {
         let mut flags = [0u8; 64];
         for ((a, &r), f) in a64.iter_mut().zip(r64).zip(&mut flags) {
@@ -168,9 +167,9 @@ fn get_bit(row: &[u64], t: usize) -> bool {
 }
 
 /// Relabels types in first-occurrence order. Returns the number of types
-/// used and `old -> new` (`None` for unused types).
-pub(super) fn renumber(types: &mut [u8], num_types: usize) -> (usize, Vec<Option<u8>>) {
-    let mut map: Vec<Option<u8>> = vec![None; num_types.max(1)];
+/// used and `old -> new` (`None` for unused types), indexed by the old type.
+pub(super) fn renumber(types: &mut [u8]) -> (usize, [Option<u8>; 256]) {
+    let mut map = [None; 256];
     let mut next = 0u8;
     let mut used = 0usize;
     for t in types.iter_mut() {
@@ -213,7 +212,7 @@ pub(super) fn to_split(types: &[u8], num_types: usize) -> BlockSplit {
 
 /// Per-symbol types of a block split covering `n` symbols.
 pub(super) fn from_split(split: &BlockSplit, n: usize) -> Vec<u8> {
-    let mut out = Vec::with_capacity(n);
+    let mut out = checked::with_capacity(n);
     for (&t, &len) in split.types.iter().zip(&split.lengths) {
         let len = usize::try_from(len).unwrap_or(0);
         out.extend(core::iter::repeat_n(t, len));
@@ -223,6 +222,11 @@ pub(super) fn from_split(split: &BlockSplit, n: usize) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 #[allow(clippy::arithmetic_side_effects, clippy::cast_precision_loss)]
 mod tests {
     use super::*;
@@ -261,9 +265,9 @@ mod tests {
     #[test]
     fn helpers() {
         let mut t = vec![2, 2, 0, 2, 1];
-        let (n, map) = renumber(&mut t, 3);
+        let (n, map) = renumber(&mut t);
         assert_eq!((n, t.clone()), (3, vec![0, 0, 1, 0, 2]));
-        assert_eq!(map, vec![Some(1), Some(2), Some(0)]);
+        assert_eq!(map[..4], [Some(1), Some(2), Some(0), None]);
         let s = to_split(&t, n);
         assert_eq!(s.lengths, vec![2, 1, 1, 1]);
         assert_eq!(from_split(&s, 5), t);

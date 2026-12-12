@@ -9,6 +9,11 @@
 //! the start and of each variant (the best over the rounds), summed over
 //! the meta-blocks, so the quality of the fixed point can be judged.
 #![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "an experiment tool for local runs, not library code; it builds buffers and sorts results directly"
+)]
+#![allow(
     clippy::print_stdout,
     clippy::print_stderr,
     reason = "a command-line measurement tool"

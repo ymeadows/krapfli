@@ -7,10 +7,9 @@ the repo clippy.toml, and fails if any snippet does not trigger the lint named o
 toolchain bump or a lint-table edit.
 
 Snippets in scripts/lint_canary/disallowed/ test the clippy `disallowed-methods` and
-`disallowed-macros` lists. They are checked only when the active clippy config has them: the
-repo clippy.toml, or docs/proposed-clippy-disallowed.toml when CANARY_PROPOSED=1.
+`disallowed-macros` lists. They are checked when the repo clippy.toml has the lists.
 
-Usage: lint_canary.py [REPO_ROOT]    (env: CARGO_TARGET_DIR, CANARY_PROPOSED=1)
+Usage: lint_canary.py [REPO_ROOT]    (env: CARGO_TARGET_DIR)
 """
 import json
 import os
@@ -40,11 +39,7 @@ def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     canary = root / "scripts" / "lint_canary"
     clippy_toml = (root / "clippy.toml").read_text() if (root / "clippy.toml").exists() else ""
-    proposed = root / "docs" / "proposed-clippy-disallowed.toml"
     use_disallowed = "disallowed-methods" in clippy_toml
-    if not use_disallowed and os.environ.get("CANARY_PROPOSED") == "1" and proposed.exists():
-        clippy_toml += "\n" + proposed.read_text()
-        use_disallowed = True
 
     snippets = sorted(canary.glob("*.rs"))
     if use_disallowed:

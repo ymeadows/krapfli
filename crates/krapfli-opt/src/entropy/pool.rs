@@ -46,13 +46,22 @@ where
         }
     };
     let mut slots: Vec<Option<Result<R, Error>>> = (0..items.len()).map(|_| None).collect();
-    let finished: Vec<_> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers).map(|_| scope.spawn(work)).collect();
-        handles
+    let finished = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            // Workers drain one shared counter, so fewer workers than asked
+            // for (the OS refused a thread) give the same results.
+            match std::thread::Builder::new().spawn_scoped(scope, work) {
+                Ok(handle) => handles.push(handle),
+                Err(_) if handles.is_empty() => return Err(Error::AllocationFailed),
+                Err(_) => break,
+            }
+        }
+        Ok(handles
             .into_iter()
             .map(std::thread::ScopedJoinHandle::join)
-            .collect()
-    });
+            .collect::<Vec<_>>())
+    })?;
     for part in finished {
         let part = part.map_err(|_| Error::InvariantViolated("worker panicked"))?;
         for (i, r) in part {

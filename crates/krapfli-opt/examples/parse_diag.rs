@@ -9,6 +9,11 @@
 //! prefix codes, context maps, block switches), literals, commands (symbols
 //! and extra bits), and distances (symbols and extra bits). Every result is
 //! serialized and decoded back before its size is reported.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "an experiment tool for local runs, not library code; it builds buffers and sorts results directly"
+)]
 
 use krapfli::ir::{MetaBlock, Stream};
 use krapfli::{CostBreakdown, Limits, MetaBlockEnv, SerializeOptions, meta_block_cost};

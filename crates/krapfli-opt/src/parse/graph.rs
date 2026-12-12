@@ -2,6 +2,7 @@
 //! known arrival with a distinct distance cache, plus the start queue.
 
 use super::codes::cache_hash;
+use crate::checked;
 use crate::types::Error;
 
 /// Marker for "no label".
@@ -288,28 +289,38 @@ pub(super) struct StartQueue {
 }
 
 impl StartQueue {
-    pub(super) fn new(k: usize) -> Self {
-        Self {
-            entries: Vec::with_capacity(k.saturating_add(1)),
+    pub(super) fn new(k: usize) -> Result<Self, Error> {
+        let mut entries = Vec::new();
+        entries
+            .try_reserve_exact(k.saturating_add(1))
+            .map_err(|_| Error::AllocationFailed)?;
+        Ok(Self {
+            entries,
             k: k.max(1),
-        }
+        })
     }
 
     pub(super) fn entries(&self) -> &[Start] {
         &self.entries
     }
 
-    pub(super) fn push(&mut self, s: Start) {
+    pub(super) fn push(&mut self, s: Start) -> Result<(), Error> {
         let at = self.entries.partition_point(|e| e.costdiff <= s.costdiff);
         if at >= self.k {
-            return;
+            return Ok(());
         }
-        self.entries.insert(at, s);
+        checked::insert(&mut self.entries, at, s)?;
         self.entries.truncate(self.k);
+        Ok(())
     }
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
@@ -368,7 +379,7 @@ mod tests {
 
     #[test]
     fn queue_keeps_best() {
-        let mut q = StartQueue::new(2);
+        let mut q = StartQueue::new(2).unwrap();
         for (i, c) in [3.0, 1.0, 2.0, 0.5].iter().enumerate() {
             q.push(Start {
                 cost: *c,
@@ -378,7 +389,8 @@ mod tests {
                 node: i,
                 cache: [0; 4],
                 cmd_type: 0,
-            });
+            })
+            .unwrap();
         }
         let got: Vec<f64> = q.entries().iter().map(|s| s.costdiff).collect();
         assert_eq!(got, vec![0.5, 1.0]);

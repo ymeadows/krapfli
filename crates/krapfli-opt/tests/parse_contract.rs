@@ -1,5 +1,10 @@
 //! Contract tests of the optimal re-parser on random and crafted meta-blocks.
 #![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
+#![allow(
     missing_docs,
     clippy::unwrap_used,
     clippy::arithmetic_side_effects,

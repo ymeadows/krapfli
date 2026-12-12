@@ -2,6 +2,7 @@
 //! by translating the block splits and context maps of the original by position.
 
 use super::layout::Layout;
+use crate::checked;
 use crate::types::Error;
 use krapfli::ir::{BlockSplit, Command, CompressedMetaBlock, DistSymbol};
 
@@ -39,11 +40,11 @@ impl Runs {
     /// of every new type.
     fn compact(self) -> (BlockSplit, Vec<u8>) {
         if self.types.is_empty() {
-            return (BlockSplit::single(0), vec![0]);
+            return (BlockSplit::single(0), Vec::from([0]));
         }
         let mut new_of = [u8::MAX; 256];
         let mut olds: Vec<u8> = Vec::new();
-        let mut types = Vec::with_capacity(self.types.len());
+        let mut types = checked::with_capacity(self.types.len());
         for &t in &self.types {
             let slot = new_of.get_mut(usize::from(t));
             let id = match slot {
@@ -70,7 +71,7 @@ impl Runs {
 
 /// Rows `old` of a context map with `width` entries per block type, in order.
 fn remap_rows(map: &[u8], width: usize, olds: &[u8]) -> Result<Vec<u8>, Error> {
-    let mut out = Vec::with_capacity(olds.len().saturating_mul(width));
+    let mut out = checked::with_capacity(olds.len().saturating_mul(width));
     for &old in olds {
         let lo = usize::from(old).saturating_mul(width);
         let row = map
@@ -93,7 +94,7 @@ pub(super) fn assemble(
     let mut lit = Runs::default();
     let mut cmd = Runs::default();
     let mut dist = Runs::default();
-    let mut literals = Vec::with_capacity(bytes.len());
+    let mut literals = checked::with_capacity(bytes.len());
     for p in plan {
         let ins = usize::try_from(p.cmd.insert_len).map_err(|_| Error::InvariantViolated("ins"))?;
         let copy_at = p.start.saturating_add(ins);

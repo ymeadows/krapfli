@@ -7,6 +7,7 @@
 //! unused types dropped, adjacent blocks of equal type joined, and labels
 //! beyond the 256 allowed folded onto the last one.
 
+use crate::checked;
 use krapfli::ir::BlockSplit;
 
 /// Largest number of block types or prefix trees of one category.
@@ -46,7 +47,7 @@ impl Runs {
     /// Total number of symbols covered.
     #[cfg(test)]
     pub(super) fn total(&self) -> u64 {
-        self.lengths.iter().map(|&l| u64::from(l)).sum()
+        crate::checked::sum_u64_saturating(self.lengths.iter().map(|&l| u64::from(l)))
     }
 
     /// Removes the last symbol (and its block if it becomes empty).
@@ -143,7 +144,7 @@ fn label_of(old_of_new: &mut Vec<u16>, old: u16) -> u8 {
 /// Rows of a wide context map (rows of `width` entries, one per wide type)
 /// for the new types `old_of_new`. Missing rows are filled with tree 0.
 pub(super) fn pick_rows(map: &[u16], width: usize, old_of_new: &[u16]) -> Vec<u16> {
-    let mut out = Vec::with_capacity(old_of_new.len().saturating_mul(width));
+    let mut out = checked::with_capacity(old_of_new.len().saturating_mul(width));
     for &old in old_of_new {
         let start = usize::from(old).saturating_mul(width);
         let row = map.get(start..start.saturating_add(width));
@@ -170,6 +171,11 @@ pub(super) fn num_trees(map: &[u8]) -> u16 {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 mod tests {
     use super::*;
 

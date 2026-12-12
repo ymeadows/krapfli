@@ -2,6 +2,7 @@
 //! (real optimal codes, real header encodings) for comparing candidates.
 
 use super::invalid;
+use crate::checked;
 use crate::types::Error;
 use krapfli::ir::PrefixCode;
 use krapfli::prefix::{MAX_CODE_LEN, encoded_code_cost, optimal_code, smooth_for_rle, symbol_cost};
@@ -144,8 +145,8 @@ pub(super) fn switch_bits(runs: &[(u8, u32)], num_types: usize) -> Result<u64, E
         return Ok(header);
     }
     let n = u32::try_from(num_types).map_err(|_| invalid("types"))?;
-    let mut types = vec![0u32; num_types.saturating_add(2)];
-    let mut counts = vec![0u32; NUM_BLOCK_LENGTH_SYMBOLS];
+    let mut types = checked::filled(num_types.saturating_add(2), 0u32)?;
+    let mut counts = checked::filled(NUM_BLOCK_LENGTH_SYMBOLS, 0u32)?;
     let mut extra = 0u64;
     let mut ring = [1u32, 0u32];
     for (i, &(t, len)) in runs.iter().enumerate() {
@@ -184,7 +185,7 @@ fn bump(hist: &mut [u32], s: usize) {
 /// Per-symbol cost table (`-log2 p`) of `hist`; unseen symbols cost
 /// `log2(total) + 2` as in the reference block splitter.
 pub(super) fn bit_table(hist: &[u32], out: &mut [f64]) {
-    let total: u64 = hist.iter().map(|&c| u64::from(c)).sum();
+    let total = checked::sum_u64_saturating(hist.iter().map(|&c| u64::from(c)));
     let log_total = if total == 0 {
         0.0
     } else {
@@ -200,6 +201,11 @@ pub(super) fn bit_table(hist: &[u32], out: &mut [f64]) {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 #[allow(clippy::arithmetic_side_effects, clippy::float_cmp)]
 mod tests {
     use super::*;
@@ -211,7 +217,7 @@ mod tests {
         assert_eq!(var_len_bits(0), 1);
         assert_eq!(var_len_bits(1), 4);
         assert_eq!(var_len_bits(255), 11);
-        assert_eq!(context_map_bits(&[0; 64], 1), 1);
+        assert_eq!(context_map_bits(&[0; 64], 1).unwrap(), 1);
         let mut t = [0.0; 3];
         bit_table(&[2, 2, 0], &mut t);
         assert_eq!(t, [1.0, 1.0, 4.0]);

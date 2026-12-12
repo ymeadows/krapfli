@@ -6,6 +6,7 @@
 //! are offered as meta-block cuts too, as the command index at or after each
 //! boundary.
 
+use crate::checked;
 use krapfli::ir::{BlockSplit, Command, CompressedMetaBlock, DistSymbol};
 
 /// Symbol counts at which the blocks of `split` end (all but the last).
@@ -27,7 +28,7 @@ fn reads_distance(cmd: &Command) -> bool {
 
 /// For each command index, the literals and distance symbols before it.
 fn prefix_counts(mb: &CompressedMetaBlock) -> Vec<(u64, u64)> {
-    let mut out = Vec::with_capacity(mb.commands.len());
+    let mut out = checked::with_capacity(mb.commands.len());
     let (mut lits, mut dists) = (0u64, 0u64);
     for cmd in &mb.commands {
         out.push((lits, dists));
@@ -79,6 +80,11 @@ fn thin(all: &[usize], count: usize) -> Vec<usize> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
 mod tests {
     use super::*;
     use krapfli::ir::{ContextMode, DistanceParams};

@@ -1,5 +1,10 @@
 //! Shared helpers of the parser tests.
 #![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
+#![allow(
     dead_code,
     clippy::unwrap_used,
     clippy::arithmetic_side_effects,

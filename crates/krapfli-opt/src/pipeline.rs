@@ -13,6 +13,7 @@
 //! about 5 times larger).
 
 use crate::budget::Budget;
+use crate::checked;
 use crate::dict::DictIndex;
 use crate::entropy::{exact_bits, optimize_entropy};
 use crate::meta::Stages;
@@ -178,7 +179,7 @@ fn keep_restructured(best: Stream, restructured: Result<Stream, Error>) -> Resul
 /// Exact serialized size of `stream` in bytes (default serializer options).
 fn bytes(stream: &Stream) -> Result<u64, Error> {
     let bits = stream_bits(stream, &SerializeOptions::default())?;
-    Ok(bits.div_ceil(8))
+    Ok(checked::bytes_for_bits(bits))
 }
 
 /// The smaller of two streams by exact serialized size (`a` on a tie).

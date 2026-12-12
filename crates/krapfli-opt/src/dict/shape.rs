@@ -10,6 +10,7 @@ use krapfli::dictionary::MAX_WORD_LEN;
 use krapfli::transform::{self, NUM_TRANSFORMS};
 
 use crate::Error;
+use crate::checked;
 
 /// Number of body operation codes.
 pub(super) const NUM_OPS: usize = 21;
@@ -51,7 +52,7 @@ pub(super) struct Affix {
 impl Affix {
     fn new(s: &[u8]) -> Option<Self> {
         let mut bytes = [0u8; AFFIX_CAP];
-        bytes.get_mut(..s.len())?.copy_from_slice(s);
+        checked::copy_exact(bytes.get_mut(..s.len())?, s)?;
         Some(Self {
             bytes,
             len: u8::try_from(s.len()).ok()?,
@@ -221,8 +222,9 @@ impl Tables {
                 self.suffixes.push((shape.suffix, bit(id)));
             }
         }
-        self.suffixes
-            .sort_unstable_by(|a, b| a.0.as_slice().cmp(b.0.as_slice()));
+        checked::sort_unstable_by_total(&mut self.suffixes, |a, b| {
+            a.0.as_slice().cmp(b.0.as_slice())
+        });
         for (i, (affix, _)) in (0u8..).zip(&self.suffixes) {
             let first = affix.as_slice().first().copied().unwrap_or(0);
             let Some(range) = self.suffix_ranges.get_mut(usize::from(first)) else {
@@ -309,7 +311,7 @@ impl Tables {
             .checked_sub(usize::try_from(shape.suffix.len()).ok()?)?;
         let body = bytes.get(start..end)?;
         let mut buf = [0u8; MAX_BODY_LEN];
-        buf.get_mut(..body.len())?.copy_from_slice(body);
+        checked::copy_exact(buf.get_mut(..body.len())?, body)?;
         Some((buf, body.len()))
     }
 

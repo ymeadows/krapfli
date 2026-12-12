@@ -1,6 +1,11 @@
 //! End-to-end validation: streams built from dictionary matches decode to the
 //! input both in the krapfli interpreter and in the reference decoder.
 #![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
+)]
+#![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
