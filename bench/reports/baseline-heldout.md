@@ -10,7 +10,7 @@
 
 | encoder | version | description |
 |---|---|---|
-| `ref-q11` | `2c53f0edc53641ce` | Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 22 (stock defaults) |
+| `ref-q11` | `2c53f0edc53641ce` | Unmodified Google Brotli v1.2.1 CLI, quality 11, library default window (lgwin 22) |
 | `ref-q11-w24` | `5a3b9f8af18c7a0a` | Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 24 |
 | `rust-brotli-q11` | `bcc008b336b87f84` | dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 22 |
 | `rust-brotli-q11-w24` | `f4677f150501268a` | dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 24 |

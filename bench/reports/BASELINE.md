@@ -17,7 +17,7 @@ results are `bench/results/baseline-{dev,heldout}-{ref,search}.json` (CSV beside
 Aggregate compressed bytes over the files of each split (enwik8 excluded; see the end for
 it). Gain is relative to `ref-q11`; positive means smaller.
 
-| split | files | original bytes | `ref-q11` (stock, lgwin 22) | `ref-q11-w24` | `ref-best` (quick grid) |
+| split | files | original bytes | `ref-q11` (library default, lgwin 22) | `ref-q11-w24` | `ref-best` (quick grid) |
 |---|---:|---:|---:|---:|---:|
 | dev | 105 | 196,405,598 | 44,765,713 | 44,372,067 (+0.879%) | 44,194,536 (+1.276%) |
 | heldout | 72 | 178,553,132 | 35,722,764 | 35,196,002 (+1.475%) | 35,044,201 (+1.900%) |
@@ -64,7 +64,7 @@ is +0.17% (dev) and +0.14% (heldout), with a long tail (best single files: 7.1%,
 
 | encoder | version | description |
 |---|---|---|
-| `ref-q11` | `2c53f0edc53641ce` | Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 22 (stock defaults) |
+| `ref-q11` | `2c53f0edc53641ce` | Unmodified Google Brotli v1.2.1 CLI, quality 11, library default window (lgwin 22) |
 | `ref-q11-w24` | `5a3b9f8af18c7a0a` | Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 24 |
 | `rust-brotli-q11` | `bcc008b336b87f84` | dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 22 |
 | `rust-brotli-q11-w24` | `f4677f150501268a` | dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 24 |
@@ -147,7 +147,7 @@ Each cell is `aggregate gain over baseline (median per-file gain)`; the second t
 
 | encoder | version | description |
 |---|---|---|
-| `ref-q11` | `2c53f0edc53641ce` | Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 22 (stock defaults) |
+| `ref-q11` | `2c53f0edc53641ce` | Unmodified Google Brotli v1.2.1 CLI, quality 11, library default window (lgwin 22) |
 | `ref-q11-w24` | `5a3b9f8af18c7a0a` | Unmodified Google Brotli v1.2.1 CLI, quality 11, lgwin 24 |
 | `rust-brotli-q11` | `bcc008b336b87f84` | dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 22 |
 | `rust-brotli-q11-w24` | `f4677f150501268a` | dropbox/rust-brotli 9.1.5 CLI, quality 11, lgwin 24 |

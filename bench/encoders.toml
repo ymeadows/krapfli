@@ -27,11 +27,11 @@ description = "dropbox/rust-brotli 9.1.5 CLI, experimental quality 9.5x"
 # cmd = "{root}/third_party/build/krapfli-snap1 {in} -o {out}"
 # description = "krapfli working tree"
 
-# This project's encoder. Effort 1 uses a single seed (reference quality 11, lgwin 22), so
+# Frozen snapshot of this project's encoder (predates the stock-CLI baseline). Effort 1 uses a single seed (reference quality 11, lgwin 22), so
 # its gain over ref-q11 is purely algorithmic. Higher efforts add seeds with other windows.
 [encoders.krapfli-e1]
 cmd = "{root}/third_party/build/krapfli-snap1 --effort 1 --threads 1 --force -o {out} {in}"
-description = "krapfli working tree, effort 1, single q11 lgwin 22 seed"
+description = "krapfli working tree, effort 1, single q11 lgwin 22 seed (frozen snapshot, predates the stock CLI baseline)"
 
 [encoders.krapfli-e10]
 cmd = "{root}/third_party/build/krapfli-snap1 --effort 10 --threads 1 --force -o {out} {in}"
@@ -40,3 +40,13 @@ description = "krapfli working tree, effort 10"
 [encoders.krapfli-e10-w22]
 cmd = "{root}/third_party/build/krapfli-snap1 --effort 10 --lgwin 22 --threads 1 --force -o {out} {in}"
 description = "krapfli working tree, effort 10, windows capped at 22 bits"
+
+# Working-tree build (cargo build --release -p krapfli-cli). Seed 0 is the stock `brotli -q 11`
+# command line (size-derived window, size hint), so it is never larger than ref-q11-cli.
+[encoders.krapfli-wt-e1]
+cmd = "{root}/target/release/krapfli --effort 1 --threads 1 --force -o {out} {in}"
+description = "krapfli release build from the working tree, effort 1"
+
+[encoders.krapfli-wt-e10]
+cmd = "{root}/target/release/krapfli --effort 10 --threads 1 --force -o {out} {in}"
+description = "krapfli release build from the working tree, effort 10"
