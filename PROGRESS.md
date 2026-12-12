@@ -28,22 +28,43 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
   dev ref-q11 44,765,713; ref-q11-w24 44,372,067; ref-best 44,194,536.
   heldout ref-q11 35,722,764; ref-q11-w24 35,196,002; ref-best 35,044,201.
 
-## In flight (uncommitted, crates/krapfli-opt and fuzz/)
+## Results so far (see EXPERIMENTS.md E-001, docs/AUDIT_E001.md)
 
-- src/dict/: static dictionary matcher, finished, not committed yet (crate in flux).
-- src/entropy/: entropy-stage optimizer agent running.
-- src/parse/: optimal parser agent running.
-- fuzz/ + fixes in crates/krapfli: adversarial review agent running.
+- Dev split, files up to 4 MB: krapfli effort 1 is 1.41% smaller than ref q11, effort 10
+  2.17% smaller. Held-out (excluding synthetic): 1.11% and 1.80%. Zero files worse.
+- Independent audit confirmed sizes and 5 decoders; decode speed 1.006x baseline.
+- Project is viable. 3% target not reached yet.
+
+## Committed since the first checkpoint
+
+- crates/krapfli-opt (parse, dict, entropy, pipeline), crates/krapfli-cli, fuzz/, core
+  bug fixes from the adversarial review, bench encoders (snapshot binary
+  third_party/build/krapfli-snap1 = commit 9384c3c).
+
+## In flight (agents running as of Friday evening, December 11)
+
+- CLI/bench baseline fix: seed 0 must equal stock `brotli -q 11` (CLI auto window); add
+  `ref-q11-cli` encoder. Owns crates/krapfli-cli and bench/.
+- Meta-block merge/split optimizer + effort monotonicity fix. Owns
+  crates/krapfli-opt/src/meta and pipeline.rs.
+- Entropy-stage profiling and speed-up with thread limit. Owns src/entropy.
+- Header-aware prefix codes and serializer fallbacks-to-errors. Owns crates/krapfli
+  prefix/ and encode/.
+- crates/krapfli-verified + Anneal proofs. Owns that crate and verification/.
+- CI, deny.toml, scripts/check.sh, coverage and mutation baseline (docs/).
 
 ## Next
 
-1. When entropy + parse report: make krapfli-opt lint-clean, unify parse::DictMatch with
-   dict::DictMatch, write pipeline.rs (alternate reparse and optimize_entropy per
-   meta-block until no exact gain; budgets), commit.
-2. Add a krapfli encoder entry to bench/encoders.toml; run dev split vs ref-q11 and
-   ref-best; log in EXPERIMENTS.md; then held-out.
-3. Adversarial review of the optimizers and of any claimed gain.
-4. Add clippy disallowed-methods (see SECURITY_ANALYSIS.md), coverage, mutation, fuzz, CI.
-5. Verified crate for scalar helpers (Anneal, narrow scope per requirements 8.1).
-6. README, benchmark report, Pareto data.
-7. If viable: profiling, SIMD, performance. If not: new ideas (see EXPERIMENTS.md).
+1. As agents report: review, run workspace fmt/clippy/tests, commit each separately.
+2. Rebuild snapshot (snap2), rerun dev + held-out including files over 4 MB, against
+   ref-q11, ref-q11-cli and ref-best; log E-002.
+3. Apply clippy disallowed-methods across the workspace (126 sites; see
+   docs/proposed-clippy-disallowed.toml when it exists).
+4. Raise coverage and mutation scores to the thresholds; integrate krapfli-verified into
+   the core crate.
+5. Recalibrate effort presets (effort 1 is about 5.5x q11 CPU, effort 10 about 95x).
+6. Parser performance and SIMD-friendly loops (krapfli-lz, parse), profiling.
+7. More compression ideas if under 3%: parser aware of block-switch costs, joint
+   parse/split iteration at higher effort, multiple seeds crossover, exact solvers on small
+   subproblems (see MATH_SURVEY.md shortlist).
+8. README, final benchmark report with Pareto data, browser decode test.
