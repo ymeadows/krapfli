@@ -11,10 +11,16 @@
 )]
 
 use super::*;
+use crate::bit_writer::BitCounter;
 use crate::context::ContextMode;
 use crate::distance::DistanceParams;
+use crate::encode::choose::{WORK_CODE_CAP, WORK_PER_BIT};
 use crate::encode::code_table::CodeTable;
+use crate::encode::plan::{Plan, Planner};
+use crate::encode::symbols::TypeOrder;
+use crate::encode::write::write_compressed;
 use crate::ir::{BlockSplit, Command, DistSymbol, PrefixCode};
+use crate::prefix::work::Work;
 
 /// One insert-only command over two literal block types and two trees.
 fn two_tree_block(data: &[u8]) -> CompressedMetaBlock {
@@ -59,8 +65,9 @@ fn inconsistent_plans_are_errors() {
         start: 0,
         window_bits: 16,
     };
-    let plan = plan_built(&mb, &env, CodeEffort::Fast).unwrap();
-    assert!(plan_cost(&mb, &env, &plan).is_ok());
+    let mut planner = Planner::new(&mb, env, Work::unlimited());
+    let plan = planner.built(CodeEffort::Fast, TypeOrder::Next).unwrap();
+    assert!(planner.cost(&plan).is_ok());
     let write = |p: &Plan| write_compressed(&mut BitCounter::new(0), &mb, &env, p, true);
     let mut missing_tree = plan.clone();
     missing_tree.literal.pop();
@@ -110,6 +117,68 @@ fn every_effort_is_exact_and_never_larger() {
         let back = crate::decode(&bytes, &Limits::default()).unwrap();
         assert_eq!(back, data);
     }
+}
+
+/// One insert-only command over four literal block types and 256 trees
+/// (one per context) of pseudo-random literals: many codes with large
+/// definitions, the shape of the slowest fuzz inputs.
+fn many_tree_block(data: &[u8]) -> CompressedMetaBlock {
+    let blocks = data.len() / 100;
+    CompressedMetaBlock {
+        commands: vec![Command {
+            insert_len: data.len() as u32,
+            copy_len: 0,
+            distance: 0,
+            dist_symbol: DistSymbol::Implicit,
+        }],
+        literals: data.to_vec(),
+        distance_params: DistanceParams::default(),
+        literal_split: BlockSplit {
+            num_types: 4,
+            types: (0..blocks).map(|i| (i % 4) as u8).collect(),
+            lengths: vec![100; blocks],
+        },
+        command_split: BlockSplit::single(1),
+        distance_split: BlockSplit::single(0),
+        context_modes: vec![ContextMode::Lsb6; 4],
+        literal_context_map: (0..=255u8).collect(),
+        distance_context_map: vec![0; 4],
+        codes: None,
+    }
+}
+
+#[test]
+fn search_work_is_bounded_by_the_meta_block_size() {
+    let mut seed = 1u64;
+    let data: Vec<u8> = (0..6000)
+        .map(|_| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            b'a' + ((seed >> 33) % 40) as u8
+        })
+        .collect();
+    let mb = many_tree_block(&data);
+    let env = MetaBlockEnv {
+        data: &data,
+        start: 0,
+        window_bits: 16,
+    };
+    let fast = SerializeOptions::default();
+    let mut planner = Planner::new(&mb, env, Work::unlimited());
+    let (_, default) = planner.choose(fast).unwrap();
+    let bits = default.bit_len();
+    let opts = SerializeOptions::strongest();
+    let mut planner = Planner::new(&mb, env, Work::unlimited());
+    let (plan, cost) = planner.choose(opts).unwrap();
+    assert!(planner.work.exhausted(), "the budget binds on this block");
+    let spent = planner.work.spent();
+    assert!(
+        spent <= bits * WORK_PER_BIT + WORK_CODE_CAP,
+        "{spent} units for {bits} bits"
+    );
+    assert!(cost.bit_len() <= bits);
+    let mut sink = BitCounter::new(0);
+    write_compressed(&mut sink, &mb, &env, &plan, false).unwrap();
+    assert_eq!(sink.bit_len(), cost.bit_len());
 }
 
 #[test]

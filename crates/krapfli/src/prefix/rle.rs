@@ -174,6 +174,7 @@ impl RunCoster {
 
     /// Cost of `lengths` when the previous non-zero length is `prev`
     /// (trailing zeros are free).
+    #[cfg(test)]
     pub(crate) fn sequence_from(&mut self, lengths: &[u8], prev: u8) -> u32 {
         let mut total = 0u32;
         runs_from(lengths, prev, |value, r, prev| {

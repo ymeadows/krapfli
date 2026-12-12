@@ -7,6 +7,7 @@ pub(crate) mod optimize;
 pub(crate) mod read;
 pub(crate) mod rle;
 pub(crate) mod smooth;
+pub(crate) mod work;
 pub(crate) mod write;
 
 pub use build::optimal_code;
