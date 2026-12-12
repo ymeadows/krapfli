@@ -24,5 +24,19 @@ description = "dropbox/rust-brotli 9.1.5 CLI, experimental quality 9.5x"
 
 # Template for this project's own Rust encoder once it exists:
 # [encoders.krapfli-dev]
-# cmd = "{root}/target/release/krapfli {in} -o {out}"
+# cmd = "{root}/third_party/build/krapfli-snap1 {in} -o {out}"
 # description = "krapfli working tree"
+
+# This project's encoder. Effort 1 uses a single seed (reference quality 11, lgwin 22), so
+# its gain over ref-q11 is purely algorithmic. Higher efforts add seeds with other windows.
+[encoders.krapfli-e1]
+cmd = "{root}/third_party/build/krapfli-snap1 --effort 1 --threads 1 --force -o {out} {in}"
+description = "krapfli working tree, effort 1, single q11 lgwin 22 seed"
+
+[encoders.krapfli-e10]
+cmd = "{root}/third_party/build/krapfli-snap1 --effort 10 --threads 1 --force -o {out} {in}"
+description = "krapfli working tree, effort 10"
+
+[encoders.krapfli-e10-w22]
+cmd = "{root}/third_party/build/krapfli-snap1 --effort 10 --lgwin 22 --threads 1 --force -o {out} {in}"
+description = "krapfli working tree, effort 10, windows capped at 22 bits"
