@@ -65,12 +65,13 @@ impl Kept {
         }
     }
 
-    /// The distinct finalists in seed order.
-    fn finalists(self) -> Vec<(usize, Arc<Stream>)> {
-        let by_index: BTreeMap<usize, Arc<Stream>> = self
+    /// The distinct finalists in seed order, each with the highest group it
+    /// is the best of.
+    fn finalists(self) -> Vec<(usize, (u32, Arc<Stream>))> {
+        let by_index: BTreeMap<usize, (u32, Arc<Stream>)> = self
             .best
             .into_iter()
-            .filter_map(|(_, entry)| entry.map(|(_, index, stream)| (index, stream)))
+            .filter_map(|(group, entry)| entry.map(|(_, index, stream)| (index, (group, stream))))
             .collect();
         by_index.into_iter().collect()
     }
@@ -245,6 +246,11 @@ fn serialize_verified(
 
 /// Runs the tiers after level 1 on each finalist, one tier at a time, then
 /// the extra passes of the top tier; every verified result is a candidate.
+///
+/// The finalist of the top group runs the whole chain. A finalist that is
+/// only the best of a lower group stops at that group's tier: that is what
+/// the lower effort preset would have produced from it, so a higher preset
+/// is still never larger than a lower one, without a second full chain.
 pub(super) fn full_effort(run: &Run<'_>, slots: &mut [Slot], kept: Kept) -> Result<(), RunError> {
     let level = run.cfg.effort.level;
     if level <= 1 {
@@ -255,7 +261,7 @@ pub(super) fn full_effort(run: &Run<'_>, slots: &mut [Slot], kept: Kept) -> Resu
     let outcomes = map(finalists.len(), run.cfg.threads, |k| {
         finalists
             .get(k)
-            .map(|(_, stream)| chain(run, stream, level))
+            .map(|(_, (group, stream))| chain(run, stream, level.min(*group)))
     })?;
     for ((index, _), outcome) in finalists.iter().zip(outcomes) {
         if let (Some(slot), Some(o)) = (slots.get_mut(*index), outcome) {
@@ -266,6 +272,8 @@ pub(super) fn full_effort(run: &Run<'_>, slots: &mut [Slot], kept: Kept) -> Resu
     Ok(())
 }
 
+/// The tiers after level 1 up to `level` on `screened`, then the extra
+/// passes if `level` is the level of the run.
 fn chain(run: &Run<'_>, screened: &Stream, level: u32) -> Outcome {
     let started = Instant::now();
     let mut out = Outcome {
@@ -275,14 +283,16 @@ fn chain(run: &Run<'_>, screened: &Stream, level: u32) -> Outcome {
         elapsed: Duration::ZERO,
     };
     let mut current = screened.clone();
+    let extra = if level == run.cfg.effort.level {
+        run.cfg.iterations
+    } else {
+        1
+    };
     let efforts = tier_chain(level)
         .into_iter()
         .skip(1)
         .map(|l| (l, run.cfg.effort.seed))
-        .chain(
-            (1..run.cfg.iterations)
-                .map(|pass| (level, run.cfg.effort.seed.wrapping_add(u64::from(pass)))),
-        );
+        .chain((1..extra).map(|pass| (level, run.cfg.effort.seed.wrapping_add(u64::from(pass)))));
     let tiers = tier_chain(level).len().saturating_sub(1);
     for (step, (stage_level, seed)) in efforts.enumerate() {
         if run.expired() {
