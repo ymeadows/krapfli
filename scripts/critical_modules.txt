@@ -1,0 +1,25 @@
+# Correctness-critical modules (PROJECT_REQUIREMENTS.md, 8.2): 100% line coverage and a 95%
+# mutation score. One fnmatch glob per line, matched against repo-relative paths. Review this
+# list whenever modules are added or renamed; do not shrink it without a decision recorded in
+# EXPERIMENTS.md.
+# Bit I/O
+crates/krapfli/src/bit_reader.rs
+crates/krapfli/src/bit_writer.rs
+# Entropy coding and prefix codes
+crates/krapfli/src/prefix/*.rs
+crates/krapfli/src/encode/histogram.rs
+crates/krapfli/src/encode/code_table.rs
+crates/krapfli/src/encode/context_map.rs
+# Serialization and command generation
+crates/krapfli/src/encode/write.rs
+crates/krapfli/src/encode/symbols.rs
+crates/krapfli/src/encode/walk.rs
+crates/krapfli/src/distance.rs
+crates/krapfli/src/context.rs
+crates/krapfli/src/tables.rs
+# Decoder code (parse, interpret, and transforms used by --recompress and verification)
+crates/krapfli/src/parse/*.rs
+crates/krapfli/src/interpret/*.rs
+crates/krapfli/src/transform.rs
+crates/krapfli/src/dictionary.rs
+crates/krapfli/src/exec.rs

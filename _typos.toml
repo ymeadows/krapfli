@@ -1,0 +1,42 @@
+# Spell-check configuration for krapfli (typos-cli). Run with `typos` from the repo root.
+[files]
+extend-exclude = [
+    "third_party/",
+    "crates/krapfli-cref/vendor/",
+    "corpus/",
+    "fuzz/corpus/",
+    "fuzz/seeds/",
+    "fuzz/artifacts/",
+    "fuzz/target/",
+    "fuzz/logs/",
+    "bench/results/",
+    "bench/reports/",
+    "bench/uv.lock",
+    "tests/conformance/",
+    "target/",
+    "Cargo.lock",
+    "*.br",
+    "*.bin",
+    "crates/krapfli/data/",
+    "*.lock",
+    "verification/spike/lean-model/.lake/",
+]
+
+[default]
+# Hex literals and long encoded blobs are not prose.
+extend-ignore-re = [
+    "[0-9a-fA-F]{32,}",
+]
+
+[default.extend-words]
+# Brotli and encoder vocabulary that looks like a typo.
+Brotli = "Brotli"
+# Domain identifiers and abbreviations used in code, docs, and math notation.
+lits = "lits"
+nd = "nd"
+ECT = "ECT"
+hge = "hge"
+ba = "ba"
+mis = "mis"
+caf = "caf"
+ful = "ful"

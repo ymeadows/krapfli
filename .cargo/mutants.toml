@@ -1,0 +1,21 @@
+# cargo-mutants configuration (PROJECT_REQUIREMENTS.md, 8.2).
+# Thresholds: at least 90% of viable mutants caught across the library, at least 95% in the
+# critical modules (scripts/critical_modules.txt); see scripts/check_mutants.py.
+#
+# Every entry in exclude_re needs a reason comment and a reviewed decision in EXPERIMENTS.md.
+# Do not add an entry to hide a surviving mutant that a test could kill.
+
+# Mutate library code only; the CLI main, the C-encoder wrapper, and test helpers are out of scope.
+exclude_globs = [
+    "crates/krapfli-cli/src/main.rs",
+    "crates/krapfli-cref/**",
+    "**/tests/**",
+    "**/tests.rs",
+    "**/examples/**",
+]
+
+# Reviewed exclusions go here, for example:
+#   "Display for .*",            # formatting only, covered by snapshot tests elsewhere
+exclude_re = []
+
+additional_cargo_test_args = ["--all-features"]
