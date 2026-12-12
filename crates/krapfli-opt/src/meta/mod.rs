@@ -17,6 +17,7 @@
 //! chained across all meta-blocks. Every step is deterministic, and the
 //! caller keeps the result only if the whole stream got smaller.
 
+mod cuts;
 mod runs;
 mod search;
 pub mod surgery;
