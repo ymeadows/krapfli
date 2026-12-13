@@ -61,6 +61,12 @@ exits with status 2 (a usage error), so a script that forgets its arguments fail
 - `-n` / `--dry-run` checks every input and output as a real run would (missing files, existing
   outputs without `--force`, unsafe paths) and reports what would happen, including inputs
   `--skip-existing` would skip, but reads no file contents and writes nothing.
+- Size limits: by default krapfli refuses an input file, or standard input, larger than 1 GiB
+  (`input_too_large`). With `--recompress` it also refuses a Brotli stream that would decode to
+  more than 1 GiB (`invalid_stream`). `--memory-limit SIZE` can lower these caps (the input cap
+  becomes SIZE, the decoded-size cap becomes SIZE divided by 64) but never raises them above
+  1 GiB. Without `--memory-limit` there is no overall memory cap, and the working set is many
+  times the input size.
 
 ## Options
 
@@ -262,7 +268,7 @@ $ krapfli --json --quiet --effort 1 app.js missing.js
 | `same_file` | file | The output would replace the input. |
 | `output_exists` | file | The output exists; pass `--force` to replace it, or `--skip-existing` to keep it. |
 | `output_unsafe` | file | The output is a symbolic link or not a regular file. |
-| `input_too_large` | file | The input exceeds the size limit. |
+| `input_too_large` | file | The input exceeds the size limit (1 GiB by default, or a smaller `--memory-limit`). |
 | `memory_limit` | file | The estimated working set exceeds `--memory-limit`. |
 | `invalid_stream` | file | `--recompress` input is not a valid, acceptable Brotli stream. |
 | `out_of_memory` | file | Memory ran out while reading the input. |

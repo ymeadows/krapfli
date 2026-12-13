@@ -22,7 +22,7 @@
   "cpu_model": "Apple M5"
  },
  "decoder": {
-  "path": "/Users/adamricheimer/Development/krapfli/third_party/build/ref/brotli",
+  "path": "<repo>/third_party/build/ref/brotli",
   "sha256": "2f1cf2a053ea788d0dafd0fbff1b9a56eecd48fd7b4b65f8a5012ad2f3016322",
   "version": "brotli 1.2.1"
  },

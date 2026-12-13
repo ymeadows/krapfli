@@ -4,7 +4,7 @@ Research date: December 11, 2026. Scope: existing Brotli encoders and high-effor
 
 Conventions: every claim has a URL or a local path I read. "UNVERIFIED" marks things I could not confirm. "GUESS" marks expected gains that are my estimates, not measurements. I did not run any third-party build or benchmark (a build attempt was blocked by the sandbox policy), so there are no measurements of my own in this document; all numbers are quoted from the cited sources.
 
-Local clones used for reading code are in `/private/tmp/claude-501/s/679239361894/scratchpad/prior-art/` (shallow clones; commit hashes below). Upstream Brotli is `/Users/adamricheimer/Development/krapfli/third_party/brotli-upstream` at v1.2.1 (tagged October 21, 2026).
+Local clones used for reading code are in `<scratch>/prior-art/` (shallow clones; commit hashes below). Upstream Brotli is `<repo>/third_party/brotli-upstream` at v1.2.1 (tagged October 21, 2026).
 
 ---
 

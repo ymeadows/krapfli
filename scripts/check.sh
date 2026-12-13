@@ -115,7 +115,11 @@ step_test() {
 
 step_deny() { cargo deny check; }
 
-step_audit() { cargo audit; }
+step_audit() {
+  cargo audit
+  # The fuzz crate has its own lockfile (it is not a workspace member).
+  cargo audit --file fuzz/Cargo.lock
+}
 
 step_typos() { typos; }
 

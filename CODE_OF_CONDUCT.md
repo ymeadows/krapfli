@@ -13,9 +13,9 @@ In short:
 
 ## Reporting
 
-If you experience or witness unacceptable behavior, report it privately to the maintainers at
-Y Meadows. Use the contact options on the [Y Meadows organization page](https://github.com/ymeadows),
-and do not report conduct problems in a public issue. Reports are handled confidentially.
+If you experience or witness unacceptable behavior, report it privately by email to
+opensource@ymeadows.com. Do not report conduct problems in a public issue. Reports are handled
+confidentially.
 
 Maintainers are responsible for enforcing this code. They may remove, edit, or reject comments,
 commits, code, issues, and other contributions that break it, and may ban a contributor

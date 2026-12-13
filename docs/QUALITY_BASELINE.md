@@ -1,5 +1,11 @@
 # Quality baseline (December 11, 2026)
 
+> **Status.** Sections 1, 2, and 5 were measured on December 11, 2026 on a tree that has changed a
+> great deal since (the CLI overhaul, two performance rounds, and many new tests). Treat them as
+> history: re-run `scripts/check.sh` and `scripts/coverage.sh` for current numbers. Section 3 has
+> newer runs (December 12 and 13, 2026) that supersede its own older sample table. Sections 4, 6,
+> and 7 were not re-measured here.
+
 Measured state of the quality gates before any effort to reach the docs/development/PROJECT_REQUIREMENTS.md
 thresholds. Nothing here is a target. The source tree was changing while these numbers were
 taken (other work was in progress in crates/krapfli and crates/krapfli-opt), so treat them as a
@@ -21,6 +27,8 @@ alice29 input. Coverage of the reference-comparison code paths is therefore a lo
 without the filter will report equal or higher numbers.
 
 ## 1. Gate script (`scripts/check.sh`)
+
+*Measured December 11, 2026; superseded. fmt and clippy were failing in that snapshot and have been fixed since.*
 
 Command: `KRAPFLI_REF_FILTER=alice scripts/check.sh` (last full run, 2.5 minutes with warm caches)
 
@@ -46,6 +54,8 @@ succeeds on rustc 1.95 (installed with `rustup toolchain install 1.95 --profile 
 declared `rust-version = "1.95"` is accurate for the build. Tests were not run on 1.95.
 
 ## 2. Coverage (`cargo llvm-cov`)
+
+*Measured December 11, 2026; superseded by later test additions. The numbers below are not current.*
 
 Commands (the slow `output_is_deterministic_across_runs_and_thread_counts` test in krapfli-cli,
 which runs `krapfli --effort 100 --threads 4` four times, did not finish after 17 minutes under
@@ -213,13 +223,19 @@ fuzz/Cargo.lock (cargo-fuzz and libfuzzer-sys) was not audited by this baseline.
 
 ## 5. Other checks run while building the gate
 
+*Measured December 11, 2026; the fuzz bullet below was corrected afterwards.*
+
 * Spell check: 77 findings before configuration, all in vendored or generated data (the Brotli
   dictionary) or domain identifiers (`lits`, `nd`, `ECT`, `hge`, `caf`, `ful`); handled in `_typos.toml`.
 * Miri (nightly, `-Zmiri-strict-provenance -Zmiri-disable-isolation`): `cargo miri test -p krapfli-lz --lib`
   passes, 17 tests in 196 s, no findings. Integration tests that use large inputs (for example
   krapfli-lz tests/edge.rs periodic_patterns) did not finish in 8 minutes, so CI runs `--lib` only.
   krapfli and krapfli-opt unit tests were not timed under Miri.
-* Fuzz: not run here (a benchmark was running); CI runs each of the six targets for 10 minutes.
+* Fuzz: not run in this baseline (a benchmark was running). `.github/workflows/ci.yml` runs a 60 second
+  smoke per target on pull requests. `.github/workflows/extended.yml` runs each target for 600 seconds
+  by default, only when started by hand. On December 13, 2026 a 5 minute `ir_build` run only
+  replayed its 2,159-input corpus, at about 1.4 seconds per input, and found no crash. That target
+  is too slow to fuzz effectively as configured.
 
 ## 6. Reproduce
 

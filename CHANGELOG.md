@@ -11,6 +11,15 @@ Security fixes are listed under a "Security" heading in plain language.
 
 ### Added
 
+- The `krapfli` command: an ultra-high-effort Brotli encoder that emits standard RFC 7932
+  streams, with effort presets 1, 5, 10, 100, and 1000.
+- `--recompress`, which shrinks an existing Brotli stream without the original file.
+- Guarantees checked on every run: the output decodes to the input and is never larger than
+  stock `brotli -q 11`.
+- Resource controls: `--threads`, `--time-limit`, and `--memory-limit`.
+- `--stats-json` for machine-readable statistics.
+- npm packages for build tools under `integrations/` (Node API, Vite plugin, webpack plugin),
+  with guides in `docs/integrations/`.
 - Several inputs per run, and `-r`/`--recursive` for directories (symbolic links are never
   followed; `.br` files and krapfli's temporary files are skipped), with `-j`/`--jobs` files in
   parallel. A failed file no longer stops the others; the exit status is 1 if any failed.
@@ -43,13 +52,3 @@ Security fixes are listed under a "Security" heading in plain language.
   `(os error N)`.
 - A directory given without `-r` is reported as such, with a hint to pass `-r`.
 - Compressed output is unchanged.
-
-- The `krapfli` command: an ultra-high-effort Brotli encoder that emits standard RFC 7932
-  streams, with effort presets 1, 5, 10, 100, and 1000.
-- `--recompress`, which shrinks an existing Brotli stream without the original file.
-- Guarantees checked on every run: the output decodes to the input and is never larger than
-  stock `brotli -q 11`.
-- Resource controls: `--threads`, `--time-limit`, and `--memory-limit`.
-- `--stats-json` for machine-readable statistics.
-- npm packages for build tools under `integrations/` (Node API, Vite plugin, webpack plugin),
-  with guides in `docs/integrations/`.
