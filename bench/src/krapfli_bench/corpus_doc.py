@@ -33,13 +33,50 @@ whose checksum differs from the manifest, so a result is always tied to exact by
   for tuning and experiments. The held-out split exists only to measure whether a gain
   generalizes. Every web library (React, jQuery, Bootstrap, ...) appears in exactly one split,
   so held-out files never share a library with dev files. `bench/tests` enforces this.
+- The `web` split is separate from `dev` and `heldout`: about 2,000 files (about 385 MB) of
+  web assets of the kind people serve precompressed, taken from pinned npm tarballs and
+  versioned documentation archives (see "The web split" below). `--split all` means dev plus
+  heldout only, so existing runs are unchanged; ask for `--split web` explicitly.
 - Categories: `text`, `source`, `js`, `css`, `html`, `json`, `xml`, `svg`, `wasm`, `font`,
-  `binary`, plus synthetic edge cases `tiny`, `repetitive`, `incompressible`, `synthetic`.
+  `sourcemap`, `binary`, plus synthetic edge cases `tiny`, `repetitive`, `incompressible`,
+  `synthetic`.
   Already-compressed real files (woff2, PNG, JPEG) are in `font` and `binary`.
 - `large = true` marks enwik8 (100 MB). It is excluded unless you pass `--include-large`.
 - Synthetic files come from a SHA-256 counter-mode generator with fixed seeds
   (`bench/src/krapfli_bench/synthetic.py`), so they are identical on every platform and
   Python version. `krapfli-bench corpus fetch` regenerates them.
+
+## The web split
+
+```sh
+cd bench
+uv run krapfli-bench corpus fetch --split web --workers 2   # about 1.1 GB of downloads
+uv run krapfli-bench corpus verify --split web
+uv run krapfli-bench run --encoders ref-q11-cli --split web --out results/web.json
+```
+
+`corpus/web-packages.toml` lists the sources: npm packages pinned to an exact version and the
+registry's sha512 `integrity` for the tarball, a few documentation archives, and single pages
+at versioned URLs (Node.js 20.11.0 API docs, Maven Central POM files). The manifest is
+generated from it by `bench/scripts/make_web_corpus.py build`; the rules are in
+`bench/src/krapfli_bench/webcorpus.py`:
+
+- From each tarball the files a site would serve are considered: `.js`, `.mjs`, `.cjs`, `.css`,
+  `.json`, `.html`, `.svg`, `.wasm`, source maps (`.map`, category `sourcemap`), `.ttf` and `.otf`
+  (WOFF2 is skipped because it already contains Brotli), `.xml`, `.txt` and `.d.ts`. Tests,
+  fixtures, `node_modules`, license and readme files, `package.json` and similar are skipped.
+- At most 30 files and 25 MiB per package (the selection mixes categories by the weights in the
+  toml, then takes files in a fixed pseudo-random order seeded by the path), files under 512
+  bytes or over 16 MiB are skipped, and files are deduplicated by SHA-256 across the split.
+- The selection is then cut to about 2,000 files with a fixed category mix (JS 40%, CSS 12%,
+  JSON 12%, HTML 10%, SVG 8%, WASM 5%, source maps 5%, fonts 4%, other text 4%) and the
+  largest files are dropped until the split is under 390 MB.
+- Archives are untrusted. They are read in memory with `tarfile`: no path from an archive is
+  used on disk, only regular files are read (links and devices are ignored), and sizes are
+  enforced from the header and while reading. Nothing from a package is executed.
+- The license of each npm file is the `license` field of that package's `package.json`.
+  Maven POMs and documentation keep the license of their project. The files are used only to
+  benchmark compression and are not redistributed by this repository.
 
 ## Provenance and licensing notes
 

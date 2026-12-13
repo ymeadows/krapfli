@@ -1,0 +1,2183 @@
+# Sources for the `web` split of corpus/manifest.toml. Read by bench/scripts/make_web_corpus.py.
+#
+# Every source is pinned to an exact version. Nothing here is ever resolved at build time;
+# `integrity` is the sha512 that the npm registry publishes for the tarball and is checked
+# after download. Per-file sha256 values are recorded in manifest.toml.
+#
+# Add npm packages with
+#   cd bench && uv run python -I scripts/make_web_corpus.py resolve NAME [NAME@VERSION ...]
+# and then rebuild with `... make_web_corpus.py build`.
+
+[defaults]
+# At most this many files and bytes are taken from any one source.
+max_files = 30
+max_bytes = 26214400
+
+[target]
+# About this many files in the whole split (the category mix below decides the shares).
+files = 2000
+# Then the largest files are dropped until the split fits in this many bytes.
+bytes = 390000000
+
+[mix]
+# Target share of each category by file count (relative weights, used per source).
+js = 40
+css = 12
+json = 12
+html = 10
+svg = 8
+wasm = 5
+sourcemap = 5
+font = 4
+source = 3
+xml = 2
+text = 1
+
+# Documentation archives and pages (HTML).
+
+[[archive]]
+name = "python-docs-3.12.8"
+corpus = "html-python-docs"
+id_prefix = "html/python-docs/3.12.8"
+version = "3.12.8"
+license = "PSF-2.0"
+url = "https://www.python.org/ftp/python/doc/3.12.8/python-3.12.8-docs-html.tar.bz2"
+kinds = ["html"]
+max_files = 90
+max_bytes = 20971520
+
+[[archive]]
+name = "git-htmldocs-2.43.0"
+corpus = "html-git-docs"
+id_prefix = "html/git-docs/2.43.0"
+version = "2.43.0"
+license = "GPL-2.0-only"
+url = "https://www.kernel.org/pub/software/scm/git/git-htmldocs-2.43.0.tar.xz"
+strip = 0
+kinds = ["html"]
+max_files = 70
+max_bytes = 10485760
+
+[[archive]]
+name = "postgresql-16.1-docs"
+corpus = "html-postgresql-docs"
+id_prefix = "html/postgresql-docs/16.1"
+version = "16.1"
+license = "PostgreSQL"
+url = "https://ftp.postgresql.org/pub/source/v16.1/postgresql-16.1.tar.bz2"
+include = ["doc/src/sgml/html/*.html"]
+kinds = ["html"]
+max_files = 60
+max_bytes = 15728640
+
+[[pages]]
+name = "node-docs-20.11.0"
+corpus = "html-node-docs"
+id_prefix = "html/node-docs/20.11.0"
+version = "20.11.0"
+license = "MIT"
+base = "https://nodejs.org/docs/v20.11.0/api/"
+files = ["addons.html", "assert.html", "async_context.html", "async_hooks.html", "buffer.html", "child_process.html", "cli.html", "cluster.html", "console.html", "corepack.html", "crypto.html", "debugger.html", "deprecations.html", "dgram.html", "diagnostics_channel.html", "dns.html", "documentation.html", "domain.html", "embedding.html", "errors.html", "esm.html", "events.html", "fs.html", "globals.html", "http.html", "http2.html", "https.html", "index.html", "inspector.html", "intl.html", "module.html", "modules.html", "net.html", "os.html", "packages.html", "path.html", "perf_hooks.html", "permissions.html", "process.html", "punycode.html", "querystring.html", "readline.html", "repl.html", "report.html", "stream.html", "string_decoder.html", "synopsis.html", "test.html", "timers.html", "tls.html", "tracing.html", "tty.html", "url.html", "util.html", "v8.html", "vm.html", "wasi.html", "webcrypto.html", "webstreams.html", "worker_threads.html", "zlib.html"]
+
+[[pages]]
+name = "maven-central-poms"
+corpus = "xml-maven-poms"
+id_prefix = "xml/maven-poms"
+version = "maven-central"
+license = "Apache-2.0 (POM files from Maven Central)"
+base = "https://repo1.maven.org/maven2/"
+files = ["org/springframework/spring-core/6.1.3/spring-core-6.1.3.pom", "org/springframework/spring-context/6.1.3/spring-context-6.1.3.pom", "org/springframework/spring-framework-bom/6.1.3/spring-framework-bom-6.1.3.pom", "org/springframework/boot/spring-boot-dependencies/3.2.2/spring-boot-dependencies-3.2.2.pom", "org/springframework/boot/spring-boot-starter-parent/3.2.2/spring-boot-starter-parent-3.2.2.pom", "org/springframework/boot/spring-boot-starter-web/3.2.2/spring-boot-starter-web-3.2.2.pom", "org/apache/maven/maven/3.9.6/maven-3.9.6.pom", "org/apache/maven/maven-core/3.9.6/maven-core-3.9.6.pom", "org/apache/commons/commons-parent/65/commons-parent-65.pom", "org/apache/apache/31/apache-31.pom", "org/sonatype/oss/oss-parent/9/oss-parent-9.pom", "com/fasterxml/jackson/jackson-bom/2.16.1/jackson-bom-2.16.1.pom", "com/fasterxml/jackson/core/jackson-databind/2.16.1/jackson-databind-2.16.1.pom", "io/netty/netty-parent/4.1.106.Final/netty-parent-4.1.106.Final.pom", "io/netty/netty-bom/4.1.106.Final/netty-bom-4.1.106.Final.pom", "org/junit/junit-bom/5.10.1/junit-bom-5.10.1.pom", "org/apache/logging/log4j/log4j/2.22.1/log4j-2.22.1.pom", "org/apache/logging/log4j/log4j-bom/2.22.1/log4j-bom-2.22.1.pom", "com/google/guava/guava-parent/33.0.0-jre/guava-parent-33.0.0-jre.pom", "com/google/guava/guava/33.0.0-jre/guava-33.0.0-jre.pom", "org/eclipse/jetty/jetty-project/11.0.19/jetty-project-11.0.19.pom", "org/hibernate/orm/hibernate-core/6.4.1.Final/hibernate-core-6.4.1.Final.pom", "org/slf4j/slf4j-parent/2.0.11/slf4j-parent-2.0.11.pom", "junit/junit/4.13.2/junit-4.13.2.pom", "commons-io/commons-io/2.15.1/commons-io-2.15.1.pom", "org/apache/commons/commons-lang3/3.14.0/commons-lang3-3.14.0.pom", "org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.pom", "org/apache/httpcomponents/httpcomponents-client/4.5.14/httpcomponents-client-4.5.14.pom", "org/mockito/mockito-core/5.8.0/mockito-core-5.8.0.pom", "org/apache/tomcat/embed/tomcat-embed-core/10.1.18/tomcat-embed-core-10.1.18.pom", "org/apache/lucene/lucene-core/9.9.2/lucene-core-9.9.2.pom", "org/apache/hadoop/hadoop-project/3.3.6/hadoop-project-3.3.6.pom", "org/apache/kafka/kafka-clients/3.6.1/kafka-clients-3.6.1.pom", "org/jetbrains/kotlin/kotlin-stdlib/1.9.22/kotlin-stdlib-1.9.22.pom", "org/jetbrains/kotlin/kotlin-reflect/1.9.22/kotlin-reflect-1.9.22.pom", "org/scala-lang/scala-library/2.13.12/scala-library-2.13.12.pom", "com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.pom", "com/squareup/okio/okio/3.7.0/okio-3.7.0.pom", "com/google/code/gson/gson-parent/2.10.1/gson-parent-2.10.1.pom", "org/projectlombok/lombok/1.18.30/lombok-1.18.30.pom", "org/apache/camel/camel-parent/4.3.0/camel-parent-4.3.0.pom", "org/apache/spark/spark-parent_2.13/3.5.0/spark-parent_2.13-3.5.0.pom", "org/apache/flink/flink-parent/1.18.1/flink-parent-1.18.1.pom", "org/apache/cassandra/cassandra-parent/4.1.3/cassandra-parent-4.1.3.pom", "org/apache/zookeeper/zookeeper/3.9.1/zookeeper-3.9.1.pom", "org/elasticsearch/elasticsearch/7.17.17/elasticsearch-7.17.17.pom", "org/testng/testng/7.9.0/testng-7.9.0.pom", "org/assertj/assertj-core/3.25.1/assertj-core-3.25.1.pom", "io/grpc/grpc-bom/1.61.0/grpc-bom-1.61.0.pom", "com/google/protobuf/protobuf-java/3.25.2/protobuf-java-3.25.2.pom", "org/apache/maven/plugins/maven-compiler-plugin/3.12.1/maven-compiler-plugin-3.12.1.pom", "org/apache/maven/plugins/maven-surefire-plugin/3.2.5/maven-surefire-plugin-3.2.5.pom"]
+
+# npm packages.
+
+[[package]]
+name = "react"
+version = "19.3.1"
+integrity = "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="
+
+[[package]]
+name = "react-dom"
+version = "19.3.1"
+integrity = "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ=="
+
+[[package]]
+name = "vue"
+version = "3.5.47"
+integrity = "sha512-eb2WX28Y895u9wSVVDXr5pvipHb3U8wSvYqoT5UUqG5idmNjT169BDnhigOfkEP+zI6nDVnhHqZgrERpJ90M0w=="
+
+[[package]]
+name = "svelte"
+version = "5.61.0"
+integrity = "sha512-XRrFBqxmxrG3E/XYjxjq0fplc+fjIS//mR6+3jJqybxWoClOMQ+zmByv/j1nY5oLwLfTvZCzBjbMCDLq5wdNUA=="
+
+[[package]]
+name = "@angular/core"
+version = "22.3.3"
+integrity = "sha512-ZjYy8TiFYBS+yXAut9zFMYUj4s5G6Mv3RoWztG+D9Ls8eD/a8wQML+cNLghiHWXOfWRr4nBe/c+U4xRdttTFEw=="
+
+[[package]]
+name = "@angular/common"
+version = "22.3.3"
+integrity = "sha512-MfxzPjvdgEt56hPJQyBHsBZeIF5v8stQTgpLptf000B/6mmt5LVI6R99d46qexEAmdaYCoIX7X4NMY+iZoNtlA=="
+
+[[package]]
+name = "@angular/router"
+version = "22.3.3"
+integrity = "sha512-hSwL0BH5ooWURKyliALedDzbBGlMxir6xBGZXUGVE63DbuobtvXvpIdgDg27+xqAhKRqc/acL+qCpjDq+FMxlw=="
+
+[[package]]
+name = "@angular/forms"
+version = "22.3.3"
+integrity = "sha512-tazx+xehMf2jQXex+dl3jOo7yajUvJ0VLTfkI2wiq2+vmI9LEvs4VTlSBL12aGQnXkeazKOSDsnmhxARLbHU0w=="
+
+[[package]]
+name = "@angular/platform-browser"
+version = "22.3.3"
+integrity = "sha512-JDBPFi8OWIFw6+2F2pe/KD7OG7DvXLS73pt4zO/KjBB31jBDGpIF+7W6L89LfNWtjjeAvyHfvx7c1TbatikMKQ=="
+
+[[package]]
+name = "@angular/animations"
+version = "22.3.3"
+integrity = "sha512-/RjVHOI6bRFMXXz3i5O3GintUwKolOBKSO/9NgMYULVM5v9PItLZNYaEJgzq5CZdHbxJPjdAaxR/hYZwCGcLCQ=="
+
+[[package]]
+name = "@angular/cdk"
+version = "22.3.3"
+integrity = "sha512-7wJ0hccQYXigO5Nn1nPoARM4hoArWpK7jkJj0lxhIwel9SIxRkoKDu5kP6u7O2kw8EKe5R4TFVvRFQ75H+hh6A=="
+
+[[package]]
+name = "@angular/material"
+version = "22.3.3"
+integrity = "sha512-wdNnpMPqFynC0RROYLEZQCnrplUbqCfHWFb8JkrKKqsH+U34nb0bFBX2ZCa3Ii+WKHldUzCziXhrEipyg+4WRA=="
+
+[[package]]
+name = "preact"
+version = "11.3.0"
+integrity = "sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg=="
+
+[[package]]
+name = "solid-js"
+version = "2.0.5"
+integrity = "sha512-NCckQA6aM+SJQqRJr8Cnb6l7xqKrwW1srq6Ebz09LH7cOFlj8lUxY9UmrnMjjzlPW2Ylq+hyyp+0f2hHyfN8lA=="
+
+[[package]]
+name = "lit"
+version = "3.3.3"
+integrity = "sha512-fycuvZg/hkpozL00lm1pEJH5nN/lr9ZXd6mJI2HSN4+Bzc+LDNdEApJ6HFbPkdFNHLvOplIIuJvxkS4XUxqirw=="
+
+[[package]]
+name = "lit-html"
+version = "3.3.3"
+integrity = "sha512-el8M6jK2o3RXBnrSHX3ZKrsN8zEV63pSExTO1wYJz7QndGYZ8353e2a5PPX+qHe2aGayfnchQmkAojaWAREOIA=="
+
+[[package]]
+name = "lit-element"
+version = "4.2.2"
+integrity = "sha512-aFKhNToWxoyhkNDmWZwEva2SlQia+jfG0fjIWV//YeTaWrVnOxD89dPKfigCUspXFmjzOEUQpOkejH5Ly6sG0w=="
+
+[[package]]
+name = "@lit/reactive-element"
+version = "2.1.2"
+integrity = "sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A=="
+
+[[package]]
+name = "alpinejs"
+version = "3.17.6"
+integrity = "sha512-cUjW/G/rjIUy9o/XKnwHFOeQ3+k00p4gs+coaKMxA68Zhs3ZNpMsjTANA0ibsY3hP+9ZnvGVumQzsO1SUQeTRA=="
+
+[[package]]
+name = "htmx.org"
+version = "2.0.11"
+integrity = "sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt636dtamA=="
+
+[[package]]
+name = "@hotwired/stimulus"
+version = "3.2.2"
+integrity = "sha512-eGeIqNOQpXoPAIP7tC1+1Yc1yl1xnwYqg+3mzqxyrbE5pg5YFBZcA6YoTiByJB6DKAEsiWtl6tjTJS4IYtbB7A=="
+
+[[package]]
+name = "@hotwired/turbo"
+version = "8.0.23"
+integrity = "sha512-GZ7cijxEZ6Ig71u7rD6LHaRv/wcE/hNsc+nEfiWOkLNqUgLOwo5MNGWOy5ZV9ZUDSiQx1no7YxjTNnT4O6//cQ=="
+
+[[package]]
+name = "backbone"
+version = "1.6.1"
+integrity = "sha512-YQzWxOrIgL6BoFnZjThVN99smKYhyEXXFyJJ2lsF1wJLyo4t+QjmkLrH8/fN22FZ4ykF70Xq7PgTugJVR4zS9Q=="
+
+[[package]]
+name = "underscore"
+version = "1.13.8"
+integrity = "sha512-DXtD3ZtEQzc7M8m4cXotyHR+FAS18C64asBYY5vqZexfYryNNnDc02W4hKg3rdQuqOYas1jkseX0+nZXjTXnvQ=="
+
+[[package]]
+name = "knockout"
+version = "3.5.3"
+integrity = "sha512-6iPv8M/xDPYfsiKyEyIPcSYBt8L+FZoJS/frLT8Nq3n9kMvP+WZ6ZPehYZV5c22Qc64Ie7unmTqYqgSdCB1Taw=="
+
+[[package]]
+name = "mithril"
+version = "2.3.8"
+integrity = "sha512-za/Yo7qXEckjm5syrSfaaI9Utf4tCUT3T1IOIYqH6Lrj7G0OZuYYLAY9SV4ygoaAf0+CNqU92MBt+7pmo53JVQ=="
+
+[[package]]
+name = "inferno"
+version = "10.0.1"
+integrity = "sha512-I2gSQOr2CPWfnza/fldwfpWe8HVh4udxuW+ETlIjA5bjGT9jCF/zYMWFPp/n82t3kdi2RsJjd+vpkjhmsGfn/w=="
+
+[[package]]
+name = "hyperapp"
+version = "2.0.22"
+integrity = "sha512-3uf9HjnjrhbfykowFNEObZewBEo4DXJIM+9FnGkiR9E4H2eh2f921SzMCMS69X5nN3A7KFfmZc9KCKh/7TQBFA=="
+
+[[package]]
+name = "@builder.io/qwik"
+version = "1.20.5"
+integrity = "sha512-tCcxh282dmxRIv+7xNTWZefp/o/IGzSqUTfkjX9if+uqgUJ8078VX1qeVEVhJWfvZQIupZy/J2ryw11G+VpCSg=="
+
+[[package]]
+name = "react-router"
+version = "8.5.4"
+integrity = "sha512-3ZBpdF373JnGSbLLCleX0lLtBlazee2wglvSiyA1R0WARYs/hXHgWpkvkPBaysDYXnAYtRoaOsZtrwAV5SrQlQ=="
+
+[[package]]
+name = "react-router-dom"
+version = "7.18.7"
+integrity = "sha512-EBWBKV1TjvScebAIvidowN0Bfh9Bg7p54IDBRVJkFXz0wBKTBblDNLxUvCewx/GdzTiC7VWV/MOjWqsLWEMygA=="
+
+[[package]]
+name = "@remix-run/router"
+version = "1.23.4"
+integrity = "sha512-q7j5geK7xs3UJSdm9/iytUNclBnLmYx1EnSeCFXHPeutdqgIMeFeHtUZgS3EhlKxdBEAu8OwtJCwmLrEzpSs7Q=="
+
+[[package]]
+name = "vue-router"
+version = "5.7.1"
+integrity = "sha512-D1kuSYLISxtBVeS+DZUqImvmuNHJdzI8vUCvfbKb5OhzHxmthYyM8ETDTMoHNhKUukUuNlY14nezAsJcDRAnyA=="
+
+[[package]]
+name = "pinia"
+version = "4.1.0"
+integrity = "sha512-+5/HMuVjYQfKlCD5xQ7zfXn1xUzYFEa7pd0DQK5SaMfZCaFRTHlaH/c02N1FoGOdlzSiwf5EOPgJx//1QDw6gw=="
+
+[[package]]
+name = "vuex"
+version = "4.1.0"
+integrity = "sha512-hmV6UerDrPcgbSy9ORAtNXDr9M4wlNP4pEFKye4ujJF8oqgFFuxDCdOLS3eNoRTtq5O3hoBDh9Doj1bQMYHRbQ=="
+
+[[package]]
+name = "@vue/runtime-dom"
+version = "3.5.47"
+integrity = "sha512-uESQlsglAWF40lkSuO9Ymto+NCagWP1DbLpZpMvXNCV+AADqxuH5aaxJruy//Yuy0Vt2th/25PYcEawPl3YnBw=="
+
+[[package]]
+name = "@vue/compiler-sfc"
+version = "3.5.47"
+integrity = "sha512-T2DRi7JtfgcHcrs8Anx3nR04DXmNvyQ63H6zAWCgKSybqZJFlH+U1A6tMwapFrxJLZC7fklLDP8C9BxIuLnHLQ=="
+
+[[package]]
+name = "@vue/reactivity"
+version = "3.5.47"
+integrity = "sha512-6iuspHOyn9yenqhwELQiOeBa+JX3bpLVadwg8cwNkslqcOJZHuSUsbF7EUw92nV4ifKjZzF78EQnLThHwOnfAA=="
+
+[[package]]
+name = "ember-source"
+version = "7.5.0"
+integrity = "sha512-Fbyk2KhEk53tRnV/sIvwhdyOQv7PhZVjO6HUqB8sd2y9TrD4oI6OG5V1ZDCBYECnJWmIxAATVUah1XfTg2HeUg=="
+
+[[package]]
+name = "lodash"
+version = "4.18.1"
+integrity = "sha512-dMInicTPVE8d1e5otfwmmjlxkZoUpiVLwyeTdUsi/Caj/gfzzblBcCE5sRHV/AsjuCmxWrte2TNGSYuCeCq+0Q=="
+
+[[package]]
+name = "lodash-es"
+version = "4.18.1"
+integrity = "sha512-J8xewKD/Gk22OZbhpOVSwcs60zhd95ESDwezOFuA3/099925PdHJ7OFHNTGtajL3AlZkykD32HykiMo+BIBI8A=="
+
+[[package]]
+name = "moment"
+version = "2.31.0"
+integrity = "sha512-0acOTfMiWOheYS4eoWb80yYMb/JLvVv9SHbs2PehaDzfUG0Bw855SKyk0IKTnPGa5+U2bmi3W68l1+sGLX/pvw=="
+
+[[package]]
+name = "moment-timezone"
+version = "0.6.6"
+integrity = "sha512-LF5AAYsMduXFW2ungr/D9JqNq9ykZyhWgYG6wFtdGZW5ZlBDTBgTUFqW8EC7Fa+Dvs3IMZxlWkSR09sW2D/+0w=="
+
+[[package]]
+name = "dayjs"
+version = "1.11.23"
+integrity = "sha512-QDTCU0M0MxR3hQfnlDJfwekQiaanm1ubOD231u73WBckQ/fsamwRLiE2GBz6D3a/xF1NgfiDLJjXBa1hYOYTtQ=="
+
+[[package]]
+name = "luxon"
+version = "3.7.2"
+integrity = "sha512-vtEhXh/gNjI9Yg1u4jX/0YVPMvxzHuGgCm6tC5kZyb08yjGWGnqAjGJvcXbqQR2P3MyMEFnRbpcdFS6PBcLqew=="
+
+[[package]]
+name = "date-fns"
+version = "4.4.0"
+integrity = "sha512-+1UMbeh68lH1SegH83CGWwpb6OHHbpSgr3+s5Eww5M4CAgswBpoWS0AjTOfEJ33HiYKz1hdj/KTFprzXHmq/6w=="
+
+[[package]]
+name = "rxjs"
+version = "7.8.2"
+integrity = "sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA=="
+
+[[package]]
+name = "axios"
+version = "1.22.0"
+integrity = "sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g=="
+
+[[package]]
+name = "d3"
+version = "7.9.2"
+integrity = "sha512-ZKb/mONPVKzaO5UlcWcwN8bS4ezvQaYu+bsou+XgNABdGC800kwH651ADTbbTxMPHW13UlvbQafdmJQDk1w7Mg=="
+
+[[package]]
+name = "three"
+version = "0.187.0"
+integrity = "sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA=="
+
+[[package]]
+name = "chart.js"
+version = "4.6.3"
+integrity = "sha512-KbF9XJ3USE/eqhh5yNJh5fNIu/yDtVabYaNk2SueG86wpmN4XPAp+EAiOsTMQWdvnhUEDfvqd3RJuM37cWEKXg=="
+
+[[package]]
+name = "echarts"
+version = "6.1.0"
+integrity = "sha512-q0yaFPggC9FUdsWH4blavRWFmxdrIodbkoKNAjJudAI6CA9gNPxHtV2RcZNEepZVlk4yvBYkOkbk6HIVpIyHZA=="
+
+[[package]]
+name = "plotly.js-dist-min"
+version = "4.3.1"
+integrity = "sha512-l+I30mRR6RGc531WCrXHl2E8K17lVvsWBQFkYzz870FudpGLY3g3W/fgU97fP1Pt2fZXAV90miV56AvMufA9Eg=="
+
+[[package]]
+name = "mapbox-gl"
+version = "3.37.0"
+integrity = "sha512-+OC3aGCImqryLYWetWKZSWKwzXg67C597+WySrq+yIDga4rixHa/M2yGfAvHLSEqRtCL4/sm12QTqTlrUnpSOw=="
+
+[[package]]
+name = "maplibre-gl"
+version = "6.22.0"
+integrity = "sha512-lJvy2ribYNUFdCkhbQd2O4vxIFXMidCwvmGb9t8YVoghX9OEjjr4aerE55heC0QbjkQ7Ajby2U7zjBj4jcxCNg=="
+
+[[package]]
+name = "leaflet"
+version = "1.9.4"
+integrity = "sha512-nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA=="
+
+[[package]]
+name = "monaco-editor"
+version = "0.58.0"
+integrity = "sha512-Lj5hlfT4zdM5GSG9VxTHslWnwibGBvO6d9Mq/+9zmb1CkTZnib4+uAZUKl1zg+tMHRgY2OGax6hHKZNBtldR1g=="
+
+[[package]]
+name = "codemirror"
+version = "6.0.2"
+integrity = "sha512-VhydHotNW5w1UGK0Qj96BwSk/Zqbp9WbnyK2W/eVMv4QyF41INRGpjUhFJY7/uDNuudSc33a/PKr4iDqRduvHw=="
+
+[[package]]
+name = "@codemirror/view"
+version = "6.44.3"
+integrity = "sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g=="
+
+[[package]]
+name = "@codemirror/state"
+version = "6.7.6"
+integrity = "sha512-kAz+AncRtKuIknedxT1bq4XwXv4UowhbkHU1myPrtVb/jZtImWuV5BXzv5vK6i3kYACsdiZiQKFQQ5Mq7elW8w=="
+
+[[package]]
+name = "@codemirror/language"
+version = "6.13.1"
+integrity = "sha512-zfvU2r3TyylQLMj/te+5CnQ0rSqZi8B1oTCBbQkagcLW4Xc6imab6qN+pEJhsuNOLaJqiRyBXp9UhWA1DhVvDw=="
+
+[[package]]
+name = "@codemirror/lang-javascript"
+version = "6.2.5"
+integrity = "sha512-zD4e5mS+50htS7F+TYjBPsiIFGanfVqg4HyUz6WNFikgOPf2BgKlx+TQedI1w6n/IqRBVBbBWmGFdLB/7uxO4A=="
+
+[[package]]
+name = "highlight.js"
+version = "11.12.0"
+integrity = "sha512-nbfWpyRMcMrPMmDwJB+dhX/eiaPKtc2RB+0QZskqJ3WjRA/FDS0e9hZrx8EC/lbEv8gXy98FcDbNa/dspAaJMg=="
+
+[[package]]
+name = "prismjs"
+version = "1.30.0"
+integrity = "sha512-DEvV2ZF2r2/63V+tK8hQvrR2ZGn10srHbXviTlcv7Kpzw8jWiNTqbVgjO3IY8RxrrOUF8VPMQQFysYYYv0YZxw=="
+
+[[package]]
+name = "katex"
+version = "0.19.1"
+integrity = "sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA=="
+
+[[package]]
+name = "mathjax"
+version = "4.1.3"
+integrity = "sha512-BN/8Pkgn7G1pIDYJqd9md+JHsE/jydSYbyOZnSdSA0WziuVO8mRxdYiWFumkVVly/8U+hm9DpIIoWuvySverzw=="
+
+[[package]]
+name = "mathjax-full"
+version = "3.2.2"
+integrity = "sha512-+LfG9Fik+OuI8SLwsiR02IVdjcnRCy5MufYLi0C3TdMT56L/pjB0alMVGgoWJF8pN9Rc7FESycZB9BMNWIid5w=="
+
+[[package]]
+name = "pdfjs-dist"
+version = "6.5.438"
+integrity = "sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA=="
+
+[[package]]
+name = "quill"
+version = "2.0.3"
+integrity = "sha512-xEYQBqfYx/sfb33VJiKnSJp8ehloavImQ2A6564GAbqG55PGw1dAWUn1MUbQB62t0azawUS2CZZhWCjO8gRvTw=="
+
+[[package]]
+name = "tinymce"
+version = "8.11.1"
+integrity = "sha512-R4OgKA0GPBNK9ct6jNamgjeexs8BV/MTdwJnO/+0KT9zNBQ2+HS+KjM6NWihge4TMuLd3YEBq+nlVOK5EK6gCA=="
+
+[[package]]
+name = "video.js"
+version = "10.9.0"
+integrity = "sha512-VVkF77yJ0L2EPxdzYE4Z+wiP8/eQuXisw4cK5opdTn0XpDjqBQKOmzPBky7Zu7A3nunwf8OIvY1JWShRnPrdkA=="
+
+[[package]]
+name = "hls.js"
+version = "1.7.5"
+integrity = "sha512-QeE7+eC4fQ5LoeUbfg86tf6M5Nr9LMPMtRCRN42SsKM7AAKGjNULFFlWfKlNZDtBbFBmwQ8VM/pKIcx7TvNE5g=="
+
+[[package]]
+name = "dashjs"
+version = "5.3.0"
+integrity = "sha512-2Pe1gl4kUX30RkjmGVywT8Frje0a5reGqmqXDqsD/YC/3EkfN1XFuDoBg1p4gnfaHIDcL2KwD/4iqpCKz8tuwA=="
+
+[[package]]
+name = "socket.io-client"
+version = "4.8.4"
+integrity = "sha512-7wjKAvVXYOJsbmUgkWbnhPD4bFpkqrUR0++XOjpGFmqDqsqV1CI93VTraeExLxpjxEqrWgFoSRZu1ihjLWfkAA=="
+
+[[package]]
+name = "socket.io"
+version = "4.8.4"
+integrity = "sha512-9ZV9zg8vN8hO3Y25DhR7nUkJ1VDnBhq5O/JrXhFT9s6+F0gqytSASTHVfCFc2mJXaTfARroErplXlzFWwETZqQ=="
+
+[[package]]
+name = "jquery"
+version = "4.1.0"
+integrity = "sha512-tnN2N83S+xD3yhmdBP4nnJ1XOO0Fl586rG23FA5h/JAe8XN3W9a1zGwDMltBptn+UpcqEKicnO61+jQ0EiF2fw=="
+
+[[package]]
+name = "jquery-ui"
+version = "1.14.2"
+integrity = "sha512-1gSl7PUjyipa2adSr780Ujk16faicrV7PjPPzPtvWk7tTqBnsqp67NNV9jZK2+BIxUPXWSnIUU/LBCgwgGZE+Q=="
+
+[[package]]
+name = "bootstrap"
+version = "5.3.9"
+integrity = "sha512-20cU0rcfw8WdxtVbmfU+xT2EjvVTw9Ror/h1Qvd7DXCujRg8OO9mdBCsmTHdJFf3BuadmBNJtgIuUXsBqSkk/w=="
+
+[[package]]
+name = "tailwindcss"
+version = "4.3.5"
+integrity = "sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ=="
+
+[[package]]
+name = "bulma"
+version = "1.0.4"
+integrity = "sha512-Ffb6YGXDiZYX3cqvSbHWqQ8+LkX6tVoTcZuVB3lm93sbAVXlO0D6QlOTMnV6g18gILpAXqkG2z9hf9z4hCjz2g=="
+
+[[package]]
+name = "foundation-sites"
+version = "6.9.0"
+integrity = "sha512-bZpjL6lxuGViy1UU/NuMddyAAJP0YgJYKNh+8ZtDWhQRtiY1yQISxHmgF4V8EFx7DWHDTdZC1fwFysnMAYkdQg=="
+
+[[package]]
+name = "@fortawesome/fontawesome-free"
+version = "7.3.1"
+integrity = "sha512-wmglKKPDIkgV3aWlZzWECCPoGIkYCulzBwxG9+w7rc5BGapZ6cPMpoPOT8k36J0Ni7PPX6c/rsoMWfS4d1MUMg=="
+
+[[package]]
+name = "font-awesome"
+version = "4.7.0"
+integrity = "sha512-U6kGnykA/6bFmg1M/oT9EkFeIYv7JlX3bozwQJWiiLz6L0w3F5vBVPxHlwyX/vtNq1ckcpRKOB9f2Qal/VtFpg=="
+
+[[package]]
+name = "bootstrap-icons"
+version = "1.13.2"
+integrity = "sha512-fAU1Ly3dH7hwRg+CB8EZ0Vl0fF80zgXHeUVJyfUOKzoURr+TbwISbCW5tKUoQLERaWYG2emTCybcPbD96hdD1A=="
+
+[[package]]
+name = "feather-icons"
+version = "4.29.2"
+integrity = "sha512-0TaCFTnBTVCz6U+baY2UJNKne5ifGh7sMG4ZC2LoBWCZdIyPa+y6UiR4lEYGws1JOFWdee8KAsAIvu0VcXqiqA=="
+
+[[package]]
+name = "lucide-static"
+version = "1.91.0"
+integrity = "sha512-yAqxh8H5ZiXzJunysLy+DlCrzblmbtZEd/B2dGhgE//LKKpv1DO7FmyOdypiDYoNQjlqao1fY781tFzZsiBIzg=="
+
+[[package]]
+name = "ionicons"
+version = "8.1.1"
+integrity = "sha512-VJjbZjjyzFmI0MAtlUKRprLpD4MbGbwcijk2aduu/a3jhGhlSUC/tQ2wM3p0/SF44/oDFdl0bdZMya3rZxnoyg=="
+
+[[package]]
+name = "@mdi/font"
+version = "7.4.47"
+integrity = "sha512-43MtGpd585SNzHZPcYowu/84Vz2a2g31TvPMTm9uTiCSWzaheQySUcSyUH/46fPnuPQWof2yd0pGBtzee/IQWw=="
+
+[[package]]
+name = "@mdi/svg"
+version = "7.4.47"
+integrity = "sha512-WQ2gDll12T9WD34fdRFgQVgO8bag3gavrAgJ0frN4phlwdJARpE6gO1YvLEMJR0KKgoc+/Ea/A0Pp11I00xBvw=="
+
+[[package]]
+name = "@tabler/icons"
+version = "3.58.0"
+integrity = "sha512-EWiT6i4Z5sowYbH843Utt7y3iu0MAwS/KCc0oD5GDh9febJ70BEIEd6SmVrW0GivTT/Zqwa7W2feXy9JDM5FLQ=="
+
+[[package]]
+name = "simple-icons"
+version = "16.41.0"
+integrity = "sha512-29nOUWjDlGmcPn2IOPbYRsvDDPnQgtI3WHv2Fm/BD4eVe8rtdf+h07v4rAEco0B/jx9H3vsFjPbKZzrbzs/xbQ=="
+exclude = ["index.mjs"]
+
+[[package]]
+name = "@primer/octicons"
+version = "19.43.0"
+integrity = "sha512-sOFYFCvZm6Nk7SgjfGk801rWIN2XzwsbDrDLzJcQi+YeeFBWMCgEX9OPJc7/9HDYAUF3LeYiAFgXFDWeiPl1kA=="
+
+[[package]]
+name = "heroicons"
+version = "2.2.0"
+integrity = "sha512-yOwvztmNiBWqR946t+JdgZmyzEmnRMC2nxvHFC90bF1SUttwB6yJKYeme1JeEcBfobdOs827nCyiWBS2z/brog=="
+
+[[package]]
+name = "eva-icons"
+version = "1.1.3"
+integrity = "sha512-QBSEWNbEx1H0numXP1qgxKVCZHonRaky5ft4pGzQBcO4cy7mEja6TuJ8rc7BqX2pmkvetVQWKDH+DK/8y7GTag=="
+
+[[package]]
+name = "remixicon"
+version = "4.9.1"
+integrity = "sha512-36gLSoujkabnCFZFDyP17VNh9piuBA/rsXUb4auSJWLGsHVXtmxLj/EM5FjaEAGnk8oIAj1Azob/DZ2N+90lAQ=="
+
+[[package]]
+name = "boxicons"
+version = "2.1.4"
+integrity = "sha512-BvJNfYfnE4g9WQ7GL91fftxMOTwAleWlPFwvQJPYb/Ju7aLjlQ/Eu55AH9JLNk/OR82z+ZSq4TbKzbV/e5Rr0A=="
+
+[[package]]
+name = "@material-design-icons/svg"
+version = "0.14.15"
+integrity = "sha512-6nbjwGwyJnphwQUscJAYqw1Tk6+W8KvsgOAeyVgzIFXVsHfgX5XyplTUcZ29wbcTUysMMyCUi1LYpmFKA/e61g=="
+
+[[package]]
+name = "swiper"
+version = "14.5.0"
+integrity = "sha512-d4fR/Dj27KfLksSpz9/Ji2PdZJZZPTLBP83vZGHfJEDuWBt8EPXMpy9aM7KEEE+oSWR7T2i7lfrgJMdaox8WSg=="
+
+[[package]]
+name = "gsap"
+version = "3.15.1"
+integrity = "sha512-63yjWRFWj3QRP1UOuD8kcidCcy3nxb1mMRpwHr/xJRvPfm9GtWOXFAYUiL0ro1fgPq2nY53LR+98pAgy9BumBg=="
+
+[[package]]
+name = "animejs"
+version = "5.0.1"
+integrity = "sha512-GHtCu9uDUcVxDjGFiZ5VGN5OZSt3KExdMrtITnRXYQIZXt8GmHeImjI5uno6lDXhdEQ0SIoWbqX73m1kFaDYhw=="
+
+[[package]]
+name = "zod"
+version = "4.6.7"
+integrity = "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="
+
+[[package]]
+name = "immer"
+version = "11.2.14"
+integrity = "sha512-Xujh/D+NWN1mM/eJb30ASOOTrI74DA6BV+SdkvfeIvHt8Pk70h0lP5l4LRIvBcEujxbw7LbVTFvcxgGg6pgvKA=="
+
+[[package]]
+name = "redux"
+version = "5.0.1"
+integrity = "sha512-M9/ELqF6fy8FwmkpnF0S3YKOqMyoWJ4+CS5Efg2ct3oY9daQvd/Pc71FpGZsVsbl3Cpb+IIcjBDUnnyBdQbq4w=="
+
+[[package]]
+name = "@reduxjs/toolkit"
+version = "2.16.0"
+integrity = "sha512-MZAZNNvsNJrMttw/+rfBhay3+/zxPZNmuK/lFmahE+SAJTemxW643i+USptYg69guUohrtUu/4/XXbocOxVFIA=="
+
+[[package]]
+name = "mobx"
+version = "7.1.8"
+integrity = "sha512-jKBLu8+6ok7eNuN4mmUT29VsSUnAsK+vNPzXF8uJ1qmlaiUGTgHo2CFGfRoNUsDhq5ctKVZhV0R3S7elrEDZww=="
+
+[[package]]
+name = "core-js-bundle"
+version = "3.51.0"
+integrity = "sha512-4MBq7/i9ceGF7MQIGj6bpHsKTiuvEWJ3zeH2g/z//jvN9n/rGnVQdnil9agwoG3fJmu+nx6haRP6DMQLUDOGjw=="
+
+[[package]]
+name = "core-js"
+version = "3.51.0"
+integrity = "sha512-7bDKx/5jm5MxzsXxc93g6Z2+4ZsuT/MddrfRmTDJNAkWsYWHU8EVNEsBiIEWnMAMCHMmRfUEjkuo3jeNBOIHRw=="
+
+[[package]]
+name = "typescript"
+version = "7.0.2"
+integrity = "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="
+
+[[package]]
+name = "esbuild-wasm"
+version = "0.28.2"
+integrity = "sha512-GccVwhv3mmOUVQHCQm2Ox/rby8n/EqUwvZxE6Pjfikrq/lWw9g9WX/u9EykWnpot3Ko6j426DgQdea2xWKIAQA=="
+
+[[package]]
+name = "sql.js"
+version = "1.17.0"
+integrity = "sha512-HNdo5+2eSTEm7iLcfXUd2mjZX3Oe+5mJ0uDgIpirS7gSLHhZIw9kWDWxNcDVeFGEIBxJlkgo525g0CZJoH8GgA=="
+
+[[package]]
+name = "@ffmpeg/core"
+version = "0.12.10"
+integrity = "sha512-dzNplnn2Nxle2c2i2rrDhqcB19q9cglCkWnoMTDN9Q9l3PvdjZWd1HfSPjCNWc/p8Q3CT+Es9fWOR0UhAeYQZA=="
+
+[[package]]
+name = "@ffmpeg/ffmpeg"
+version = "0.12.15"
+integrity = "sha512-1C8Obr4GsN3xw+/1Ww6PFM84wSQAGsdoTuTWPOj2OizsRDLT4CXTaVjPhkw6ARyDus1B9X/L2LiXHqYYsGnRFw=="
+
+[[package]]
+name = "onnxruntime-web"
+version = "1.31.1"
+integrity = "sha512-5GeH+bWQ+HxM10z7erGlsWqryrwMbSvm/1tkIsKTT48g0fI19VXVVC435t4t7VsPdSQeS7NmuZPXrQ73k82URw=="
+
+[[package]]
+name = "@tensorflow/tfjs"
+version = "4.22.0"
+integrity = "sha512-0TrIrXs6/b7FLhLVNmfh8Sah6JgjBPH4mZ8JGb7NU6WW+cx00qK5BcAZxw7NCzxj6N8MRAIfHq+oNbPUNG5VAg=="
+
+[[package]]
+name = "@tensorflow/tfjs-core"
+version = "4.22.0"
+integrity = "sha512-LEkOyzbknKFoWUwfkr59vSB68DMJ4cjwwHgicXN0DUi3a0Vh1Er3JQqCI1Hl86GGZQvY8ezVrtDIvqR1ZFW55A=="
+
+[[package]]
+name = "cldr-core"
+version = "49.0.0"
+integrity = "sha512-2Z2dYeDO95AbKIG9dIUdZy6DD4f0hhHjTYnaHZj/9JTQ82pX5EsJlCs2BXPWi4vd1d98MwotOivh4Uthxwri4A=="
+
+[[package]]
+name = "cldr-dates-full"
+version = "49.0.0"
+integrity = "sha512-nnyd2GGvLn83o2wG1PG8yF6SNGGdIWn6csvuZVHir+QEhu41+5YfOVSUQcBWNBo407nMvBlCFAT0YrSDSXPZfg=="
+
+[[package]]
+name = "cldr-numbers-full"
+version = "49.0.0"
+integrity = "sha512-8Ww1u18Sbl7h8UA1tJ7pKFuzV4wKLYHk20wRJE8wewNKS0Ex83DoYawoIrLfzTGWjUt41rjrBRJv9TC3THiznA=="
+
+[[package]]
+name = "cldr-localenames-full"
+version = "49.0.0"
+integrity = "sha512-nTBCysDVK+JHb2hPhb26fJGp9+Lw0mOiqVsJ/9aTEQIduBTnghTSLgZitsM7FLa1Vjr0K0hfBQMdBgoyDxK0nQ=="
+
+[[package]]
+name = "cldr-misc-full"
+version = "49.0.0"
+integrity = "sha512-1B1O3pe4v0pbNEZdWbkBLtM3Lue7G9KN9LwV+yoAsFttk81DyQ7nCL6knddyBaSgKpF4+f0C4NHcZPwA6uoEwA=="
+
+[[package]]
+name = "cldr-units-full"
+version = "49.0.0"
+integrity = "sha512-mN0hQU8m8PGUxBfkEexMJDu1jOFPtu7yArCA8SSOKmmiYj05f1OwxzpkzXt7l9/yzfF2xKZM64m/JmMM8bhhxg=="
+
+[[package]]
+name = "cldr-segments-full"
+version = "49.0.0"
+integrity = "sha512-3Ii7XoEi7goLbdZFAHnm9h+6OdPEmb5nWLkfsMrrkh4e5hiy+TkqeoEu+f7MyUCzWZCLxc5xjqq7N6vEbVMGxw=="
+
+[[package]]
+name = "emoji-datasource"
+version = "16.0.0"
+integrity = "sha512-/qHKqK5Nr3+8zhgO6kHmF43Fm5C8HNn0AaFRIpgw8HF3+uF0Vfc8jgLI1ZQS5ba1vBzksS8NBCjHejwLb2D/Sg=="
+
+[[package]]
+name = "world-atlas"
+version = "2.0.2"
+integrity = "sha512-IXfV0qwlKXpckz1FhwXVwKRjiIhOnWttOskm5CtxMsjgE/MXAYRHWJqgXOpM8IkcPBoXnyTU5lFHcYa5ChG0LQ=="
+
+[[package]]
+name = "us-atlas"
+version = "3.0.1"
+integrity = "sha512-wEIZCq0ImPvGblTd8gZMqNNCPkQshugMUG/8nkSWXb02+XqNFREg9atHOKP9w6prLZTpqcLhSvdBW81MkV3/0Q=="
+
+[[package]]
+name = "caniuse-lite"
+version = "1.0.30001833"
+integrity = "sha512-XJcnnYFV24XmwtjzSWuL0kXxIzVT7o7V3FQevoF/jfMn4AYLhr3FGXAzUwyS82mXyVW6X9i9rb4SgB/jUPPYFA=="
+
+[[package]]
+name = "mime-db"
+version = "1.54.0"
+integrity = "sha512-aU5EJuIN2WDemCcAp2vFBfp/m4EAhWJnUNSSw0ixs7/kXbd6Pg64EmwJkNdFhB8aWt1sH2CTXrLxo/iAGV3oPQ=="
+
+[[package]]
+name = "ajv"
+version = "8.20.0"
+integrity = "sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA=="
+
+[[package]]
+name = "uuid"
+version = "14.0.3"
+integrity = "sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw=="
+
+[[package]]
+name = "nanoid"
+version = "6.0.2"
+integrity = "sha512-hIvVOb9Qr1p/9CNNLOe0OlWvgx/ziTsVwKN/GDSsuArN2K0wDiafP3s0SWmsm7o2BdnyS8Z9Z64NFBUbn6ziBg=="
+
+[[package]]
+name = "classnames"
+version = "2.5.1"
+integrity = "sha512-saHYOzhIQs6wy2sVxTM6bUDsQO4F50V9RQ22qBpEdCW+I+/Wmke2HOl6lS6dTpdxVhb88/I6+Hs+438c3lfUow=="
+
+[[package]]
+name = "clsx"
+version = "2.1.1"
+integrity = "sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA=="
+
+[[package]]
+name = "tslib"
+version = "2.9.1"
+integrity = "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA=="
+
+[[package]]
+name = "regenerator-runtime"
+version = "0.14.1"
+integrity = "sha512-dYnhHh0nJoMfnkZs6GmmhFknAGRrLznOu5nc9ML+EJxGvrx6H7teuevqVqCuPcPK//3eDrrjQhehXVx9cnkGdw=="
+
+[[package]]
+name = "whatwg-fetch"
+version = "3.6.20"
+integrity = "sha512-EqhiFU6daOA8kpjOWTL0olhVOF3i7OrFzSYiGsEMB8GcXS+RrzauAERX65xMeNWVqxA6HXH2m69Z9LaKKdisfg=="
+
+[[package]]
+name = "@babel/standalone"
+version = "8.1.7"
+integrity = "sha512-iHPATY9gtfl02TSzazH8JdlFzdOaWlcVL1p8cw+KXVsuvQ5jEuAPYZFs8rSkFD8hc9jzMBzeuVbQlWFE+3TipQ=="
+
+[[package]]
+name = "@babel/runtime"
+version = "8.1.7"
+integrity = "sha512-x2lJOXFMNXl0gCy5Z94LBiqmnU/k4TavXkM1Qg9J73q+2il/uX2QBANgTN1mN5RwoonWeS+RmwjO5FaTSe3Sfw=="
+
+[[package]]
+name = "@popperjs/core"
+version = "2.11.8"
+integrity = "sha512-P1st0aksCrn9sGZhp8GMYwBnQsbvAWsZAX44oXNNvLHGqAOcoVxmjZiohstwQ7SqKnbR47akdNi+uleWD8+g6A=="
+
+[[package]]
+name = "@floating-ui/dom"
+version = "1.8.0"
+integrity = "sha512-yXSrzeHZBTZadLOlfyhCkJHNeLJnHRnRInwdZ40L7ZiaAtrBwoYlsDrX3v5zB1Utk7CLfzcOVnVVWoXEky7Ceg=="
+
+[[package]]
+name = "tippy.js"
+version = "6.3.7"
+integrity = "sha512-E1d3oP2emgJ9dRQZdf3Kkn0qJgI6ZLpyS5z6ZkY1DF3kaQaBsGZsndEpHwx+eC+tYM41HaSNvNtLx8tU57FzTQ=="
+
+[[package]]
+name = "sweetalert2"
+version = "11.26.26"
+integrity = "sha512-ihhDJ/0wA+jpuakxnD5CTBzhos96NVSnt7iHoIS6IaqHFwkQNQ2Q4BJwXeHARfsCvhVH4o1GMm80LZRWN9ST6g=="
+
+[[package]]
+name = "toastify-js"
+version = "1.12.0"
+integrity = "sha512-HeMHCO9yLPvP9k0apGSdPUWrUbLnxUKNFzgUoZp1PHCLploIX/4DSQ7V8H25ef+h4iO9n0he7ImfcndnN6nDrQ=="
+
+[[package]]
+name = "notyf"
+version = "3.10.0"
+integrity = "sha512-Mtnp+0qiZxgrH+TzVlzhWyZceHdAZ/UWK0/ju9U0HQeDpap1mZ8cC7H5wSI5mwgni6yeAjaxsTw0sbMK+aSuHw=="
+
+[[package]]
+name = "flatpickr"
+version = "4.6.13"
+integrity = "sha512-97PMG/aywoYpB4IvbvUJi0RQi8vearvU0oov1WW3k0WZPBMrTQVqekSX5CjSG/M4Q3i6A/0FKXC7RyAoAUUSPw=="
+
+[[package]]
+name = "pikaday"
+version = "1.8.2"
+integrity = "sha512-TNtsE+34BIax3WtkB/qqu5uepV1McKYEgvL3kWzU7aqPCpMEN6rBF3AOwu4WCwAealWlBGobXny/9kJb49C1ew=="
+
+[[package]]
+name = "choices.js"
+version = "11.2.4"
+integrity = "sha512-3ESJ42LC1cFPIK2sRxa+Y1zEM5vpeOL/FrZHh6dqqqTHf23FStbjKhxP+eMC0F3O0xRUkhQmOOtUxIi83RxhTg=="
+
+[[package]]
+name = "select2"
+version = "4.2.0"
+integrity = "sha512-wptq1br36O1UHPyXR2QTyqzyCcLUhYy90c+iFNMaotP7raeVAsUQdbHObikYOwC+mHU1hoVFIJwJTagly115TQ=="
+
+[[package]]
+name = "selectize"
+version = "0.12.6"
+integrity = "sha512-bWO5A7G+I8+QXyjLfQUgh31VI4WKYagUZQxAXlDyUmDDNrFxrASV0W9hxCOl0XJ/XQ1dZEu3G9HjXV4Wj0yb6w=="
+
+[[package]]
+name = "chosen-js"
+version = "1.8.7"
+integrity = "sha512-eVdrZJ2U5ISdObkgsi0od5vIJdLwq1P1Xa/Vj/mgxkMZf14DlgobfB6nrlFi3kW4kkvKLsKk4NDqZj1MU1DCpw=="
+
+[[package]]
+name = "datatables.net"
+version = "3.1.8"
+integrity = "sha512-Om8spX39z/egllPF8LMT1nk16b5hKvh+ET3XpBZkKzqlkx9wSh1/wI5qyLR+FlOpAZEBewtBLWbWFKY0k4B+5g=="
+
+[[package]]
+name = "datatables.net-dt"
+version = "3.1.8"
+integrity = "sha512-ZEo7r2VL6YqMGWhBnS/QAjxw08/xcpeOlgEcvH7V3gQJUsRMQoTsjPhCNIgcfjc9FpMH9bDiv8Z/I6mw368wxw=="
+
+[[package]]
+name = "ag-grid-community"
+version = "37.0.0"
+integrity = "sha512-SE0FIZf7ThOEpxWdPjvf4extYWeMpCL9h/4r+m8On83SAzAeOo6Qss3AUNAYwQ+d4H1bsC5RNEaGwlTsm00KHg=="
+
+[[package]]
+name = "handsontable"
+version = "19.0.0"
+integrity = "sha512-sbje5yu/fhs+xVc6ojRoT6jyRAOjJpTBg9N1zie7T5a9N28KdAgw2RL/5p0kWVyebAGY7hh7QlJPbDf5TDh+Xg=="
+
+[[package]]
+name = "tabulator-tables"
+version = "6.7.1"
+integrity = "sha512-6CMy17XdemQaIdg1BOqD5K6nzF2xoD47eRNiBYJBK+QrLWji7sgukyPjKXYrjRdWLwbGENdUsiAYJrNS3XeUfw=="
+
+[[package]]
+name = "@fullcalendar/core"
+version = "7.1.5"
+integrity = "sha512-adUp5YFeQmEJ5MAF0Qs3U0cNNvxQQ+dmAXiG5FFzrHULMkdB0ktnyTkcGcfM9ZlDlO4cxrRLXFiBwALJ13+Utg=="
+
+[[package]]
+name = "@fullcalendar/daygrid"
+version = "6.1.22"
+integrity = "sha512-cpom5+bAvsGG5nX+snsCtpMIyyhAr+QlseD9mhz5Vq7rMBTzx43mSkz6IBvQ3vz5h2idbDmT1cggEn/dzZwt9Q=="
+
+[[package]]
+name = "apexcharts"
+version = "8.10.1"
+integrity = "sha512-PBhm6fs9pyc2M27EV0dJ8LkHPUQVgQ7IyKEWuEABEnSV9r53tfQapynLsme3kRy11kY3/FeoOGWEZyV0br886w=="
+
+[[package]]
+name = "highcharts"
+version = "13.1.1"
+integrity = "sha512-k/smhxCgaqHDsuy9ZCWs8FJNTPrbzc8BmMA4M/8f9JMwv9HgmNZjulyWwZ9q9ly6AzHpskL9mhlW8vgsSqnstg=="
+
+[[package]]
+name = "chartist"
+version = "2.4.0"
+integrity = "sha512-XC+exwQzdk3gyRyEf1nUZqfikQ89GpTDr8SvgybbtluWwwW/CwO9L4Q1jfquqCMut+I2Y40tJc/POu35xAV6ug=="
+
+[[package]]
+name = "c3"
+version = "0.7.20"
+integrity = "sha512-QZg4q5M32x2TEgoiQPgc+G+rAuDErTjtG2AeLxS8s0ZLxHBoqsaRcraVvLBG8Zbmj8hOefz2DCWSlX3gaV/11g=="
+
+[[package]]
+name = "vis-network"
+version = "10.1.7"
+integrity = "sha512-QvXBbQ9nJ6b9DcuF/7PF98sjdfJNUJKt7mna/DpBn4dKdIC/3lw3/9PN6D3jfuWBTbt9GDNHnCSbzg2AEd5MjA=="
+
+[[package]]
+name = "vis-timeline"
+version = "8.6.0"
+integrity = "sha512-31+6wM0JgSbuFzbEKIp+c99vMcQIotiJt4gowEJYIInjSCroBqt4666k8GvZbIEZuO/HFd8uAa/mhQQn0SV1bA=="
+
+[[package]]
+name = "cytoscape"
+version = "3.35.1"
+integrity = "sha512-Eq7vF+RzjDVmUrfm/FpgVHHhnHKEjHLhbLlvbLfsUnDYgQHZ3WoQzMUWPz5F5OCDSBmoobMmL5xGqvrPOmzcAg=="
+
+[[package]]
+name = "sigma"
+version = "4.1.0"
+integrity = "sha512-yfOeUhsQrh8R8TkRUp+tz5z38mqMs+NMmKaqjYIN0C+sjxjrAxy58QkKfek07SRHdg0Zg7qx9Utj9SsEuolb/w=="
+
+[[package]]
+name = "@antv/g2"
+version = "5.4.9"
+integrity = "sha512-YPPzh/Q2Hb1KCjw7plfmn7AIhicfrAM98gxvAWMyKqJP3Xdz/kUJQKCdtyNW0L9kA17Lukuwk4UoWOlVmgn2zQ=="
+
+[[package]]
+name = "billboard.js"
+version = "4.1.5"
+integrity = "sha512-hFVUjcvj77Yp0EzWCZ3iI99duav2k0/xF9CSPeuzyXwKRA9yANrRV82r7JtPIsA8uc25iZ+mMx0I2KQ1sAErow=="
+
+[[package]]
+name = "uplot"
+version = "1.6.32"
+integrity = "sha512-KIMVnG68zvu5XXUbC4LQEPnhwOxBuLyW1AHtpm6IKTXImkbLgkMy+jabjLgSLMasNuGGzQm/ep3tOkyTxpiQIw=="
+
+[[package]]
+name = "dygraphs"
+version = "2.2.2"
+integrity = "sha512-9Vl3MeAfuL12uMVNQLGYWGKCDmdExu6a66MCgZKAko7WAEfv8vuAGK52NrTng+J6sRSYq/J1TR//9U34/H3ZqQ=="
+
+[[package]]
+name = "frappe-charts"
+version = "2.3.0"
+integrity = "sha512-dj+fcBC5hHHiW3rchKfdw7L0B6LG+nm5OnZMfAykOvSi/iZO3HM69uSNMyAISFLBV7n4CjgAwRB2nEWMv0UexQ=="
+
+[[package]]
+name = "lightgallery"
+version = "3.0.0"
+integrity = "sha512-UBzeo4rO1qeyG/hFRth5fzNebAnkpn5mfYzHUV3QAkOVh5mql6uK5QCq5M5wwmtdwuCeFDYsbctErxAKCkFUsQ=="
+
+[[package]]
+name = "photoswipe"
+version = "5.4.4"
+integrity = "sha512-WNFHoKrkZNnvFFhbHL93WDkW3ifwVOXSW3w1UuZZelSmgXpIGiZSNlZJq37rR8YejqME2rHs9EhH9ZvlvFH2NA=="
+
+[[package]]
+name = "glightbox"
+version = "3.3.1"
+integrity = "sha512-nXoKfJRnQTDaAFAw5799hjpfAAHx5aLvOLG0SIGudeMCwtHgO3P2/avNYapJ+SL4UEZxO2YNBPtq6pzMhSx42g=="
+
+[[package]]
+name = "@fancyapps/ui"
+version = "6.1.15"
+integrity = "sha512-J1w/ZLhkXzMSHZ7Bg1iX7GFA/YkH/Ka+r2HIX4pchwu6PNalfyzzgxghhP92CWlbH4ssV8qYPJ/KQcdRW5TVVw=="
+
+[[package]]
+name = "slick-carousel"
+version = "2.0.0"
+integrity = "sha512-GdU9wJUPtYyJij6PTAGhqTu2Dd0FwauvqqYTCUSzfzZg+uhvwJkue6bT1fVQUzAjAid/bXAaZvlcung4cQpuLg=="
+
+[[package]]
+name = "owl.carousel"
+version = "2.3.4"
+integrity = "sha512-JaDss9+feAvEW8KZppPSpllfposEzQiW+Ytt/Xm5t/3CTJ7YVmkh6RkWixoA2yXk2boIwedYxOvrrppIGzru9A=="
+
+[[package]]
+name = "@splidejs/splide"
+version = "4.1.4"
+integrity = "sha512-5I30evTJcAJQXt6vJ26g2xEkG+l1nXcpEw4xpKh0/FWQ8ozmAeTbtniVtVmz2sH1Es3vgfC4SS8B2X4o5JMptA=="
+
+[[package]]
+name = "@glidejs/glide"
+version = "3.7.1"
+integrity = "sha512-8he0pZpLSqTesSFYiuWdhBmtdlYSPWxfPUCKtkkiX6ZmT8UdMdmoFPtJaOwLBXv4p2JiGxqbuPdiRGGo2e/htQ=="
+
+[[package]]
+name = "flickity"
+version = "3.0.0"
+integrity = "sha512-Xw4znhglA2LVSmka0yKmzb4+fLwXm13TuKmdG1HbUoZZL95J1ZMr4hAA3w69s+Z6q/c6CyBDM25JVwMqgF3rOg=="
+
+[[package]]
+name = "lottie-web"
+version = "5.13.0"
+integrity = "sha512-+gfBXl6sxXMPe8tKQm7qzLnUy5DUPJPKIyRHwtpCpyUEYjHYRJC/5gjUvdkuO2c3JllrPtHXH5UJJK8LRYl5yQ=="
+
+[[package]]
+name = "pixi.js"
+version = "8.23.0"
+integrity = "sha512-RkWSwo+mAR0d7MKnJ20IjKkWGPdFh1C0adBRYYLa+SGdxTfbrr6RnQyZZRwjBaG/bDAIQqgBcTBbiNsN6iKFVQ=="
+
+[[package]]
+name = "phaser"
+version = "4.3.0"
+integrity = "sha512-3/VFxWdV8JAS2CFrvYkvnzVb893g4fKEhFaSpcYCJZ58vxDFYrdVi8/q8dVrI0+bvYON4emLxDf2s0uirufBgQ=="
+
+[[package]]
+name = "@babylonjs/core"
+version = "9.39.0"
+integrity = "sha512-tXII0dqWPRdBy2LuOrLhPWttFAkCz8rE0oiJuAOGb9gzX7UHqqbY7czJ71Jkmepgp2k66HwUSFvoUnUglmos4A=="
+
+[[package]]
+name = "matter-js"
+version = "0.20.0"
+integrity = "sha512-iC9fYR7zVT3HppNnsFsp9XOoQdQN2tUyfaKg4CHLH8bN+j6GT4Gw7IH2rP0tflAebrHFw730RR3DkVSZRX8hwA=="
+
+[[package]]
+name = "p5"
+version = "2.4.0"
+integrity = "sha512-6y9X+2pjZjc1ZdLbSmJ2eyqFor3U1Ml+oeecG7069YjZXpeyurpchpnC5JCJOzUlEMypaembDo8PEMjStbuOMg=="
+
+[[package]]
+name = "paper"
+version = "0.17.0"
+integrity = "sha512-AWHQVUNScPN/swbCg0wwb2bTerMieraol76Fpn1s+7Zw7R6mMyI0QltMkj/XOS3Jv+9785q0p4eLsYggn63ZQw=="
+
+[[package]]
+name = "fabric"
+version = "7.4.0"
+integrity = "sha512-NalYDc3eifTl1C33zryQwpH6+XA/2ClxQrH9vkASkZw3tbkRmorpikhYMmxhUTmi7O3e9ODz0vOT8qfaCh9IVA=="
+
+[[package]]
+name = "konva"
+version = "10.14.0"
+integrity = "sha512-D7ap6uop/JQ2HEPUK2MvQB8oky+YPknzE7RbsTNGIz/PSV+2S8Hba3R8Z/sU7VujOqdd3jc2WucfHTfGsztnPQ=="
+
+[[package]]
+name = "two.js"
+version = "0.8.26"
+integrity = "sha512-twYYakq0+hqm1lCS5vm4Fh32Uqvf16CbJiDL7yGqKdgl9cU0Kev1VzOvLzRKMpeM/N++wBiyzYdieEIME08Hww=="
+
+[[package]]
+name = "snapsvg"
+version = "0.5.1"
+integrity = "sha512-CjwWYsL7+CCk1vCk9BBKGYS4WJVDfJAOMWU+Zhzf8wf6pAm/xT34wnpaMPAgcgCNkxuU6OkQPPd8wGuRCY9aNw=="
+
+[[package]]
+name = "raphael"
+version = "2.3.0"
+integrity = "sha512-w2yIenZAQnp257XUWGni4bLMVxpUpcIl7qgxEgDIXtmSypYtlNxfXWpOBxs7LBTps5sDwhRnrToJrMUrivqNTQ=="
+
+[[package]]
+name = "@svgdotjs/svg.js"
+version = "3.2.9"
+integrity = "sha512-F8Tzo/sTquOj1ZATnfj+m0we+SYeiAMy+5s0s702K5a5j+tMdDTJgIN2BdNUHwi/gDFvEbb5KOxHPkyA9n0/Ow=="
+
+[[package]]
+name = "roughjs"
+version = "4.6.6"
+integrity = "sha512-ZUz/69+SYpFN/g/lUlo2FXcIjRkSu3nDarreVdGGndHEBJ6cXPdKguS8JGxwj5HA5xIbVKSmLgr5b3AWxtRfvQ=="
+
+[[package]]
+name = "howler"
+version = "2.2.4"
+integrity = "sha512-iARIBPgcQrwtEr+tALF+rapJ8qSc+Set2GJQl7xT1MQzWaVkFebdJhR3alVlSiUf5U7nAANKuj3aWpwerocD5w=="
+
+[[package]]
+name = "tone"
+version = "15.1.22"
+integrity = "sha512-TCScAGD4sLsama5DjvTUXlLDXSqPealhL64nsdV1hhr6frPWve0DeSo63AKnSJwgfg55fhvxj0iPPRwPN5o0ag=="
+
+[[package]]
+name = "wavesurfer.js"
+version = "8.1.2"
+integrity = "sha512-c/hjdqWqoWTleFKJCnS4Ip0k0mvEDnT+mLpn3SGAcMUEn29rWCdYeFiZ5y4w4WCzImPjnU5xiQzKJMKkOBXFgg=="
+
+[[package]]
+name = "plyr"
+version = "3.8.5"
+integrity = "sha512-SqGU1s76fq4lI8ABYhi1uxwrcLGYqmyiMazFAUIOQKKwt6S7FfflEMljLaM3SV8HUUb1KdZ04FY/SNFRpPZHUw=="
+
+[[package]]
+name = "mediaelement"
+version = "7.1.0"
+integrity = "sha512-EdvcgY5jXfo5eNfi4TRLxyeyi5CdGYp4CX/rNJUFQ0xsXU+FsAjut0GoupH7H6spXya/8WJolyA+aLGxOJnrYQ=="
+
+[[package]]
+name = "shaka-player"
+version = "5.3.8"
+integrity = "sha512-P+6ypXX+xNJYLEB4JdZuivqnqwxkTqZ4y+LM5UoUr9Yam1t/P9OC0/aMA0o3xWwNFLXbu6Y0NkDbbs/+Tb3I2w=="
+
+[[package]]
+name = "webtorrent"
+version = "3.0.21"
+integrity = "sha512-PFgLphma0dsUWmbWrZ016Cja+j+3D3DXuhk09A5u9qVAzH1T4Vj1VZd8j+zb8sDwPv7NA7+qgPtDEN4iFd6wdw=="
+
+[[package]]
+name = "peerjs"
+version = "1.5.5"
+integrity = "sha512-viMUCPDL6CSfOu0ZqVcFqbWRXNHIbv2lPqNbrBIjbFYrflebOjItJ4hPfhjnuUCstqciHVu9vVJ7jFqqKi/EuQ=="
+
+[[package]]
+name = "simple-peer"
+version = "9.11.1"
+integrity = "sha512-D1SaWpOW8afq1CZGWB8xTfrT3FekjQmPValrqncJMX7QFl8YwhrPTZvMCANLtgBwwdS+7zURyqxDDEmY558tTw=="
+
+[[package]]
+name = "sockjs-client"
+version = "1.6.1"
+integrity = "sha512-2g0tjOR+fRs0amxENLi/q5TiJTqY+WXFOzb5UwXndlK6TO3U/mirZznpx6w34HVMoc3g7cY24yC/ZMIYnDlfkw=="
+
+[[package]]
+name = "pusher-js"
+version = "8.6.0"
+integrity = "sha512-wShJPfCS/kYkCBVzVW67wa9cnQIgHTszEK2XHNrFkOgGruuGw081aERAxfRjfdFU+WcIt8x6dvbwkTW4iZuQ8Q=="
+
+[[package]]
+name = "firebase"
+version = "13.5.0"
+integrity = "sha512-9UzXCKt0Gei0zrrU5C0jGx8huEfgtcjGmKezd+a43QgPe0/E3IK4G5r8Pl76CbaurPuPFLV8N1xVK/IX+mPfkg=="
+
+[[package]]
+name = "@firebase/app"
+version = "0.16.8"
+integrity = "sha512-S2FpkaySmG+sUTJ93c8GwySfUOKSLaHJVuQokWHoZmH3qrQQKvWk3A3lYfKu7ytpBbsppNB/+WbJDzOvaoGKlA=="
+
+[[package]]
+name = "@supabase/supabase-js"
+version = "2.120.0"
+integrity = "sha512-OYTEJXaNElU3rx1lyIIsaA2kiGGN0yKDCWRhoYfL528hHyHAjiHaQw8Hulte+xRTaUkYLOCs2USyaGiL9xgRlA=="
+
+[[package]]
+name = "aws-sdk"
+version = "2.1693.0"
+integrity = "sha512-cJmb8xEnVLT+R6fBS5sn/EFJiX7tUnDaPtOPZ1vFbOJtd0fnZn/Ky2XGgsvvoeliWeH7mL3TWSX5zXXGSQV6gQ=="
+
+[[package]]
+name = "@aws-sdk/client-s3"
+version = "3.1189.0"
+integrity = "sha512-0eiho1SqL66v6bTkXPr5wliyB+OYvvlXbF9/Xp9TuOPyF80UipPiU2sU4fbMkM9EIfrJyocCIfzFNMfZpod3iQ=="
+
+[[package]]
+name = "@stripe/stripe-js"
+version = "10.5.0"
+integrity = "sha512-gqWxMPhiu7YcrQKFYbHsZr8m0Ws0kgp8Xtts55lzfCpfksnJVy/vVjF/o7H0RI3y5b9ldPi3aRrZWK4j8mpaag=="
+
+[[package]]
+name = "@sentry/browser"
+version = "11.27.0"
+integrity = "sha512-IcijOfXOpmZ9IMiGL53mwDFwqI1fvj1J1F9tgNpN57uo8jBryvN0tuLutiS0uNJ9ZOoeE9dHX6fLwVThggpyRw=="
+
+[[package]]
+name = "mixpanel-browser"
+version = "2.87.0"
+integrity = "sha512-F8xuu2wRQjIWkB4SQFrrnKJwIWkYDv/zIPxD+4IZdPRqdqJ8UiXi8kpggLMpp+VrA+NhCjiorSXst1HYf08t1w=="
+
+[[package]]
+name = "posthog-js"
+version = "1.458.9"
+integrity = "sha512-CAmy79oRk/PeqOcOQaY18xMMGrNEdYXsVOkJ4XXKM1R/azX/zJOTwOraDVGcGMuCl9QDhQ40emYQJ+SbHcucYw=="
+
+[[package]]
+name = "web-vitals"
+version = "6.2.3"
+integrity = "sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A=="
+
+[[package]]
+name = "workbox-core"
+version = "7.4.1"
+integrity = "sha512-DT+vu46eh/2vRsSHTY4Xmc32Z1rr9PRlQUXr1Dx30ZuXRWwOsvZgGgcwxcasubQLQmbTNYZjv44LkBAQ4tT5tQ=="
+
+[[package]]
+name = "workbox-sw"
+version = "7.4.1"
+integrity = "sha512-fez5f2DUlDJWTFYkCWQpY10N8gtztd849NswCbVFk0QlcSM4HT5A8x4g4ii650yem4I8tHY0R7JZahwp3ltIPw=="
+
+[[package]]
+name = "idb"
+version = "8.0.4"
+integrity = "sha512-jd0ITCrN+Zah4J7R/Z2jnR3W7A4BXDAjmo62MwWuSjxCiueUAf7X5rbodEdidWzeknwXHmLpdZkoiiCppNi30Q=="
+
+[[package]]
+name = "localforage"
+version = "1.10.0"
+integrity = "sha512-14/H1aX7hzBBmmh7sGPd+AOMkkIrHM3Z1PAyGgZigA1H1p5O5ANnMyWzvpAETtG68/dC4pC0ncy3+PPGzXZHPg=="
+
+[[package]]
+name = "dexie"
+version = "4.4.7"
+integrity = "sha512-wemFiCl3DTCnfzyqepUTX1ugbYbkTrw3aEZOG7YjAOUoEQB5g5PrEywPzk5JpbX/SxqQ9IvjUpxCDIEjoOWEfA=="
+
+[[package]]
+name = "pouchdb"
+version = "9.0.0"
+integrity = "sha512-6wjFc/PzwaWz86rmMXoqdBlR/fBSkNoWO1mEJO7RZNS6n3xf+fhhXWAWtws741KpLKx84IkmmJ48tp+fhFzj4A=="
+
+[[package]]
+name = "lokijs"
+version = "1.5.12"
+integrity = "sha512-Q5ALD6JiS6xAUWCwX3taQmgwxyveCtIIuL08+ml0nHwT3k0S/GIFJN+Hd38b1qYIMaE5X++iqsqWVksz7SYW+Q=="
+
+[[package]]
+name = "alasql"
+version = "4.23.5"
+integrity = "sha512-CLYVFLIfGXNT82GEVs17sJeaOFkNchs1xt4duLe9G1s+ARDy8kl3G2PgLQn+4735FAtVIMjtzCSFEsM8m9+nTg=="
+
+[[package]]
+name = "papaparse"
+version = "5.7.1"
+integrity = "sha512-qOR+UDWv6D3hMxnWWOk0ZpBdCkd+kw5Yh7aXOaNSQU8A+73EA2bhW7EiUix/hY0yulUi5FRvt7PpYSI2VDvY0g=="
+
+[[package]]
+name = "xlsx"
+version = "0.18.5"
+integrity = "sha512-dmg3LCjBPHZnQp5/F/+nnTa+miPJxUXB6vtk42YjBBKayDNagxGEeIdWApkYPOf3Z3pm3k62Knjzp7lMeTEtFQ=="
+
+[[package]]
+name = "exceljs"
+version = "4.4.0"
+integrity = "sha512-XctvKaEMaj1Ii9oDOqbW/6e1gXknSY4g/aLCDicOXqBE4M0nRWkUu0PTp++UPNzoFY12BNHMfs/VadKIS6llvg=="
+
+[[package]]
+name = "jszip"
+version = "3.10.2"
+integrity = "sha512-3l+rb15IOWtUhU0H5MFqES/T6Kh7abYwjosBey/vD6hDt8zoEffkSC5Ws5SGtgVw3gBx2NEbhTeSW1+kWkpyTQ=="
+
+[[package]]
+name = "pako"
+version = "3.0.3"
+integrity = "sha512-tmrebBBYI5FOw8QICGwJNqE8fotC8R+gwcxOvoFNv+GKehOI6Lc6YBolNcQNnC4v96l1wt7rh102ifD4kVeZAQ=="
+
+[[package]]
+name = "fflate"
+version = "0.8.4"
+integrity = "sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ=="
+
+[[package]]
+name = "file-saver"
+version = "2.0.5"
+integrity = "sha512-P9bmyZ3h/PRG+Nzga+rbdI4OEpNDzAVyy74uVO9ATgzLK6VtAsYybF/+TOCvrc0MO793d6+42lLyZTw7/ArVzA=="
+
+[[package]]
+name = "html2canvas"
+version = "1.4.1"
+integrity = "sha512-fPU6BHNpsyIhr8yyMpTLLxAbkaK8ArIBcmZIRiBLiDhjeqvXolaEmDGmELFuX9I4xDcaKKcJl+TKZLqruBbmWA=="
+
+[[package]]
+name = "jspdf"
+version = "4.2.1"
+integrity = "sha512-YyAXyvnmjTbR4bHQRLzex3CuINCDlQnBqoSYyjJwTP2x9jDLuKDzy7aKUl0hgx3uhcl7xzg32agn5vlie6HIlQ=="
+
+[[package]]
+name = "pdf-lib"
+version = "1.17.1"
+integrity = "sha512-V/mpyJAoTsN4cnP31vc0wfNA1+p20evqqnap0KLoRUN0Yk/p3wN52DOEsL4oBFcLdb76hlpKPtzJIgo67j/XLw=="
+
+[[package]]
+name = "pdfmake"
+version = "0.3.16"
+integrity = "sha512-wrdckurUpvIl8xcROjIoC1bCN5/t8+sezUR2yeKYqS+QE7HDWFom5acWmWEKZ5V1sIq5k/jCc68qvg+G1qzI/w=="
+
+[[package]]
+name = "dompurify"
+version = "3.5.1"
+integrity = "sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg=="
+
+[[package]]
+name = "marked"
+version = "18.4.1"
+integrity = "sha512-t0LCLuEv9HH38OZDnLhwUQZ/bwCeg0tK8eY3ssZHKEtiYW0nS5CKWqwETSt/pP6OC46Zwa26S1m5bwbjKTJgPA=="
+
+[[package]]
+name = "markdown-it"
+version = "15.0.3"
+integrity = "sha512-+Az7Ojz3iRGu8KYMvJ6xVhvrxP3eE+vEtJX75Ow88XBpcQNV/0lGX5ZynIIBftREo4DC2jsveAMDaeltmm8QvQ=="
+
+[[package]]
+name = "showdown"
+version = "2.1.0"
+integrity = "sha512-/6NVYu4U819R2pUIk79n67SYgJHWCce0a5xTP979WbNp0FL9MN1I1QK662IDU1b6JzKTvmhgI7T7JYIxBi3kMQ=="
+
+[[package]]
+name = "turndown"
+version = "7.2.5"
+integrity = "sha512-EKZvCCFHh8sWttpAMs10U6niZFJ2cpz8LkCPlylxoG4JcHF50J7EHnnBW3AY1qXtUMu7kDjCp7dnggB1sIbqEQ=="
+
+[[package]]
+name = "handlebars"
+version = "4.7.10"
+integrity = "sha512-P5VJMVM7qgBn6vjXMw8WG9uVI+ncf2pi72j4de4yz5ZULLj2RGqLYaKOYGsgyrViQ0tePOVlN1tDCCXXtFqXKg=="
+
+[[package]]
+name = "mustache"
+version = "4.2.0"
+integrity = "sha512-71ippSywq5Yb7/tVYyGbkBggbU8H3u5Rz56fH60jGFgr8uHwxs+aSKeqmluIVzM0m0kB7xQjKS6qPfd0b2ZoqQ=="
+
+[[package]]
+name = "ejs"
+version = "7.0.2"
+integrity = "sha512-LcDSEP6Oclb9sTiSyG0MpG0RuKvLDRxCOOt+2sIk+kdk1rMkFU8SRnT0qaNt5zvU0LOV1YXXOvIoZL/sKwabvw=="
+
+[[package]]
+name = "pug"
+version = "3.0.4"
+integrity = "sha512-kFfq5mMzrS7+wrl5pLJzZEzemx34OQ0w4SARfhy/3yxTlhbstsudDwJzhf1hP02yHzbjoVMSXUj/Sz6RNfMyXg=="
+
+[[package]]
+name = "nunjucks"
+version = "3.2.4"
+integrity = "sha512-26XRV6BhkgK0VOxfbU5cQI+ICFUtMLixv1noZn1tGU38kQH5A5nmmbk/O45xdyBhD1esk47nKrY0mvQpZIhRjQ=="
+
+[[package]]
+name = "liquidjs"
+version = "10.31.0"
+integrity = "sha512-6yfvjC3XjxwKDeT/nrHXNlz2bO62RM+bHtbadf4f3o1nGkCQbBfWKh8rg1WIPfc59Te4BJOpY337GvmfaizeHA=="
+
+[[package]]
+name = "validator"
+version = "13.15.35"
+integrity = "sha512-TQ5pAGhd5whStmqWvYF4OjQROlmv9SMFVt37qoCBdqRffuuklWYQlCNnEs2ZaIBD1kZRNnikiZOS1eqgkar0iw=="
+
+[[package]]
+name = "yup"
+version = "1.7.1"
+integrity = "sha512-GKHFX2nXul2/4Dtfxhozv701jLQHdf6J34YDh2cEkpqoo8le5Mg6/LrdseVLrFarmFygZTlfIhHx/QKfb/QWXw=="
+
+[[package]]
+name = "joi"
+version = "18.3.2"
+integrity = "sha512-iUivApKYw5GpZmq2Sy6El99j7noo8QSUFZlyQtr3HCkosC/b5wKF6/Y3teiHIlaM8WI38sAT3P+51rB0lhAhJA=="
+
+[[package]]
+name = "superstruct"
+version = "2.0.2"
+integrity = "sha512-uV+TFRZdXsqXTL2pRvujROjdZQ4RAlBUS5BTh9IGm+jTqQntYThciG/qu57Gs69yjnVUSqdxF9YLmSnpupBW9A=="
+
+[[package]]
+name = "zustand"
+version = "5.1.0"
+integrity = "sha512-ciJZlP48M1PTQbVQq81CGVFxHTLpZNrFjKqwjtCU34AWuXTZT/jrF3p9+fI84Cf1eSCMLapxqBy/SNTfwOBuqA=="
+
+[[package]]
+name = "jotai"
+version = "3.1.0"
+integrity = "sha512-WF8XycAynX1HqDuJuyG8RVqN/oXhXB6ZAbBXkvFt32zlpdlUMZT7I2jRbDqCOP42QCYmuBUiCfpWGl39o1sTfg=="
+
+[[package]]
+name = "recoil"
+version = "0.7.7"
+integrity = "sha512-8Og5KPQW9LwC577Vc7Ug2P0vQshkv1y3zG3tSSkWMqkWSwHmE+by06L8JtnGocjW6gcCvfwB3YtrJG6/tWivNQ=="
+
+[[package]]
+name = "valtio"
+version = "2.3.2"
+integrity = "sha512-YXhWQei9IN/ZDce9rhL3trCq9+vVq8M1gWmKVdP3YSZ2gxsmmNWVbxXwf9yG6ffu/dAvAD91nevg8xirGr4Dhg=="
+
+[[package]]
+name = "xstate"
+version = "5.33.5"
+integrity = "sha512-i6lL5nZqAUo98TfvOsRETUJS9tlXfcmDuNuyZyNCIR8jIdVorqoMcce5pGyWwA6g2aagtWobCrMsNbd93xgjhg=="
+
+[[package]]
+name = "bluebird"
+version = "3.7.2"
+integrity = "sha512-XpNj6GDQzdfW+r2Wnn7xiSAd7TM3jzkxGXBGTtWKuSXv1xUV+azxAm8jdWZN06QTQk+2N2XB9jRDkvbmQmcRtg=="
+
+[[package]]
+name = "async"
+version = "3.2.6"
+integrity = "sha512-htCUDlxyyCLMgaM3xXg0C0LW2xqfuQ6p05pCEIsXuyQ+a1koYKTuBMzRNwmybfLgvJDMd0r1LTn4+E0Ti6C2AA=="
+
+[[package]]
+name = "ramda"
+version = "0.32.0"
+integrity = "sha512-GQWAHhxhxWBWA8oIBr1XahFVjQ9Fic6MK9ikijfd4TZHfE2+urfk+irVlR5VOn48uwMgM+loRRBJd6Yjsbc0zQ=="
+
+[[package]]
+name = "immutable"
+version = "5.2.1"
+integrity = "sha512-CgXNM1BhKqpMjFHTyqQSk09OWqzHNJ/U4BdeBgXoBdR2DdgBdOSv131cO1/YMgzopqnka3B/i949UaMLEKUxOA=="
+
+[[package]]
+name = "fp-ts"
+version = "2.16.11"
+integrity = "sha512-LaI+KaX2NFkfn1ZGHoKCmcfv7yrZsC3b8NtWsTVQeHkq4F27vI5igUuO53sxqDEa2gNQMHFPmpojDw/1zmUK7w=="
+
+[[package]]
+name = "hammerjs"
+version = "2.0.10"
+integrity = "sha512-DiE7YOin4llGUKAENkcX6k3fPlTaTocH7kw3bclnavUxQ6z+wRsbf0Dl7EyPi/WluWqVkb6Wn6Lj02gwOJ/TJQ=="
+
+[[package]]
+name = "interactjs"
+version = "1.10.29"
+integrity = "sha512-FplxcAOooBwIWF5i/DrUZ/QhqMfziksJJfKGy+dPeyc9ztmIT9VRXeZE89eyWMHvERtcDHWeDRBenBkX5zACgA=="
+
+[[package]]
+name = "sortablejs"
+version = "1.15.7"
+integrity = "sha512-Kk8wLQPlS+yi1ZEf48a4+fzHa4yxjC30M/Sr2AnQu+f/MPwvvX9XjZ6OWejiz8crBsLwSq8GHqaxaET7u6ux0A=="
+
+[[package]]
+name = "dragula"
+version = "3.7.3"
+integrity = "sha512-/rRg4zRhcpf81TyDhaHLtXt6sEywdfpv1cRUMeFFy7DuypH2U0WUL0GTdyAQvXegviT4PJK4KuMmOaIDpICseQ=="
+
+[[package]]
+name = "@shopify/draggable"
+version = "1.2.1"
+integrity = "sha512-hYKhd99nl1mkO4ybA8i3rxvZgYS2A4Imcxpq7BoUu7h4LmFt997YxHLy8Mm5J7ST+G4DTQXqBsTx9mDid6piZg=="
+
+[[package]]
+name = "gridstack"
+version = "14.1.1"
+integrity = "sha512-7oxosr/htheY2QCgONtyMt/lQAS0z/34aQpib7X/VEDTWsINIiJQ/aI7+yVAvoW1GI7BhRBlbo/gXlXhLM/LOg=="
+
+[[package]]
+name = "muuri"
+version = "0.9.5"
+integrity = "sha512-nJL9/Pd5IaIXGAVunBs/LLQ+v6tPkvlqCYrlauWESgkVFr+F+CRf8HnayRh4AqiQ1S/PIEN39fhJSe4L5rLlxg=="
+
+[[package]]
+name = "masonry-layout"
+version = "4.2.2"
+integrity = "sha512-iGtAlrpHNyxaR19CvKC3npnEcAwszXoyJiI8ARV2ePi7fmYhIud25MHK8Zx4P0LCC4d3TNO9+rFa1KoK1OEOaA=="
+
+[[package]]
+name = "isotope-layout"
+version = "3.0.6"
+integrity = "sha512-z2ZKablhocXhoNyWwzJPFd7u7FWbYbVJA51Nvsqsod8jH2ExGc1SwDsSWKE54e3PhXzqf2yZPhFSq/c2MR1arw=="
+
+[[package]]
+name = "imagesloaded"
+version = "5.0.0"
+integrity = "sha512-/0JGSubc1MTCoDKVmonLHgbifBWHdyLkun+R/151E1c5n79hiSxcd7cB7mPXFgojYu8xnRZv7GYxzKoxW8BetQ=="
+
+[[package]]
+name = "lazysizes"
+version = "5.3.2"
+integrity = "sha512-22UzWP+Vedi/sMeOr8O7FWimRVtiNJV2HCa+V8+peZOw6QbswN9k58VUhd7i6iK5bw5QkYrF01LJbeJe0PV8jg=="
+
+[[package]]
+name = "aos"
+version = "2.3.4"
+integrity = "sha512-zh/ahtR2yME4I51z8IttIt4lC1Nw0ktsFtmeDzID1m9naJnWXhCoARaCgNOGXb5CLy3zm+wqmRAEgMYB5E2HUw=="
+
+[[package]]
+name = "scrollreveal"
+version = "4.0.9"
+integrity = "sha512-fefGvzVS8YbXbDK1+T0kvy2yqxaiBJZeGUhPeqajf+7sGqtX4xikbKGAlzQuPCpswAMswx94ZwhDjXKnRIqW1w=="
+
+[[package]]
+name = "locomotive-scroll"
+version = "5.1.2"
+integrity = "sha512-L87gKuu0GldmnAeXX8xchLn5sm27Yn7rzHcV83+T9LJJlyVkmJjJKU5+0Ro/k6f2rW8jxYjEK/r2cqNGyhgm7Q=="
+
+[[package]]
+name = "nprogress"
+version = "0.2.0"
+integrity = "sha512-I19aIingLgR1fmhftnbWWO3dXc0hSxqHQHQb3H8m+K3TnEn/iSeTZZOyvKXWqQESMwuUVnatlCnZdLBZZt2VSA=="
+
+[[package]]
+name = "typed.js"
+version = "3.0.0"
+integrity = "sha512-X4pjf0E7riZBo6j3NS21/7cJJ20osSOtD1OxlRoKfFU3GsdPuSpWlFcIKWf0k8uoKwBBrPuHGx+fKeU6GzRcKg=="
+
+[[package]]
+name = "particles.js"
+version = "2.0.0"
+integrity = "sha512-8e0JIqkRbMMPlFBnF9f+92hX1s07jdkd3tqB8uHE9L+cwGGjIYjQM7QLgt0FQ5MZp6SFFYYDm/Y48pqK3ZvJOQ=="
+
+[[package]]
+name = "tsparticles"
+version = "4.6.0"
+integrity = "sha512-PUEPQ81LESIEj6aZ48kOnGRcyHCHshTakvT03zGL6sfE5cKaL42YfQvmpzjlG1Ljn1Ig1YYMa9jyXYFiNDnDZw=="
+
+[[package]]
+name = "canvas-confetti"
+version = "1.9.4"
+integrity = "sha512-yxQbJkAVrFXWNbTUjPqjF7G+g6pDotOUHGbkZq2NELZUMDpiJ85rIEazVb8GTaAptNW2miJAXbs1BtioA251Pw=="
+
+[[package]]
+name = "antd"
+version = "6.7.3"
+integrity = "sha512-jNrCWpwsnRCVqZIgMpL/sVrk+ceXzTZ7/x3MetuqAVjWFsiPbc9QWn16jCGZz2U/Xgq+Lyq+kWzO60+B2Jlf5w=="
+
+[[package]]
+name = "element-ui"
+version = "2.15.14"
+integrity = "sha512-2v9fHL0ZGINotOlRIAJD5YuVB8V7WKxrE9Qy7dXhRipa035+kF7WuU/z+tEmLVPBcJ0zt8mOu1DKpWcVzBK8IA=="
+
+[[package]]
+name = "element-plus"
+version = "2.14.9"
+integrity = "sha512-ugBD9sxCQNLNhqzQLB2xdtkqGAE395pJ/p8ck8wzKS490lAf6OfANOuZN3+n97fFA7DfTgn/8W+p74e9IIMUYQ=="
+
+[[package]]
+name = "vuetify"
+version = "4.4.0"
+integrity = "sha512-t8xNtOfuvw0qONEiFwSx5PeS1xPkcJNo4DPfu0X7s9DTt/XIkN3Qtd1d1KFHTmziCmgcv2Dih12/guxf3neVzw=="
+
+[[package]]
+name = "quasar"
+version = "2.36.0"
+integrity = "sha512-7wWVBvM9TI06HXxJrQ5n2ZajWp0WVYq+UfscbsgxOzziemhU1y0JFlVtCctXBFl79jbamNNUM55piSkYSUM2ww=="
+
+[[package]]
+name = "@mui/material"
+version = "9.6.0"
+integrity = "sha512-9nWGE9z2fqHBbf66jrC++VyoK74Hpts7g1k95yCOTHhY6mib4YnYYX74vILoJEapCpfZ6gNNa8EE5jLF9Xhefg=="
+
+[[package]]
+name = "@chakra-ui/react"
+version = "3.38.0"
+integrity = "sha512-efRtfYR7jntc/UF0Xzh4v2vsoMKIXP8s+AdLgZa5uFhYYAGaWIQJL4QbrfRFaotbtJuLKOuxB5VUl5aMb7Lp0A=="
+
+[[package]]
+name = "semantic-ui-css"
+version = "2.5.0"
+integrity = "sha512-jIWn3WXXE2uSaWCcB+gVJVRG3masIKtTMNEP2X8Aw909H2rHpXGneYOxzO3hT8TpyvB5/dEEo9mBFCitGwoj1A=="
+
+[[package]]
+name = "uikit"
+version = "3.25.33"
+integrity = "sha512-bzUMUGJMYB/9wnfK6BRHtP1TVJO5aalX63RiR6tUjHYtFwJK+2idEymAbj3YyTAS1dMHtBsf+aP15DyJOFw6Gg=="
+
+[[package]]
+name = "materialize-css"
+version = "1.0.0"
+integrity = "sha512-4/oecXl8y/1i8RDZvyvwAICyqwNoKU4or5uf8uoAd74k76KzZ0Llym4zhJ5lLNUskcqjO0AuMcvNyDkpz8Z6zw=="
+
+[[package]]
+name = "mdb-ui-kit"
+version = "9.4.0"
+integrity = "sha512-q3ULC1RwzARrAGEvHTYvsax4phLFi5d+uAzXsP43LvWqtErUjaa8P+n3V5Tvzd5vqF9lBLsLsCfdi4B4mNT+Mw=="
+
+[[package]]
+name = "@primer/css"
+version = "22.3.4"
+integrity = "sha512-W8fxxaPNprM2vfbiQCRRVmtX8COwFxYAOZXItn+Ju/PP1S4ZoZ1TLWyB4xtJyjQxNRai/YPLnIlpEH57bYuevA=="
+
+[[package]]
+name = "spectre.css"
+version = "0.5.9"
+integrity = "sha512-9jUqwZmCnvflrxFGcK+ize43TvjwDjqMwZPVubEtSIHzvinH0TBUESm1LcOJx3Ur7bdPaeOHQIjOqBl1Y5kLFw=="
+
+[[package]]
+name = "milligram"
+version = "1.4.1"
+integrity = "sha512-RCgh/boHhcXWOUfKJWm3RJRoUeaEguoipDg0mJ31G0tFfvcpWMUlO1Zlqqr12K4kAXfDlllaidu0x7PaL2PTFg=="
+
+[[package]]
+name = "tachyons"
+version = "4.12.0"
+integrity = "sha512-2nA2IrYFy3raCM9fxJ2KODRGHVSZNTW3BR0YnlGsLUf1DA3pk3YfWZ/DdfbnZK6zLZS+jUenlUGJsKcA5fUiZg=="
+
+[[package]]
+name = "basscss"
+version = "8.1.0"
+integrity = "sha512-SJ48HWDKqX1OnzeZgqwweFPVM98h0lNtvC+megWPCEJ1R6LIbx6dnj3rpCJueElVn9giWipZhoozMEBRAIlnUw=="
+
+[[package]]
+name = "water.css"
+version = "2.1.1"
+integrity = "sha512-gkO5byC+pZ7ndEV18hs/RmxKoDtEZXx06tZU4ocI3IBdv4xV64tlhjIFbDjurysRnNkiy2oQTr8PakRyzZWPJw=="
+
+[[package]]
+name = "@picocss/pico"
+version = "2.1.1"
+integrity = "sha512-kIDugA7Ps4U+2BHxiNHmvgPIQDWPDU4IeU6TNRdvXQM1uZX+FibqDQT2xUOnnO2yq/LUHcwnGlu1hvf4KfXnMg=="
+
+[[package]]
+name = "open-props"
+version = "1.7.23"
+integrity = "sha512-+xyrJmxV9QUBFbSwPROYhOg/FLXry+uuPr4R+B5EaE4556Oc18/8ZC/fL5A+/lbRSwNvA0Alh+C0KpyFWLmLZg=="
+
+[[package]]
+name = "animate.css"
+version = "4.1.1"
+integrity = "sha512-+mRmCTv6SbCmtYJCN4faJMNFVNN5EuCTTprDTAo7YzIGji2KADmakjVA3+8mVDkZ2Bf09vayB35lSQIex2+QaQ=="
+
+[[package]]
+name = "hover.css"
+version = "2.3.2"
+integrity = "sha512-eXch700vfcoSSAcEcU154lTHBYQy2cjGT+yJZtkKWxASBBiPVkqYOdMAa0sz4cYj2YIrl1FRE2s5O4EgOaIpig=="
+
+[[package]]
+name = "normalize.css"
+version = "8.0.1"
+integrity = "sha512-qizSNPO93t1YUuUhP22btGOo3chcvDFqFaj2TRybP0DMxkHOCTYwp3n34fel4a31ORXy4m1Xq0Gyqpb5m33qIg=="
+
+[[package]]
+name = "sanitize.css"
+version = "13.0.0"
+integrity = "sha512-ZRwKbh/eQ6w9vmTjkuG0Ioi3HBwPFce0O+v//ve+aOq1oeCy7jMV2qzzAlpsNuqpqCBjjriM1lbtZbF/Q8jVyA=="
+
+[[package]]
+name = "modern-normalize"
+version = "3.0.1"
+integrity = "sha512-VqlMdYi59Uch6fnUPxnpijWUQe+TW6zeWCvyr6Mb7JibheHzSuAAoJi2c71ZwIaWKpECpGpYHoaaBp6rBRr+/g=="
+
+[[package]]
+name = "devicon"
+version = "2.18.0"
+integrity = "sha512-jmLZPdTfO9d0GlnTX8Qw2SxZj71My6WAVEZtgmWErVju/uSUqmk2hxKzXo9Pw7IfqV9PEwcOKrywZA1etryRPA=="
+exclude = ["icomoon.json"]
+
+[[package]]
+name = "flag-icons"
+version = "7.8.0"
+integrity = "sha512-L0rpufvED300v7VkecumqIHAy9/tSKOzOIkg1QLkuhx+lZ2hCvmZwxAzdPO6pug4bXpYp0Eo0sWU/ztEk/CYhw=="
+
+[[package]]
+name = "github-markdown-css"
+version = "5.9.0"
+integrity = "sha512-tmT5sY+zvg2302XLYEfH2mtkViIM1SWf2nvYoF5N1ZsO0V6B2qZTiw3GOzw4vpjLygK/KG35qRlPFweHqfzz5w=="
+
+[[package]]
+name = "ace-builds"
+version = "1.45.2"
+integrity = "sha512-a0IADaETGBnBW5CIkniUJn7F+NyTuHWKqlv1A8FXaMmFflJsMGnU3TzkiyslInqIZ3odfcVKOdXBGIKBefzFDA=="
+
+[[package]]
+name = "@mdn/browser-compat-data"
+version = "8.1.13"
+integrity = "sha512-g1JR8GXfzPYUt7VhVAFmA+/hi9YwrLVe1ZphkICGj99WntzAvRZz1Saycfv/7DKleDGKHY0pUonJhDDAf4JQiQ=="
+
+[[package]]
+name = "unicode-emoji-json"
+version = "0.9.0"
+integrity = "sha512-HdrQW/7SdbXUsTd8uTATv7LvQJkCSgbAgRCDCtOhQ6xn3EAx+xZHQtRniOXWJK3ywIqPegkNhP4U4EbuFsiQng=="
+
+[[package]]
+name = "countries-list"
+version = "3.4.1"
+integrity = "sha512-sKLGAZD5EAdzQwQ19vOp/9u33MTjmZ0CkdXPYtp/An6cyIlJ/E8TwGf2FcPe1AnzHO+h7nbTfoHyXIi58Hpa+Q=="
+
+[[package]]
+name = "i18n-iso-countries"
+version = "7.14.0"
+integrity = "sha512-nXHJZYtNrfsi1UQbyRqm3Gou431elgLjKl//CYlnBGt5aTWdRPH1PiS2T/p/n8Q8LnqYqzQJik3Q7mkwvLokeg=="
+
+[[package]]
+name = "libphonenumber-js"
+version = "1.13.18"
+integrity = "sha512-2Llz3WJHYERXg0S23G9oSK2FX2eVDwjJlNiCaujI7CPedP44tFfChBv6f63hzuHQJnkIXoMOxQZ0M+XmEKjc3Q=="
+
+[[package]]
+name = "vega"
+version = "6.4.2"
+integrity = "sha512-gbjB2fIVfPcuUWR642Gc8aN4wltIxOno2wVTN9/6VBm8bwOerAzl+a6C3SNA7OW5H73zl/5G3WrUfpg5+iUWpA=="
+
+[[package]]
+name = "vega-lite"
+version = "6.5.0"
+integrity = "sha512-fMXF6s0MrIg0UTWnLIfeFtgSLzVhyzSKobzGrh5rhS+mL6FOYFG3m7ouJ4U23gj65EK+gl9FIIT5w7wLNaAzkA=="
+
+[[package]]
+name = "vega-embed"
+version = "7.5.0"
+integrity = "sha512-yMWESpohQ/l9UIRtjZSC73pMjQfaxJSxBc77TFfvWU5ppczdqclyidWK0+hM62uaY+hx4x8TDgFJbwG+MbyGUQ=="
+
+[[package]]
+name = "@observablehq/plot"
+version = "0.6.19"
+integrity = "sha512-8Tg8+doIBDKTG6gL9Px7Tws+Tuni+bwjhaJufAKR3V8HFi2dtGQf57fH0UKwOrMYgjmEdX2PP1E4LIi7gyhgYw=="
+
+[[package]]
+name = "topojson-client"
+version = "3.1.0"
+integrity = "sha512-605uxS6bcYxGXw9qi62XyrV6Q3xwbndjachmNxu8HWTtVPxZfEJN9fd/SZS1Q54Sn2y0TMyMxFj/cJINqGHrKw=="
+
+[[package]]
+name = "prettier"
+version = "3.10.2"
+integrity = "sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ=="
+
+[[package]]
+name = "shiki"
+version = "4.6.1"
+integrity = "sha512-5DTMpgkOtBExDcBueXJZ/KcJ9CJtmrlg43cRn/5NMpAHqVfArgwFWatKpG4aJw48t3lv+/8edZ/i/ieYpzaIRA=="
+
+[[package]]
+name = "vscode-oniguruma"
+version = "2.0.1"
+integrity = "sha512-poJU8iHIWnC3vgphJnrLZyI3YdqRlR27xzqDmpPXYzA93R4Gk8z7T6oqDzDoHjoikA2aS82crdXFkjELCdJsjQ=="
+
+[[package]]
+name = "web-tree-sitter"
+version = "0.27.2"
+integrity = "sha512-ZRo86GKI4aOSBAqOrPmCtriExI3xIzu1sNw/V6v3b4QGxrEmO19FGwbMNdyhw3MJLAZIw0xAV0oSpqX361eAyQ=="
+
+[[package]]
+name = "tree-sitter-wasms"
+version = "0.1.13"
+integrity = "sha512-wT+cR6DwaIz80/vho3AvSF0N4txuNx/5bcRKoXouOfClpxh/qqrF4URNLQXbbt8MaAxeksZcZd1j8gcGjc+QxQ=="
+exclude = ["out/tree-sitter-objc.wasm", "out/tree-sitter-swift.wasm"]
+
+[[package]]
+name = "@duckdb/duckdb-wasm"
+version = "1.33.1-dev57.0"
+integrity = "sha512-ndn5l2EHq1PEMvCg8G6lRV0vjhSUcbqdM/niNBTTqH4/PyyUUVKbge0uUyCnj27b9SF/CiqBwDsgKLTqBvaxdw=="
+
+[[package]]
+name = "@sqlite.org/sqlite-wasm"
+version = "3.55.0-build1"
+integrity = "sha512-2ajHNbyUy2uYQRSRJzHOV/AofeV2Cf0EuXg/3oCvlvJa7QXurx2BEn5YiDsCpnUcilXbtc178Tf5um1ZpYZ5BA=="
+
+[[package]]
+name = "@imagemagick/magick-wasm"
+version = "0.0.47"
+integrity = "sha512-RaFsyqRNx2o6RfLEVdYLoj9HbEG3vO0boZjQoVPBvk4O8rQPjXzeh54ttLDW8RfTj9WGYshtCccs0D+khPsYGQ=="
+exclude = ["dist/x64/magick.wasm"]
+
+[[package]]
+name = "@jsquash/webp"
+version = "1.5.0"
+integrity = "sha512-KggLoj2MnRSfIqTeKe1EmbljTX2vuV7mh79k89PCL1pyqiDULcPM1L47twxXt0hkb68F70bXiL31MxsuoZtKFw=="
+
+[[package]]
+name = "@jsquash/avif"
+version = "2.1.1"
+integrity = "sha512-LMRxd0fMgfCLtobDh0/sFYJMMiRJTNYSEEWvRDKXlAeZ08t3gI5V+1thIT0XjXJ+SVG7Zug9B0XPyx0Ti5VRNA=="
+
+[[package]]
+name = "@jsquash/jpeg"
+version = "1.6.0"
+integrity = "sha512-zwN46Awh1VM6gXlIcALwb5WzqK5H2e6+Awcs1QP8AvS8ohsK/sbE4esvmH4jhlhW7+CgiUUww66vg0aTnlSIMA=="
+
+[[package]]
+name = "@jsquash/png"
+version = "3.1.1"
+integrity = "sha512-C10pc+0H6j0h8fENOfnGOvkXCmvpSQTDGlfGd0sHphZhPSGTyLjIrHba0FaZZdsKqA/wlmhYicUHb92vfZphaw=="
+
+[[package]]
+name = "@jsquash/oxipng"
+version = "2.3.0"
+integrity = "sha512-aQ8wiEp6ztlTMXc+RMt/CG8crU3mEHDU+h+JYkIi6ctMhlh8+Ltj5XwQFfBuyzKYrp8NxaFW80Dp824bqjr+zA=="
+
+[[package]]
+name = "pyodide"
+version = "314.0.8"
+integrity = "sha512-74Wq1kXOC+CCEzAfxuRAO701nAcCMLjf8NrwvWpu8S41dVMXwXmLQ05dYB+F4e46AdnGo0oq7YHSVUpHsoarLQ=="
+
+[[package]]
+name = "tesseract.js-core"
+version = "6.1.2"
+integrity = "sha512-pv4GjmramjdObhDyR1q85Td8X60Puu/lGQn7Kw2id05LLgHhAcWgnz6xSdMCSxBMWjQDmMyDXPTC2aqADdpiow=="
+
+[[package]]
+name = "tesseract.js"
+version = "7.0.0"
+integrity = "sha512-exPBkd+z+wM1BuMkx/Bjv43OeLBxhL5kKWsz/9JY+DXcXdiBjiAch0V49QR3oAJqCaL5qURE0vx9Eo+G5YE7mA=="
+
+[[package]]
+name = "brotli-wasm"
+version = "3.0.1"
+integrity = "sha512-U3K72/JAi3jITpdhZBqzSUq+DUY697tLxOuFXB+FpAE/Ug+5C3VZrv4uA674EUZHxNAuQ9wETXNqQkxZD6oL4A=="
+
+[[package]]
+name = "hash-wasm"
+version = "4.13.0"
+integrity = "sha512-GrWl7wsV46fKIXQZB5ebskLZLAmKL6d9RS0fspCxDeQyjoNu1AfTJTMLPOJyfzaQm0ldFiwFN21/w+sE/kgEFQ=="
+
+[[package]]
+name = "@resvg/resvg-wasm"
+version = "2.6.2"
+integrity = "sha512-FqALmHI8D4o6lk/LRWDnhw95z5eO+eAa6ORjVg09YRR7BkcM6oPHU9uyC0gtQG5vpFLvgpeU4+zEAz2H8APHNw=="
+
+[[package]]
+name = "@swc/wasm-web"
+version = "1.16.30"
+integrity = "sha512-UULt30w1yiwHL7tofZcTkxkahW9m0NVx09XXfwyr9QbISMBGW9wGSzzIoFJcDSigENPhH2ay7DpBL+94+oD6qw=="
+
+[[package]]
+name = "@biomejs/wasm-web"
+version = "2.6.11"
+integrity = "sha512-spu90nSrAJ5KGbMFGzodTULeBiEKRviheGG6x6WQW9px4tRKIJMQ0GAlEyk1TQSKIUgWqQ2xmLmqFLyH+tcXXA=="
+
+[[package]]
+name = "wabt"
+version = "1.0.39"
+integrity = "sha512-ba+dRL/75VQQY7RkU/CgriGbkoWAfS8TDyUlJfJhJ8KhtXgMl5dhNvoPNUcQ9IWRhW8u41glMSuZeTvsYq2rRg=="
+
+[[package]]
+name = "binaryen"
+version = "132.0.0"
+integrity = "sha512-4Usg7yEvwO3FMso3Oov6qkOOHSod1IEv+boKkh77kTljM+eNBouqCTbqWswGzbG+vDNO/b/v2C4gfEh1WgB9Lg=="
+exclude = ["index.js"]
+
+[[package]]
+name = "@dimforge/rapier3d"
+version = "0.21.0"
+integrity = "sha512-wpyT3jc6otNV5LPTomj7A85VTI2QKZl/vCnhFwuOSMWoopZqxCgWLt/jCQUUugcIQmLI/pD5aAuswtUc5owo+w=="
+
+[[package]]
+name = "@dimforge/rapier2d"
+version = "0.21.0"
+integrity = "sha512-4HBqGr7pWD0lMpJeo358MItN9nCDo0FeR77UYcdJA8tzJ43SG3TSkuoaMLwjh5TY9CFzjY9qtNQqG9Gj/Wspmw=="
+
+[[package]]
+name = "box2d-wasm"
+version = "7.0.0"
+integrity = "sha512-6KbPoYDjm259fTh/3dw/HgP0tbqIBtKTNy2shtphWjMYgHOlYpmygHSLl6qOT79ObSiscVdkL8bYuH95bbLSSw=="
+
+[[package]]
+name = "draco3d"
+version = "1.5.9"
+integrity = "sha512-MqC0eAfW5gPATGY3GABIyFWpHwdDGAyewTdek5R/e+mhI9ZDUMKb2mTDkTMUW0+Vm7an+ThEMUop3+svS72Uug=="
+
+[[package]]
+name = "meshoptimizer"
+version = "1.3.0"
+integrity = "sha512-2oZqMAcEEiCtXWUjIGtZ71oPx1B0ZxYGTqIKsXB1wzWFhleNsCFxQuUJzgCV706bRcwPWtMGf1odmQvAcqKkIw=="
+
+[[package]]
+name = "@tensorflow/tfjs-backend-wasm"
+version = "4.22.0"
+integrity = "sha512-/IYhReRIp4jg/wYW0OwbbJZG8ON87mbz0PgkiP3CdcACRSvUN0h8rvC0O3YcDtkTQtFWF/tcXq/KlVDyV49wmA=="
+
+[[package]]
+name = "@mediapipe/tasks-vision"
+version = "1.4.0"
+integrity = "sha512-XWynWyK9Zv9b7EjFt9gIRLe9GYUubpi0r7y8Tsr/4uoharaPxG1SpntU8l0XT47QenylzuvXnjQBzgnuAamc/g=="
+exclude = ["wasm/vision_wasm_module_internal.wasm"]
+
+[[package]]
+name = "opencascade.js"
+version = "1.1.1"
+integrity = "sha512-lw6/vOl86+CkJ8d3V01mlbGAC0A49gc1HbwGcqGeKjk5SGRLiF15jyUuA8aYEvizcPNTu4Ta4A+Ut2DJgsa7AQ=="
+
+[[package]]
+name = "mupdf"
+version = "1.28.6"
+integrity = "sha512-LsNqk3a9TNJGjJKWVOUK1YMlWJNxFh8bIf+SSxGI+A+WXDlkwc4R2PW/n1qINb4YpqZfOazjPdRqw95WpmCrfw=="
+exclude = ["dist/mupdf-wasm.wasm"]
+
+[[package]]
+name = "dejavu-fonts-ttf"
+version = "2.37.3"
+integrity = "sha512-f1hd7jJbeQa1VWcw+K2KrTXS50zTMaHpVC4XIKJpNcDeYR5ajMtj/iLlQDYNvLOKamUB3ARVVCf79lNwNVztSQ=="
+
+[[package]]
+name = "@expo-google-fonts/inter"
+version = "0.4.3"
+integrity = "sha512-wXmsU0xo/mE4B6MblYXLa0QAXbSnkHXqqaX31sXVbI2ZH9A+dMX7zukR+a0UeU3s46GdUt9ehZtsqKsJoDoptw=="
+
+[[package]]
+name = "@expo-google-fonts/roboto"
+version = "0.4.3"
+integrity = "sha512-kX3wmpmu06fN1yOwYWMdjYJWNUYW6xUiAGeHbvPzzSEb3A3j23JelQ3tAgwQNKgEKRq6wtMmzixy2r7y9c8dsA=="
+
+[[package]]
+name = "@expo-google-fonts/open-sans"
+version = "0.4.2"
+integrity = "sha512-gvhPqLXYnltWgll3iBwRGUwf5yN2HCh4mgQmFoQ8oU66LTs23oX4N7T3t0BDsKfP/1Z8F8+4c7wSkA11Nnk4kA=="
+
+[[package]]
+name = "@expo-google-fonts/lato"
+version = "0.4.1"
+integrity = "sha512-U2g1sOBFSNgmxhh/Ywgyi7Hx6T3UielX2nmZuP55wqndrIEyNX3HeUQIhhQDe2vZ+nvZI0Z2vTcVjmOn/BM9ow=="
+
+[[package]]
+name = "@expo-google-fonts/montserrat"
+version = "0.4.2"
+integrity = "sha512-Xyq7rKJhhZOE1Xk4wKSSVoUeOkFmQEMhtZ3pdFrgYckGZMs115Apmld1AI8Ju+yrl5GzDdfRCCqRr33dvEDYUA=="
+
+[[package]]
+name = "@expo-google-fonts/poppins"
+version = "0.4.1"
+integrity = "sha512-LiX5oEryJqDt3UmWwr4oqf11hGMz/JEffkkNcZ3UtGwyoMFzXmBmTwcrAWrEttxypxmLNmPykDg+CY2VjKve9A=="
+
+[[package]]
+name = "@expo-google-fonts/roboto-mono"
+version = "0.4.2"
+integrity = "sha512-TkWqMKicHKbWclt3dZuzHgBXE4OZgenz+Bp8XT26/wKcWvUXnzGvS7C140QYCsq+CKZsa+0JTZppq2Wfyx0SCQ=="
+
+[[package]]
+name = "@expo-google-fonts/source-sans-pro"
+version = "0.2.3"
+integrity = "sha512-/vDE5/vECqJT4Xdi1QiKG6rL8+mdrvqu3OlSe2dMPB7B9BR+cWsu0fSHTqRa1cQY03bXSPSIwOiHG4fy/CHBJg=="
+
+[[package]]
+name = "@expo-google-fonts/noto-sans"
+version = "0.4.2"
+integrity = "sha512-zYD8G2ijWLxqmquoQgghNh/x9p0yxWwArD0oxO1oXY1qx5vOd4t0Kbhnu/Cx8RTy08OgA8RtxuULZFaXwVPnPw=="
+
+[[package]]
+name = "@expo-google-fonts/fira-sans"
+version = "0.4.1"
+integrity = "sha512-zQVs67baYyBVEScaCGKG3MBtGe2hPNc7R3Axmj7JmWs310kOem4poL1mB+O52rwfFqiigzxV876BHFZBxoie1Q=="
+
+[[package]]
+name = "@expo-google-fonts/merriweather"
+version = "0.4.2"
+integrity = "sha512-jUlmDzo5hQ36fPDXZvdt2VIZGCFkdg2Gfx+oWnbzvfygdCvx3AIe8O74IdsN1IZ65mxSSgsajM1c2XV2L/eYkw=="
+
+[[package]]
+name = "@expo-google-fonts/playfair-display"
+version = "0.4.2"
+integrity = "sha512-mWhBV59RUjSS3aYpytUb7UyHHTnXcHh7epAn7gq+M4XAEh5PuMKUrP8eiUfkJLb6UwHZCi7EhQpUzxHu5OL96w=="
+
+[[package]]
+name = "@expo-google-fonts/nunito"
+version = "0.4.2"
+integrity = "sha512-1KCWphw/I2ugqfs9iRHUCkPTnomNgGPtF4AvqVquoEKxr0EL+mcLNLgeixsslbaSFevRR6/KJAE3sc8g0VaY0Q=="
+
+[[package]]
+name = "@expo-google-fonts/raleway"
+version = "0.4.2"
+integrity = "sha512-EFHYXFx9/M+6kGt/T2/y2Aqo30SosZUp4d8Dd7aLumhacrwlcRL6GYMqwIYQpLbR0xh5Vn4/APH5N72tEkoKRA=="
+
+[[package]]
+name = "@expo-google-fonts/ubuntu"
+version = "0.4.1"
+integrity = "sha512-dwfRVuLkdFJH/D9iVMYZXDBwbCEKGLfH53AqBMyKhATYBs21iDxkf3NjyjI0MYEHm24mOM7i236idCfyF23Z6Q=="
+
+[[package]]
+name = "@expo-google-fonts/oswald"
+version = "0.4.2"
+integrity = "sha512-ZLB8ou0SmSWThyLDCHQdFnbMrj93hRrpkKMLLoPrIs4QTrPxZyOxHoJ4mFoFCs0efZdV1Yd8mULfaggAblX5Mg=="
+
+[[package]]
+name = "@expo-google-fonts/lora"
+version = "0.4.2"
+integrity = "sha512-Bnofh2mIOUKp4KUS48VjaBgug4lQOcw/ftU0NFv5OPtiutL422//G1v63xDZEMUEL6ft4fi5q94/uKcpDjbPag=="
+
+[[package]]
+name = "@expo-google-fonts/pt-sans"
+version = "0.4.1"
+integrity = "sha512-Es20zwpN948YN2GdrsGIlCuqjeF+RGfGgunvcbSMjow/wQzglyisesyuhf8MU2fMpbMBVfY0modhrytumstycg=="
+
+[[package]]
+name = "@expo-google-fonts/rubik"
+version = "0.4.2"
+integrity = "sha512-WJtpQEw4lDKjCVnVIBF9qiZn+BTOB3juWvSchpZ+mnHFFV0gh4PyOvLLJCOMmKVgSj/pzFDtNe4apqexrD0+pA=="
+
+[[package]]
+name = "@expo-google-fonts/work-sans"
+version = "0.4.2"
+integrity = "sha512-v+I8jQgoOAmI77v1V0EXvgKA4NGg8Agy2BCHAI6sswAKTub2sKsi6PXT4vLBn95dbbTqelSlcT79YRDTlCBrRg=="
+
+[[package]]
+name = "@expo-google-fonts/dm-sans"
+version = "0.4.2"
+integrity = "sha512-e/fLH5aCJzkEenz7axvEn8N7IJAKhUwNjIxS75h9j+Ip1M9S7d22M19gJN3A7QW4egVkBJRyQh1hQFhngQn9yA=="
+
+[[package]]
+name = "@expo-google-fonts/quicksand"
+version = "0.4.1"
+integrity = "sha512-LpGdmY+CDm/GTv29qDPy8Nz1a3idWO1R6Bb+ty7flS6vfHXsdOQTRKNz93SFHdXQj0FSvVhvMLe3wTtMgf312A=="
+
+[[package]]
+name = "@expo-google-fonts/karla"
+version = "0.4.2"
+integrity = "sha512-a99ezH+aon+ya8XR4tJX+npPP5nis6DhIIbvqhYDQgoVVWp0jebKrBFOXFzzBonkxE8YAltrTS9DdXHW4n3LAw=="
+
+[[package]]
+name = "@expo-google-fonts/inconsolata"
+version = "0.4.2"
+integrity = "sha512-4U9XnnqMK30hbCrGoioCyHxzPdLorY7LV6toNKnBxjVJU04vv9GI/GA+0XjlrKev/iONL8kaPqXCETf52ocGFA=="
+
+[[package]]
+name = "@expo-google-fonts/source-code-pro"
+version = "0.4.2"
+integrity = "sha512-iFhZYa7qb+RxORdDz33lCHkbJMnri81g+5alghq+KnUrsP2ExM5PadwqmruavkLYsYQLSjxXBdus1gO4+fROJw=="
+
+[[package]]
+name = "@expo-google-fonts/jetbrains-mono"
+version = "0.4.1"
+integrity = "sha512-CslACrtMOcRwoWXCO7OMEI+9w3fukWSoBtvNz46OqPoogEuuoY0tkDY1O8sFumk8t0pC6Cx0Xr95O0TOQhpkug=="
+
+[[package]]
+name = "@expo-google-fonts/ibm-plex-sans"
+version = "0.4.1"
+integrity = "sha512-allsuhZbvKoKDTB/U8creFVYYzhI97Nw9MgyyNjFzqISNc/sURpA7ZY37Rr+IRI567OV9BWQ/ioUCjAQrVGRbw=="
+
+[[package]]
+name = "@expo-google-fonts/ibm-plex-mono"
+version = "0.4.2"
+integrity = "sha512-Dlk7pBVjH13tNo2urBUcYpHnpGayEs8Uz06tKT3Gl+AenXzzbjtyzmx4PWi7HCJHsrIFvMWd79+W78NBbyrNKQ=="
+
+[[package]]
+name = "@expo-google-fonts/crimson-text"
+version = "0.4.0"
+integrity = "sha512-KTurGCs3QubCY33dE5WqCGFAawqPCEsA/sqdkiuQ0536pNxf7nlGwg/0rxDXK39LH0hheBEuvqnPZLWPotbITg=="
+
+[[package]]
+name = "@expo-google-fonts/libre-baskerville"
+version = "0.4.3"
+integrity = "sha512-EUd0gcmJ2C9ZzobNFe5ohFEOyfZFAy5rA8qluzl32VJCqdysRO1RjU2uxmK4g5EUxwCq4UHVHVzp3sPS7+Ubrw=="
+
+[[package]]
+name = "@expo-google-fonts/noto-serif"
+version = "0.4.2"
+integrity = "sha512-1xvAYegrtpCuPPunSyhvhV9FHWEzCWjikEoUJkvHt+WWvt+h7lKr+vkXNpqwFQM4W3KjXOccfLd5s04xLMjjDQ=="
+
+[[package]]
+name = "@expo-google-fonts/cabin"
+version = "0.4.2"
+integrity = "sha512-0U7aB/62JkdEhr5wqAYhT6GhYzZJJkUqXmcyEO3X51m5ezDZv9HwDvanB6y5XPaabqZhItZ+PmV6/KegbClzbQ=="
+
+[[package]]
+name = "@expo-google-fonts/josefin-sans"
+version = "0.4.2"
+integrity = "sha512-aVxfoUme2j7eQlPQzfXLPhqn3rimsMPH7QcsBhSP2PqXAkAgcbBhmYd2X1XIrxvXTQBAIHVWE8AgmoVIcnrYmw=="
+
+[[package]]
+name = "@expo-google-fonts/archivo"
+version = "0.4.2"
+integrity = "sha512-FLhI4/ZVIFSHHxx15Z7Rr4QX/4ZrJozEebBEFSdHSRRwULGCuSIpbb3dz56Hslux6LZEnJ1mVpZ6CyVpUzLwIg=="
+
+[[package]]
+name = "@expo-google-fonts/barlow"
+version = "0.4.1"
+integrity = "sha512-ARAwBvQFGxOt2dfoQRVDRZghaStrXTIyI7oBD6/J4z2Iyr+0ME2HJq13RFhTuagCFrT4iapzuKHwOR3iLrNJrA=="
+
+[[package]]
+name = "@expo-google-fonts/mulish"
+version = "0.4.2"
+integrity = "sha512-89tkBww9zl5YVTdCLMp+I7XfjsoqUxw8iU7swOqhCOafwr0Ldr01Xd4SmMr+/mizz+pIECGPU8826bgjx8vDDQ=="
+
+[[package]]
+name = "@expo-google-fonts/space-grotesk"
+version = "0.4.1"
+integrity = "sha512-ZVQYw4Ok/pgcSJiufP8oRZE3AVxS9xtmKEUfsurbHkHNdMc/GA1gDXP9G4Cr7KL4KqSc0haexR2TuMigotCn4Q=="
+
+[[package]]
+name = "@expo-google-fonts/zilla-slab"
+version = "0.4.1"
+integrity = "sha512-OE760KbokUfXAHC6n1bKfxVKdBxErlSgYPYS52gTPt6g43yLWMRek4LeyYq6rH6gdCk6EmgtGHBHTLaUGtd6Pg=="
+
+[[package]]
+name = "@expo-google-fonts/bitter"
+version = "0.4.2"
+integrity = "sha512-7nAQQhj1k7CTn77ivgRnR39HqrVbzezJ3d8N9EWeDIfFDpZ9ACUNzHI7sg++JmvDnx1wuXwmfpjagTPTg2ZgWw=="
+
+[[package]]
+name = "@expo-google-fonts/dancing-script"
+version = "0.4.2"
+integrity = "sha512-5ASbxOM81Xm6nR9I0eE//l1PGgHtR4uGyMX3eUIw2Jeh+1LnlkrDPg55qjChGnkFfVwMge31vXEUyOZJiy9rxQ=="
+
+[[package]]
+name = "@expo-google-fonts/pacifico"
+version = "0.4.1"
+integrity = "sha512-w21ZIeNdwVWPH173HNszX8ML1deogOsHcxhJ0ghpbyBzr7R6PGSJ6yWL5jBixvWV/E34xDk28aNn/cX+gqzf3Q=="
+
+[[package]]
+name = "@expo-google-fonts/anton"
+version = "0.4.2"
+integrity = "sha512-VXxS6ZppH1W/0ch06c52iVpZhVwHX9sXEctyFy/NiF/gb3i697R4va+qpiDQHB71NI8pLyecdBjNrc5FA9qKrw=="
+
+[[package]]
+name = "@expo-google-fonts/bebas-neue"
+version = "0.4.1"
+integrity = "sha512-Ibnf0EQgMUj01tT/ws64RlsMQmOvDP+UDFW93bld0C/WwaOaCGWKgNnqxNkKxmL73y2kpT8EB4dkSNUOyAOEJA=="
+
+[[package]]
+name = "@electric-sql/pglite"
+version = "0.6.3"
+integrity = "sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ=="
+
+[[package]]
+name = "canvaskit-wasm"
+version = "0.42.0"
+integrity = "sha512-N3ikotmzYwDVAcpQKDMptBT2P5pIEWS9ywdmrQA2awwaMF9cxKEFuxZZHv9ay1Em9kDjxDsPtwUzDm1uNj136g=="
+
+[[package]]
+name = "@rive-app/canvas"
+version = "2.59.0"
+integrity = "sha512-iTVN+OvKa0EIkCln0WyRjF/OaygMrXrQ9qoAeACF1tVHcVIs5mud7/BsI0flBWnjOYcqq1Q/63g+O9KZH4nKbw=="
+
+[[package]]
+name = "@lottiefiles/dotlottie-web"
+version = "0.83.2"
+integrity = "sha512-MMI4RVcFtB5Vjv9mwbP8oWsSqy4N7GO2P+jwHVLo4GjbYAdR4Z7seK3rR7YefpcfayWrsQogaORMBzv6YFWntQ=="
+
+[[package]]
+name = "quickjs-emscripten"
+version = "0.32.0"
+integrity = "sha512-So0Sqw869y/S2oE3Nuc0uT3Dhqgvsj8FSrwBdsuTosVsG8ME5/OcudU1GxsrIFdFABgy17GHnTVO9TYV/bLQcA=="
+
+[[package]]
+name = "@jitl/quickjs-wasmfile-release-sync"
+version = "0.32.0"
+integrity = "sha512-BKNDI/TPBfGlLNGYpLrhcDGXmIk4xHm4MRAisOBnOzpXVn9HZWsfmMAc9WMBrAHjvvds6HOikKeaOBKdPdpVrg=="
+
+[[package]]
+name = "zxing-wasm"
+version = "3.1.9"
+integrity = "sha512-JcAPYEebzxAg739eg3d3x9CQEFFDL/kjeFExjAT976w2ULqdOz5spxSZhi+QC/Ge8vF6Q8jGHhNsjGtoNSeu/Q=="
+
+[[package]]
+name = "wasm-vips"
+version = "0.0.20"
+integrity = "sha512-d0fjl5JmMcVvSB6viiBalcNbcdiXnfImxUlCobMOqevcAWtoLo4l+KI27JKbR0Exd60HF+9wBBNTlC9AImHvfg=="
+
+[[package]]
+name = "libsodium-wrappers"
+version = "0.8.4"
+integrity = "sha512-mu8aAWucZjTB5O/BtGXtW4e1agy7uHxNYG7zPthmmD1jU43LCDmSWZLN4JhflbdPXj3yDO4lxM1O9hLDgIOXDw=="
+
+[[package]]
+name = "argon2-browser"
+version = "1.18.0"
+integrity = "sha512-ImVAGIItnFnvET1exhsQB7apRztcoC5TnlSqernMJDUjbc/DLq3UEYeXFrLPrlaIl8cVfwnXb6wX2KpFf2zxHw=="
+
+[[package]]
+name = "@dqbd/tiktoken"
+version = "1.0.22"
+integrity = "sha512-RYhO8xeHkMNX5Ixqf4M1Ve3siCYJY/dI0yLnlX4M4oIEDOvjMIQ+E+3OUpAaZcWTaMtQJzGcDAghYfllpx3i/w=="
+
+[[package]]
+name = "@bokuweb/zstd-wasm"
+version = "0.0.28"
+integrity = "sha512-Dr3nA0oo1ZpoesYLurdoDAYJfLyomjzHT3emXJYsCLPqajv8O17VEwUE6Vve94ERqoNopD81tS5EurXymOp2aw=="
+
+[[package]]
+name = "brotli-dec-wasm"
+version = "2.3.2"
+integrity = "sha512-5H+k8eVLIJY6B4olN2HP9QzJAxcplf0jV7mWnkpxvOSeUE9Npg3dQ2pgLn30a9MUFHNro1iSmtdu6VNdlb+TIw=="
+
+[[package]]
+name = "jolt-physics"
+version = "1.1.2"
+integrity = "sha512-rkwIYyagu1O7Kl4LbeUcfoYDKAHXcBl6KuJEXjGLcPWTrWO81sCB5IOMnMkiIjpgr+HnVqcAySAKnYlVW5mKXg=="
+
+[[package]]
+name = "@recast-navigation/wasm"
+version = "0.44.0"
+integrity = "sha512-VNv7xv50cFCdsGd2LdQWZqtLcWXB7nyi4Ilq9t5GMn3GEfCmJEbbeZWSXX5Mgdc4yj71QueTv15V7hPDAQ9gaw=="
+
+[[package]]
+name = "@wasmer/sdk"
+version = "0.19.1"
+integrity = "sha512-wAfPud0PkSV2dFaliehEidslpz4iZBWfvVfBOrKnS6erdN3pj2kSUCtRqekMyMOMzLntVog6ZrCzBKd3ks1E7g=="
+
+[[package]]
+name = "lz4-wasm"
+version = "0.9.2"
+integrity = "sha512-8Y/OvG/nTQNWR242NhLmjI7VzLMRKFaxg/+Pxi/vkczgFdrS4qiJ8l6n30XyNJyc0TB5C66Ncdjq345Kx5XsvQ=="
+
+[[package]]
+name = "@ruffle-rs/ruffle"
+version = "0.8.0"
+integrity = "sha512-zN3i1HFjSrH0VhdUlz0c5Fd2aVqYz4pgQ4UlmmeJ/GdCcIdgIl4uWOdPwG+LoU/4JuuNAnPecjtoLbgiSTRCCw=="
+
+[[package]]
+name = "wasm-feature-detect"
+version = "1.10.1"
+integrity = "sha512-+wz9+WpMKgQ7H1tm41nJbFwAvwX4DqY0jNY8Blw5Qe6hHg1yhCJ+AqU0R4lgX7p3pyo8irYIl1+mMNoBwSj2Zg=="
+
+[[package]]
+name = "@wasm-audio-decoders/flac"
+version = "0.2.12"
+integrity = "sha512-+gw/ZF6aNPh56fOI0hge+X4AasF+svL8xNI5FOObJmpLkCxM+ZJBz/zxjSp8HjS+M/liphIyFiH4nBWMYbZxqA=="
+
+[[package]]
+name = "libheif-js"
+version = "1.23.7"
+integrity = "sha512-jX25Uc3WYfIG3w3FJAMOIsW+H1mbnjcTA9S0E+a272o4WKQNgUBXMhWpPFijvwzHU2D0nKVuNx0zJY4qYk0dwg=="
+
+[[package]]
+name = "ogv"
+version = "1.9.0"
+integrity = "sha512-Spjbi8spzaY5PCn7JDQm6HAP8XDRuOCMG/oCQy59IPFe4A0oXR0dDNPRpc6oj8gIjPgs5pL7hpE9prf27qztFw=="
+
+[[package]]
+name = "@ffmpeg/core-mt"
+version = "0.12.10"
+integrity = "sha512-atyRTOpa58bLCIgd6GXBZAXWyWD3AUoQyzxqjvGhp9MuSzdILtOTI62ffLswBsCnLq15lQ8IETHUpm1oe4V9FQ=="
+
+[[package]]
+name = "@ffmpeg/util"
+version = "0.12.2"
+integrity = "sha512-ouyoW+4JB7WxjeZ2y6KpRvB+dLp7Cp4ro8z0HIVpZVCM7AwFlHa0c4R8Y/a4M3wMqATpYKhC7lSFHQ0T11MEDw=="
+
+[[package]]
+name = "fast-average-color"
+version = "9.6.0"
+integrity = "sha512-ysLmWrUZb0E7WJ0ikJaXrbo0qEHBS3R6zT8aYlSknpiIzd8hJ+O1Gv3Gi4VNl1pO8YZGREC3vjWK7uqk/49ZuA=="
+
+[[package]]
+name = "yoga-wasm-web"
+version = "0.3.3"
+integrity = "sha512-N+d4UJSJbt/R3wqY7Coqs5pcV0aUj2j9IaQ3rNj9bVCLld8tTGKRa2USARjnvZJWVx1NDmQev8EknoczaOQDOA=="
+
+[[package]]
+name = "@cloudflare/workers-types"
+version = "5.20261210.1"
+integrity = "sha512-Vd0mQBI15mjxeXNt8Md6pALkdVQmVoMzN96TEFQscaku8O//kbYFBQI9KDLMPFNZs2sEFutGhwWgYiS0sfgsGg=="

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import bz2
+import gzip
 import io
+import lzma
 import tarfile
 import zipfile
 from pathlib import Path
@@ -137,9 +140,17 @@ def test_extract_member_zip_and_tar(tmp_path: Path) -> None:
 
 
 def _tar(path: Path, mode: str, members: list[tarfile.TarInfo], payloads: list[bytes]) -> None:
-    with tarfile.open(path, mode) as tf:  # type: ignore[call-overload]
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
         for info, data in zip(members, payloads, strict=True):
             tf.addfile(info, io.BytesIO(data) if info.isreg() else None)
+    raw = buf.getvalue()
+    if mode == "w:gz":
+        path.write_bytes(gzip.compress(raw))
+    elif mode == "w:bz2":
+        path.write_bytes(bz2.compress(raw))
+    else:
+        path.write_bytes(lzma.compress(raw))
 
 
 def _reg(name: str, size: int) -> tarfile.TarInfo:
