@@ -222,6 +222,12 @@ fn race_and_alias_messages() {
             "same_file",
         ),
         (
+            RunError::StdoutIsInput { input: "i".into() },
+            "standard output is the input file 'i'; writing there would change the input, so \
+             redirect standard output to another file",
+            "same_file",
+        ),
+        (
             RunError::Changed { path: "p".into() },
             "'p' was replaced or moved after krapfli found it (a file or directory on its path \
              changed); it was not compressed, so check the directory and retry",

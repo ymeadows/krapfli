@@ -146,6 +146,11 @@ pub enum RunError {
         /// The escaped output path.
         output: String,
     },
+    /// Standard output is a file that is an input of the run.
+    StdoutIsInput {
+        /// The escaped input path (or "(standard input)").
+        input: String,
+    },
     /// A file or directory found by `--recursive` was replaced or moved
     /// after the walk.
     Changed {
@@ -210,7 +215,9 @@ impl RunError {
             },
             Self::NotRegular { .. } => "not_regular_file",
             Self::IsDirectory { .. } => "is_directory",
-            Self::SameFile { .. } | Self::OtherInput { .. } => "same_file",
+            Self::SameFile { .. } | Self::OtherInput { .. } | Self::StdoutIsInput { .. } => {
+                "same_file"
+            }
             Self::Changed { .. } => "input_changed",
             Self::OutputExists { .. } => "output_exists",
             Self::OutputUnsafe { .. } => "output_unsafe",
@@ -262,6 +269,11 @@ impl RunError {
                 "output '{output}' is another input of this run; krapfli never replaces an input, \
                  so choose another output name or leave that file out"
             ),
+            Self::StdoutIsInput { input } => write!(
+                f,
+                "standard output is the input file '{input}'; writing there would change the \
+                 input, so redirect standard output to another file"
+            ),
             Self::Changed { path } => write!(
                 f,
                 "'{path}' was replaced or moved after krapfli found it (a file or directory on \
@@ -302,7 +314,9 @@ impl fmt::Display for RunError {
                 f,
                 "output '{output}' is the same file as the input; choose another output name"
             ),
-            Self::OtherInput { .. } | Self::Changed { .. } => self.fmt_race(f),
+            Self::OtherInput { .. } | Self::StdoutIsInput { .. } | Self::Changed { .. } => {
+                self.fmt_race(f)
+            }
             Self::OutputExists { path } => {
                 write!(
                     f,

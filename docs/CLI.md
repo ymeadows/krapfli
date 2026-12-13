@@ -43,6 +43,10 @@ exits with status 2 (a usage error), so a script that forgets its arguments fail
 - `-o FILE` and `-c` (standard output) need exactly one input.
 - `INPUT` `-` reads standard input and, unless `-o` is given, writes standard output. It must be
   the only input. krapfli refuses to write compressed data to a terminal.
+- If standard output is redirected to a file that is one of the inputs (`krapfli -c a >> a`, or
+  `krapfli --json a b >> a`), krapfli refuses the run before doing any work, as `cat` does,
+  with `same_file` and exit status 1. Nothing is written to standard output in that case, not
+  even a JSON `error` record, since it would change the input.
 - A directory needs `-r`. With `-r`, krapfli visits the files under each directory in sorted
   path order. It never follows symbolic links (to files or directories), and it skips files
   whose names end in `.br` and its own temporary files (`.krapfli-*.tmp`). Hidden files are
@@ -276,7 +280,7 @@ $ krapfli --json --quiet --effort 1 app.js missing.js
 | `io_error` | file | Another I/O failure. |
 | `not_regular_file` | file | The input is a device, socket, or similar. |
 | `is_directory` | file | A directory was given without `-r`. |
-| `same_file` | file | The output would replace the input or another input of the run. |
+| `same_file` | file | The output would replace the input or another input of the run, or standard output is an input file. |
 | `output_exists` | file | The output exists; pass `--force` to replace it, or `--skip-existing` to keep it. |
 | `output_unsafe` | file | The output is a symbolic link or not a regular file. |
 | `input_changed` | file | A file or directory found by `-r` was replaced or moved during the run; the file was not compressed. |
