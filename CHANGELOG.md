@@ -75,3 +75,7 @@ Security fixes are listed under a "Security" heading in plain language.
 - `krapfli -c a.txt >> a.txt` appended compressed data to its own input, because only standard
   input's identity was checked. Standard output redirected to any input file is now refused
   before any work starts, as `cat` does.
+- On file systems without hard links, an output created without `--force` could replace a file
+  of the same name that appeared during the run, because the fallback checked and then renamed.
+  It now uses an atomic rename that refuses to replace (Linux and macOS), and elsewhere fails
+  with a message suggesting `--force`.

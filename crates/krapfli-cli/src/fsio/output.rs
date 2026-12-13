@@ -258,15 +258,26 @@ pub fn write_atomic(dest: &Dest, data: &[u8], guard: &OutputGuard) -> Result<(),
     Ok(())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test hook: behave as on a file system without hard links.
+    pub(super) static NO_HARD_LINKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Hard-links `from` as `to` in `dir`.
 fn hard_link(dir: &Dir, from: &OsStr, to: &OsStr) -> io::Result<()> {
+    #[cfg(test)]
+    if NO_HARD_LINKS.with(std::cell::Cell::get) {
+        return Err(io::Error::from(io::ErrorKind::Unsupported));
+    }
     dir.link(from, to)
 }
 
 /// Moves the temporary file to `name` in its directory. With `force`, a plain
 /// atomic rename (replacing a regular file). Without it, a hard link, which
-/// fails if `name` exists; where hard links are not available, a rename if
-/// `name` does not exist.
+/// fails if `name` exists; where hard links are not available, an atomic
+/// rename that fails if `name` exists; and where that is not available
+/// either, nothing (the error suggests `--force`).
 pub(super) fn commit(
     name: &OsStr,
     temp: &mut TempFile,
@@ -283,16 +294,20 @@ pub(super) fn commit(
         temp.armed = false;
         return Ok(());
     }
-    match hard_link(&temp.dir, &temp.name, name) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(exists()),
-        Err(_) if temp.dir.stat_at(name).is_err() => {
-            temp.dir
-                .rename(&temp.name, name)
-                .map_err(|e| RunError::io("replace", Some(shown.to_string()), e))?;
+    let link_error = match hard_link(&temp.dir, &temp.name, name) {
+        Ok(()) => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists()),
+        Err(e) => e,
+    };
+    match temp.dir.rename_noreplace(&temp.name, name) {
+        Ok(()) => {
             temp.armed = false;
             Ok(())
         }
-        Err(e) => Err(RunError::io("create", Some(shown.to_string()), e)),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(exists()),
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => Err(RunError::NoExclusiveCreate {
+            path: shown.to_string(),
+        }),
+        Err(_) => Err(RunError::io("create", Some(shown.to_string()), link_error)),
     }
 }

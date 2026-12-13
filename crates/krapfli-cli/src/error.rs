@@ -157,6 +157,13 @@ pub enum RunError {
         /// The escaped input path.
         path: String,
     },
+    /// The output cannot be created without risking replacing a file that
+    /// appeared meanwhile: the file system has neither hard links nor an
+    /// atomic no-replace rename.
+    NoExclusiveCreate {
+        /// The escaped output path.
+        path: String,
+    },
     /// The output exists and `--force` was not given.
     OutputExists {
         /// The escaped output path.
@@ -219,6 +226,7 @@ impl RunError {
                 "same_file"
             }
             Self::Changed { .. } => "input_changed",
+            Self::NoExclusiveCreate { .. } => "io_error",
             Self::OutputExists { .. } => "output_exists",
             Self::OutputUnsafe { .. } => "output_unsafe",
             Self::InputTooLarge { .. } => "input_too_large",
@@ -279,6 +287,12 @@ impl RunError {
                 "'{path}' was replaced or moved after krapfli found it (a file or directory on \
                  its path changed); it was not compressed, so check the directory and retry"
             ),
+            Self::NoExclusiveCreate { path } => write!(
+                f,
+                "cannot create output '{path}' safely: this file system supports neither hard \
+                 links nor an exclusive rename, so a file created meanwhile could be replaced; \
+                 pass --force to replace any existing file"
+            ),
             _ => Ok(()),
         }
     }
@@ -314,9 +328,10 @@ impl fmt::Display for RunError {
                 f,
                 "output '{output}' is the same file as the input; choose another output name"
             ),
-            Self::OtherInput { .. } | Self::StdoutIsInput { .. } | Self::Changed { .. } => {
-                self.fmt_race(f)
-            }
+            Self::OtherInput { .. }
+            | Self::StdoutIsInput { .. }
+            | Self::Changed { .. }
+            | Self::NoExclusiveCreate { .. } => self.fmt_race(f),
             Self::OutputExists { path } => {
                 write!(
                     f,

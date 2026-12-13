@@ -233,6 +233,13 @@ fn race_and_alias_messages() {
              changed); it was not compressed, so check the directory and retry",
             "input_changed",
         ),
+        (
+            RunError::NoExclusiveCreate { path: "o".into() },
+            "cannot create output 'o' safely: this file system supports neither hard links nor \
+             an exclusive rename, so a file created meanwhile could be replaced; pass --force to \
+             replace any existing file",
+            "io_error",
+        ),
     ]);
     for (error, text, code) in cases {
         assert_eq!(error.to_string(), text);
