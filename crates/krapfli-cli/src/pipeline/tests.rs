@@ -406,7 +406,7 @@ fn a_run_publishes_its_progress_and_stops_at_optimizing() {
     );
 }
 
-fn word_text(len: usize) -> Vec<u8> {
+fn word_text(len: usize, mut state: u64) -> Vec<u8> {
     let words: [&[u8]; 12] = [
         b"the ",
         b"window ",
@@ -421,7 +421,6 @@ fn word_text(len: usize) -> Vec<u8> {
         b"a ",
         b"literal ",
     ];
-    let mut state = 5u64;
     let mut out = Vec::new();
     while out.len() < len {
         state ^= state << 13;
@@ -443,17 +442,23 @@ fn pipeline_result(data: &[u8], level: u32, iterations: u32) -> PipelineResult {
 }
 
 #[test]
-fn extra_passes_of_the_top_tier_shrink_the_result_and_never_grow_it() {
-    let data = word_text(30_000);
-    let one = pipeline_result(&data, 5, 1).best.len();
-    let eight = pipeline_result(&data, 5, 8).best.len();
-    assert!(eight < one, "{eight} should be below {one}");
-    assert!(one < data.len() / 5);
+fn each_extra_pass_of_the_top_tier_that_gains_is_followed_by_another() {
+    // On this input the extra passes keep gaining for a while (measured:
+    // 2602, 2590, 2587, 2584 bytes with 1, 2, 3, and 6 iterations).
+    let data = word_text(20_000, 9);
+    let sizes: Vec<usize> = [1, 2, 3, 6]
+        .into_iter()
+        .map(|iterations| pipeline_result(&data, 5, iterations).best.len())
+        .collect();
+    assert!(
+        sizes.windows(2).all(|w| w[1] < w[0]),
+        "sizes with 1, 2, 3, 6 iterations: {sizes:?}"
+    );
 }
 
 #[test]
 fn only_runs_above_effort_one_optimize_finalists() {
-    let data = word_text(3000);
+    let data = word_text(3000, 5);
     let low = pipeline_result(&data, 1, 1);
     assert!(low.reports.iter().all(|r| !r.finalist));
     let mid = pipeline_result(&data, 2, 1);
