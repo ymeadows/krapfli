@@ -9,7 +9,42 @@ use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Temporary files that exist right now, so an interrupt can remove them.
+struct TempRegistry {
+    paths: Vec<PathBuf>,
+    /// Set once the process is shutting down: no new temporary files.
+    closed: bool,
+}
+
+static TEMPS: Mutex<TempRegistry> = Mutex::new(TempRegistry {
+    paths: Vec::new(),
+    closed: false,
+});
+
+fn temps() -> MutexGuard<'static, TempRegistry> {
+    // The registry holds plain paths, so a panic elsewhere cannot leave it inconsistent.
+    TEMPS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Removes every temporary file that is still in progress, refuses new ones,
+/// and calls `finish` with the number removed while still holding the
+/// registry, so no worker can create or commit a temporary file meanwhile.
+/// Used once, when the process is interrupted; `finish` exits the process.
+pub fn remove_temporaries_then(finish: impl FnOnce(usize)) {
+    let mut reg = temps();
+    reg.closed = true;
+    let mut removed = 0usize;
+    for path in &reg.paths {
+        if fs::remove_file(path).is_ok() {
+            removed = removed.saturating_add(1);
+        }
+    }
+    reg.paths.clear();
+    finish(removed);
+}
 
 /// Identity of a file on disk: device and inode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +115,31 @@ pub struct OutputGuard {
     pub force: bool,
 }
 
+/// Size and identity of an input file, without reading it (for `--dry-run`
+/// and `--min-size`).
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be inspected or is not a regular file.
+pub fn inspect_input(os: &OsString) -> Result<(u64, OutputGuard), RunError> {
+    let shown = escape_os(os);
+    let path = Path::new(os);
+    let meta =
+        fs::metadata(path).map_err(|e| RunError::io("open input", Some(shown.clone()), e))?;
+    if meta.is_dir() {
+        return Err(RunError::IsDirectory { path: shown });
+    }
+    if !meta.is_file() {
+        return Err(RunError::NotRegular { path: shown });
+    }
+    let guard = OutputGuard {
+        input_id: Some(file_id(&meta)),
+        input_path: Some(path.to_path_buf()),
+        force: false,
+    };
+    Ok((meta.len(), guard))
+}
+
 impl OutputGuard {
     /// Builds a guard from the input that was read.
     #[must_use]
@@ -148,7 +208,10 @@ pub fn read_input(
     let shown = escape_os(os);
     let path = Path::new(os);
     let pre =
-        fs::metadata(path).map_err(|e| RunError::io("inspect input", Some(shown.clone()), e))?;
+        fs::metadata(path).map_err(|e| RunError::io("open input", Some(shown.clone()), e))?;
+    if pre.is_dir() {
+        return Err(RunError::IsDirectory { path: shown });
+    }
     if !pre.is_file() {
         return Err(RunError::NotRegular { path: shown });
     }
@@ -156,7 +219,7 @@ pub fn read_input(
         File::open(path).map_err(|e| RunError::io("open input", Some(shown.clone()), e))?;
     let meta = file
         .metadata()
-        .map_err(|e| RunError::io("inspect input", Some(shown.clone()), e))?;
+        .map_err(|e| RunError::io("open input", Some(shown.clone()), e))?;
     if !meta.is_file() || file_id(&meta) != file_id(&pre) {
         return Err(RunError::NotRegular { path: shown });
     }
@@ -258,9 +321,11 @@ struct TempFile {
 
 impl Drop for TempFile {
     fn drop(&mut self) {
+        let mut reg = temps();
         if self.armed {
             fs::remove_file(&self.path).ok();
         }
+        reg.paths.retain(|p| *p != self.path);
     }
 }
 
@@ -272,8 +337,15 @@ fn create_temp(dir: &Path, shown: &str) -> Result<(File, TempFile), RunError> {
     let mut last = None;
     for attempt in 0u32..32 {
         let path = dir.join(format!(".krapfli-{pid}-{nanos}-{attempt}.tmp"));
+        let mut reg = temps();
+        if reg.closed {
+            return Err(RunError::Interrupted);
+        }
         match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(file) => return Ok((file, TempFile { path, armed: true })),
+            Ok(file) => {
+                reg.paths.push(path.clone());
+                return Ok((file, TempFile { path, armed: true }));
+            }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = Some(e),
             Err(e) => {
                 return Err(RunError::io(

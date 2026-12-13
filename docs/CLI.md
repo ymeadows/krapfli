@@ -1,0 +1,324 @@
+# krapfli command-line reference
+
+`krapfli` compresses files into standard Brotli (RFC 7932) streams. Every output is decoded
+and checked against its input before it is written, and it is never larger than stock
+`brotli -q 11`. This page is the full reference; `krapfli --help` is the short version and
+`man krapfli` (from [`docs/krapfli.1`](krapfli.1)) is the same content as a man page.
+
+- [Quick start](#quick-start)
+- [How inputs and outputs work](#how-inputs-and-outputs-work)
+- [Options](#options) (generated from the option table)
+- [Batches, jobs, and threads](#batches-jobs-and-threads)
+- [What is printed where](#what-is-printed-where)
+- [JSON output](#json-output)
+- [Error codes](#error-codes)
+- [Interrupts](#interrupts)
+- [Using krapfli from scripts and AI agents](#using-krapfli-from-scripts-and-ai-agents)
+- [Stability](#stability)
+- [Shell completions and the man page](#shell-completions-and-the-man-page)
+
+## Quick start
+
+```sh
+krapfli app.js                        # writes app.js.br (effort 5)
+krapfli app.js style.css index.html   # several files, in parallel
+krapfli -r --if-smaller dist          # every file under dist, skipping ones that do not shrink
+krapfli --effort 100 -o out.br in     # work harder, choose the output name
+krapfli -c - < data.json > data.json.br
+krapfli --recompress -o new.br old.br # shrink an existing Brotli stream
+krapfli -n -r dist                    # dry run: list what would be compressed
+krapfli --json --quiet -r dist        # one JSON object per file on standard output
+```
+
+Running `krapfli` with no arguments prints a short usage with examples to standard error and
+exits with status 2 (a usage error), so a script that forgets its arguments fails loudly.
+
+## How inputs and outputs work
+
+- Each `INPUT` is compressed to `INPUT.br` next to it. An existing output is never replaced
+  without `--force`, and the input itself is never replaced, even with `--force` (including
+  through hard links, symbolic links, or a different spelling of the same path).
+- `-o FILE` and `-c` (standard output) need exactly one input.
+- `INPUT` `-` reads standard input and, unless `-o` is given, writes standard output. It must be
+  the only input. krapfli refuses to write compressed data to a terminal.
+- A directory needs `-r`. With `-r`, krapfli visits the files under each directory in sorted
+  path order. It never follows symbolic links (to files or directories), and it skips files
+  whose names end in `.br` and its own temporary files (`.krapfli-*.tmp`). Hidden files are
+  compressed like any other file.
+- `--min-size SIZE` skips smaller inputs without reading them. `--if-smaller` compresses, then
+  skips writing when the `.br` would not be smaller than the input; nothing is written or
+  removed in that case. Skipped files count as success.
+- Outputs are written to a temporary file in the destination directory, synced, and then
+  renamed or linked into place, so a crash or interrupt never leaves a partial output.
+- `-n` / `--dry-run` checks every input and output as a real run would (missing files, existing
+  outputs without `--force`, unsafe paths) and reports what would happen, but reads no file
+  contents and writes nothing.
+
+## Options
+
+Options and inputs can come in any order. Long options take their value as `--effort 10` or
+`--effort=10`; short ones as `-j 4` or `-j4`. Short flags combine (`-fq`). `--` ends the
+options, so `krapfli -- -file-starting-with-dash` works. `-h` or `--help` anywhere on the line
+prints help and does nothing else. A mistyped option gets a suggestion
+(`unknown option '--efort'; did you mean '--effort'?`).
+
+Environment variables supply defaults for a few options. A flag always wins, an empty variable
+counts as unset, and an invalid value is a usage error that names the variable. There is no
+configuration file.
+
+<!-- BEGIN GENERATED OPTIONS (krapfli docgen; do not edit) -->
+
+### Input and output
+
+| Option | Description |
+| --- | --- |
+| `-o, --output FILE` | Write to FILE instead of INPUT.br (one input). Never replaces an existing file without --force, and never the input itself. |
+| `-c, --stdout` | Write to standard output (one input). Refused when standard output is a terminal. |
+| `-f, --force` | Replace existing output files (never an input). |
+| `-r, --recursive` | Compress every file under each DIR argument. Symbolic links are never followed, and files ending in .br and krapfli's own temporary files are skipped. Files are visited in sorted order. |
+| `-j, --jobs N` | Files compressed at once (default: see below). Defaults to the number of cores, at most the number of files. Jobs share the cores: each job gets cores/N threads unless --threads is given. Default from KRAPFLI_JOBS. |
+| `-n, --dry-run` | Show what would be done; write nothing. Checks inputs and outputs as a real run would, but compresses nothing. |
+| `--if-smaller` | Skip a file whose .br would not be smaller. The file is reported as skipped, and nothing is written or removed. |
+| `--min-size SIZE` | Skip inputs smaller than SIZE, e.g. 1K. |
+
+### Compression
+
+| Option | Description |
+| --- | --- |
+| `--effort N` | Effort: 1, 5 (default), 10, 100, or 1000. Any positive integer is accepted. Levels 2 to 5, 6 to 10, and 11 to 100 each do the same work; a higher preset is never larger than a lower one. Default from KRAPFLI_EFFORT. |
+| `--iterations N` | Passes of the top effort tier. |
+| `--threads N` | Threads per file (default: cores/jobs, max 8). Output never depends on the thread count. Default from KRAPFLI_THREADS. |
+| `--time-limit SECS` | Start no new work after SECS; keep the best. Checked between seeds, tiers, meta-blocks, rounds, and restarts. The output then depends on timing. |
+| `--memory-limit SIZE` | Memory budget per run, e.g. 512M or 2G. Larger inputs are refused, and each worker's parse graph and match tables are kept within its share. With --jobs the budget is split between jobs. Default from KRAPFLI_MEMORY_LIMIT. |
+| `--seed N` | Seed for randomized decisions (default 0). |
+| `--lgwin N` | Largest window size exponent, 10 to 24. |
+| `--recompress` | Treat inputs as Brotli streams to shrink. |
+
+### Output and reporting
+
+| Option | Description |
+| --- | --- |
+| `-q, --quiet` | Print errors only. |
+| `-v, --verbose` | Print per-candidate statistics. |
+| `--json` | Print one JSON object per file on stdout. Newline-delimited JSON; see the schema in docs/CLI.md. Not with --stdout. |
+| `--stats-json PATH` | Write detailed statistics (one input). PATH '-' means standard output. |
+| `--color WHEN` | Color on stderr: auto, always, or never. auto (the default) uses color only on a terminal, when NO_COLOR is unset and TERM is not dumb. |
+| `--no-color` | Same as --color never. |
+
+### Information
+
+| Option | Description |
+| --- | --- |
+| `-h, --help` | Print this help. |
+| `-V, --version` | Print the version (with --json: as JSON). |
+| `--completions SHELL` | Print a bash, zsh, or fish completion script. |
+
+### Environment variables
+
+| Variable | Meaning |
+| --- | --- |
+| `KRAPFLI_EFFORT` | Default for --effort. |
+| `KRAPFLI_THREADS` | Default for --threads. |
+| `KRAPFLI_JOBS` | Default for --jobs. |
+| `KRAPFLI_MEMORY_LIMIT` | Default for --memory-limit. |
+| `NO_COLOR` | When set and not empty, --color auto does not use color. |
+| `TERM` | When dumb, --color auto does not use color and no progress line is drawn. |
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success: every file was written, skipped on purpose, or (with --dry-run) checked. |
+| 1 | A runtime error: at least one file failed. The other files were still processed. |
+| 2 | A usage error: unknown option, bad value, or conflicting options. Nothing was done. |
+| 130 | Interrupted by SIGINT (Ctrl-C). Temporary files were removed. |
+| 143 | Terminated by SIGTERM. Temporary files were removed. |
+<!-- END GENERATED OPTIONS -->
+
+## Batches, jobs, and threads
+
+Several inputs, or `-r`, make a batch. `--jobs N` files are compressed at once and each uses
+`--threads T` threads. By default krapfli fits the product to the number of cores:
+
+| Given | Jobs | Threads per file |
+| --- | --- | --- |
+| nothing | cores, at most the number of files | cores / jobs, 1 to 8 |
+| `--jobs N` | N (at most the number of files) | cores / N, 1 to 8 |
+| `--threads T` | cores / T | T |
+| both | as given | as given |
+
+A single file therefore runs exactly as before batches existed: one job using up to 8 threads.
+`--memory-limit` is split evenly between jobs. The compressed bytes never depend on `--jobs` or
+`--threads`. A failed file does not stop the batch; the exit status is 1 if any file failed.
+
+Results are reported in input order whatever the completion order, so output is the same from
+run to run.
+
+## What is printed where
+
+Standard output carries only primary output: compressed data (with `-c` or `-`), `--json`
+records, `--stats-json -`, `--help`, `--version`, and `--completions`. Everything else goes to
+standard error:
+
+- By default, one line per file, for example
+  `app.js -> app.js.br  184,220 -> 41,873 bytes (77.3% smaller; 1.9% smaller than brotli -q 11)`,
+  and for a batch a summary line such as
+  `krapfli: 12 files: 11 written, 1 skipped, 0 failed; 1,234,567 -> 345,678 bytes (72.0% smaller) in 3.2 s`.
+- Errors as `krapfli: error: WHAT; WHAT TO DO`, prefixed with the input name in a batch. Usage
+  errors add `Try 'krapfli --help' for usage.`
+- `-q` / `--quiet` prints errors only. `-v` / `--verbose` adds per-candidate statistics.
+- When standard error is a terminal (and `TERM` is not `dumb`, and `--quiet` is off), a progress
+  line shows the current file, its stage (reading, building baselines, screening, optimizing,
+  writing), and the elapsed time. It appears within 100 ms and is erased before other output. It
+  never appears in pipes, log files, or CI.
+- Color is used only on standard error, and with `--color auto` (the default) only when it is a
+  terminal, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`. `--color always` overrides
+  `NO_COLOR`; `--no-color` is the same as `--color never`.
+
+## JSON output
+
+`--json` writes newline-delimited JSON (one object per line) to standard output: one `file`
+record per input in input order, then one `summary` record. A failure that ends the whole run
+(a usage error, or an interrupt) is reported as a final `error` record instead, also on standard
+output, and the human message still goes to standard error. `--json` cannot be combined with
+`-c` or with standard input written to standard output, since standard output would then carry
+compressed data too. The machine-readable schema is
+[`docs/krapfli-json.schema.json`](krapfli-json.schema.json) (JSON Schema 2020-12); a test checks
+real output against it.
+
+Every record has `"schema": 1` and a `type`. Paths are given as passed on the command line (or
+as found by `-r`); bytes that are not valid UTF-8 become U+FFFD.
+
+`file` record:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `input` | string | Input path; `-` for standard input. |
+| `output` | string | Output path; `-` for standard output. Present even if nothing was written. |
+| `status` | string | `written`, `skipped`, `failed`, or `planned` (dry run). |
+| `skip_reason` | string or null | `not_smaller` (`--if-smaller`) or `below_min_size`. |
+| `input_bytes` | integer or null | Input size. |
+| `output_bytes` | integer or null | Size of the best verified stream (also for `not_smaller`). |
+| `baseline_bytes` | integer or null | Stock `brotli -q 11` size, or the input stream with `--recompress`. |
+| `saved_bytes` | integer or null | `input_bytes - output_bytes`; negative if the output is larger. |
+| `percent_saved` | number or null | Saved bytes as a percent of the input, two decimals. |
+| `percent_saved_vs_baseline` | number or null | Saved bytes as a percent of the baseline. |
+| `effort` | integer | Effort level used. |
+| `elapsed_ms` | integer | Wall-clock time for this file. CPU time is not reported. |
+| `time_limit_reached` | boolean | `--time-limit` stopped some work. |
+| `error` | object or null | `{"code": ..., "message": ...}` when `status` is `failed`. |
+
+`summary` record: `files`, `written`, `skipped`, `failed`, `planned`, `input_bytes` and
+`output_bytes` (sums over written files), `elapsed_ms`, and `exit_code`.
+
+`error` record: `error` (`{"code", "message"}`) and `exit_code`.
+
+`krapfli --version --json` prints one `version` record: `tool`, `version`, `reference_encoder`
+(for example `google/brotli 1.2.1`, or null in a build without the reference encoder), and
+`encoder_fingerprint`. The fingerprint changes whenever the compressed bytes for some input and
+options may change, so it is the right thing to put in a cache key (with the input hash and the
+options). See CONTRIBUTING.md for the rule that keeps it honest.
+
+Example:
+
+```sh
+$ krapfli --json --quiet --effort 1 app.js missing.js
+{"schema":1,"type":"file","input":"app.js","output":"app.js.br","status":"written","skip_reason":null,"input_bytes":152089,"output_bytes":45781,"baseline_bytes":46487,"saved_bytes":106308,"percent_saved":69.89,"percent_saved_vs_baseline":1.51,"effort":1,"elapsed_ms":2366,"time_limit_reached":false,"error":null}
+{"schema":1,"type":"file","input":"missing.js","output":"missing.js.br","status":"failed","skip_reason":null,"input_bytes":null,"output_bytes":null,"baseline_bytes":null,"saved_bytes":null,"percent_saved":null,"percent_saved_vs_baseline":null,"effort":1,"elapsed_ms":0,"time_limit_reached":false,"error":{"code":"not_found","message":"cannot open input 'missing.js': no such file or directory; check the path"}}
+{"schema":1,"type":"summary","files":2,"written":1,"skipped":0,"failed":1,"planned":0,"input_bytes":152089,"output_bytes":45781,"elapsed_ms":2367,"exit_code":1}
+```
+
+`--stats-json PATH` is separate and unchanged: one detailed document about a single run
+(candidates, seeds, guarantees), for one input only.
+
+## Error codes
+
+`error.code` values are stable; the messages are for people and may change.
+
+| Code | Kind | Meaning |
+| --- | --- | --- |
+| `unknown_option` | usage | No such option; the message suggests the nearest one. |
+| `missing_value` | usage | An option needs a value. |
+| `invalid_value` | usage | An option value is out of range or malformed. |
+| `invalid_env` | usage | A `KRAPFLI_*` variable has an invalid value. |
+| `unexpected_value` | usage | A flag was given a value (`--force=yes`). |
+| `missing_input` | usage | No input was given. |
+| `conflicting_options` | usage | Options that cannot be combined (for example `-o` with several inputs). |
+| `terminal_output` | usage | Compressed data would go to a terminal. |
+| `not_found` | file | The input (or a directory) does not exist. |
+| `permission_denied` | file | The file system refused access. |
+| `io_error` | file | Another I/O failure. |
+| `not_regular_file` | file | The input is a device, socket, or similar. |
+| `is_directory` | file | A directory was given without `-r`. |
+| `same_file` | file | The output would replace the input. |
+| `output_exists` | file | The output exists; pass `--force` to replace it. |
+| `output_unsafe` | file | The output is a symbolic link or not a regular file. |
+| `input_too_large` | file | The input exceeds the size limit. |
+| `memory_limit` | file | The estimated working set exceeds `--memory-limit`. |
+| `invalid_stream` | file | `--recompress` input is not a valid, acceptable Brotli stream. |
+| `out_of_memory` | file | Memory ran out while reading the input. |
+| `interrupted` | run | SIGINT or SIGTERM arrived. |
+| `internal` | file | A bug; please report it. |
+
+## Interrupts
+
+On SIGINT (Ctrl-C) or SIGTERM, krapfli stops within a fraction of a second, removes the
+temporary files of outputs still being written, prints one line to standard error (plus an
+`error` record with `--json`), and exits with 130 (SIGINT) or 143 (SIGTERM). Outputs that were
+already complete stay; no partial output is ever left. A second Ctrl-C exits immediately
+without cleanup.
+
+## Using krapfli from scripts and AI agents
+
+Recommended invocation:
+
+```sh
+krapfli --json --quiet [--effort N] [--if-smaller] [--force] FILE... | ...
+krapfli --json --quiet -r DIR
+```
+
+- Read standard output line by line; each line is a JSON object. Branch on `type`, `status`,
+  and `error.code`, never on message text. The last line is a `summary` (or an `error` record
+  for a usage error or interrupt), and its `exit_code` matches the process exit status.
+- With `--quiet`, standard error holds only error lines, which repeat the `error.message` of
+  failed records for a human reader.
+- krapfli never prompts, so it is safe to run without a terminal. It never overwrites without
+  `--force`; re-running a batch without `--force` reports `output_exists` for files already
+  done, which is a safe, idempotent outcome to check for.
+- Use `--dry-run --json` first to see exactly which files would be touched.
+- Use `krapfli --version --json` to discover the version and the `encoder_fingerprint` for
+  caching. Use `krapfli --help` for the option list; it is short and stable in shape.
+- Output bytes depend only on the input, the options, and `--seed` (not on `--jobs`,
+  `--threads`, or timing, unless `--time-limit` is used).
+
+## Stability
+
+Stable, changed only with a deprecation period and a CHANGELOG entry:
+
+- Option names and meanings, exit codes, and environment variable names.
+- `--json` records: field names, types, and meanings, and the `status`, `skip_reason`, and
+  `error.code` values. New fields and new codes may be added within the same `schema`; a
+  removal or change of meaning increments `schema`.
+- `--stats-json` fields, and the `--version --json` record.
+- The compressed bytes for a given `encoder_fingerprint`, input, and options.
+
+Not stable: the wording and layout of anything printed to standard error (per-file lines,
+summary lines, error messages, progress, `--verbose` statistics), the `--help` text, and the
+exact message strings inside JSON records. Scripts should not parse them.
+
+## Shell completions and the man page
+
+```sh
+krapfli --completions bash > ~/.local/share/bash-completion/completions/krapfli
+krapfli --completions zsh  > "${fpath[1]}/_krapfli"
+krapfli --completions fish > ~/.config/fish/completions/krapfli.fish
+man ./docs/krapfli.1
+```
+
+Completions are a flag rather than a `completions` subcommand on purpose: krapfli takes file
+names as positional arguments, and a file named `completions` must keep working.
+
+`--help`, the completion scripts, the man page, and the options section above are all
+generated from one option table in `crates/krapfli-cli/src/args/spec.rs`. Tests fail if the
+committed `docs/krapfli.1` or this page's options section is out of date; regenerate both with
+`KRAPFLI_BLESS=1 cargo test -p krapfli-cli docgen`.

@@ -1,0 +1,167 @@
+//! Newline-delimited JSON records for `--json` (schema in `docs/CLI.md` and
+//! `docs/krapfli-json.schema.json`).
+
+use super::Totals;
+use super::job::{Outcome, Report, SkipReason};
+use super::plan::Job;
+use crate::json::Json;
+use std::time::Duration;
+
+/// Version of the `--json` record format. Adding fields keeps the version;
+/// removing or changing the meaning of a field bumps it.
+pub const SCHEMA: u64 = 1;
+
+fn millis(d: Duration) -> Json {
+    Json::Uint(u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn opt(n: Option<u64>) -> Json {
+    n.map_or(Json::Null, Json::Uint)
+}
+
+fn string(text: &str) -> Json {
+    Json::Str(text.to_string())
+}
+
+/// `{"code": ..., "message": ...}`.
+#[must_use]
+pub fn error_object(code: &str, message: &str) -> Json {
+    Json::Obj(Vec::from([
+        ("code", string(code)),
+        ("message", string(message)),
+    ]))
+}
+
+/// Signed difference `from - to`.
+fn saved(from: u64, to: u64) -> i64 {
+    let diff = i128::from(from).saturating_sub(i128::from(to));
+    i64::try_from(diff).unwrap_or(if diff < 0 { i64::MIN } else { i64::MAX })
+}
+
+/// `(from - to) / from` in signed hundredths of a percent.
+#[must_use]
+pub fn percent_hundredths(from: u64, to: u64) -> Option<i64> {
+    if from == 0 {
+        return None;
+    }
+    let diff = i128::from(from).checked_sub(i128::from(to))?;
+    let scaled = diff.checked_mul(10_000)?;
+    i64::try_from(scaled.checked_div(i128::from(from))?).ok()
+}
+
+fn percent(from: Option<u64>, to: Option<u64>) -> Json {
+    match (from, to) {
+        (Some(f), Some(t)) => percent_hundredths(f, t).map_or(Json::Null, Json::SignedHundredths),
+        _ => Json::Null,
+    }
+}
+
+/// The status word and skip reason of an outcome.
+#[must_use]
+pub const fn status_words(outcome: &Outcome) -> (&'static str, Option<&'static str>) {
+    match outcome {
+        Outcome::Written => ("written", None),
+        Outcome::Skipped(SkipReason::NotSmaller) => ("skipped", Some("not_smaller")),
+        Outcome::Skipped(SkipReason::BelowMinSize) => ("skipped", Some("below_min_size")),
+        Outcome::Planned => ("planned", None),
+        Outcome::Failed(_) => ("failed", None),
+    }
+}
+
+/// One `"type": "file"` record.
+#[must_use]
+pub fn file_record(job: &Job, report: &Report, effort: u32) -> String {
+    let (status, reason) = status_words(&report.outcome);
+    let error = match &report.outcome {
+        Outcome::Failed(e) => error_object(e.code(), &e.to_string()),
+        _ => Json::Null,
+    };
+    let saved_bytes = match (report.input_bytes, report.output_bytes) {
+        (Some(i), Some(o)) => Json::Int(saved(i, o)),
+        _ => Json::Null,
+    };
+    let doc = Json::Obj(Vec::from([
+        ("schema", Json::Uint(SCHEMA)),
+        ("type", string("file")),
+        ("input", string(&job.json_input())),
+        ("output", string(&job.json_output())),
+        ("status", string(status)),
+        ("skip_reason", reason.map_or(Json::Null, string)),
+        ("input_bytes", opt(report.input_bytes)),
+        ("output_bytes", opt(report.output_bytes)),
+        ("baseline_bytes", opt(report.baseline_bytes)),
+        ("saved_bytes", saved_bytes),
+        (
+            "percent_saved",
+            percent(report.input_bytes, report.output_bytes),
+        ),
+        (
+            "percent_saved_vs_baseline",
+            percent(report.baseline_bytes, report.output_bytes),
+        ),
+        ("effort", Json::Uint(u64::from(effort))),
+        ("elapsed_ms", millis(report.elapsed)),
+        ("time_limit_reached", Json::Bool(report.time_limit_hit)),
+        ("error", error),
+    ]));
+    line(&doc)
+}
+
+/// The final `"type": "summary"` record.
+#[must_use]
+pub fn summary_record(totals: &Totals, elapsed: Duration, exit_code: u8) -> String {
+    let doc = Json::Obj(Vec::from([
+        ("schema", Json::Uint(SCHEMA)),
+        ("type", string("summary")),
+        ("files", Json::Uint(totals.files)),
+        ("written", Json::Uint(totals.written)),
+        ("skipped", Json::Uint(totals.skipped)),
+        ("failed", Json::Uint(totals.failed)),
+        ("planned", Json::Uint(totals.planned)),
+        ("input_bytes", Json::Uint(totals.input_bytes)),
+        ("output_bytes", Json::Uint(totals.output_bytes)),
+        ("elapsed_ms", millis(elapsed)),
+        ("exit_code", Json::Uint(u64::from(exit_code))),
+    ]));
+    line(&doc)
+}
+
+/// A `"type": "error"` record for a failure that ends the whole run.
+#[must_use]
+pub fn error_record(code: &str, message: &str, exit_code: u8) -> String {
+    let doc = Json::Obj(Vec::from([
+        ("schema", Json::Uint(SCHEMA)),
+        ("type", string("error")),
+        ("error", error_object(code, message)),
+        ("exit_code", Json::Uint(u64::from(exit_code))),
+    ]));
+    line(&doc)
+}
+
+fn line(doc: &Json) -> String {
+    let mut text = doc.render();
+    text.push('\n');
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentages_are_signed_and_safe() {
+        assert_eq!(percent_hundredths(200, 150), Some(2500));
+        assert_eq!(percent_hundredths(100, 102), Some(-200));
+        assert_eq!(percent_hundredths(0, 5), None);
+        assert_eq!(percent_hundredths(u64::MAX, 0), Some(10_000));
+    }
+
+    #[test]
+    fn error_record_shape() {
+        let text = error_record("unknown_option", "bad \"x\"", 2);
+        assert_eq!(
+            text,
+            "{\"schema\":1,\"type\":\"error\",\"error\":{\"code\":\"unknown_option\",\"message\":\"bad \\\"x\\\"\"},\"exit_code\":2}\n"
+        );
+    }
+}

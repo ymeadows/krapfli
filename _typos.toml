@@ -40,3 +40,7 @@ ba = "ba"
 mis = "mis"
 caf = "caf"
 ful = "ful"
+# Deliberate misspellings in the command-line tests and docs ("did you mean" suggestions,
+# attached short-option values such as -oout.br).
+efort = "efort"
+oout = "oout"

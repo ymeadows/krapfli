@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ymeadows/krapfli/blob/main/docs/krapfli-json.schema.json",
+  "title": "krapfli --json records (schema 1)",
+  "description": "Each line krapfli --json writes to standard output is one of these objects. The 'type' field tells which. See docs/CLI.md. Fields may be added within schema 1; removing or changing a field bumps 'schema'.",
+  "oneOf": [
+    { "$ref": "#/$defs/file" },
+    { "$ref": "#/$defs/summary" },
+    { "$ref": "#/$defs/error" },
+    { "$ref": "#/$defs/version" }
+  ],
+  "$defs": {
+    "error_object": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "description": "Stable machine-readable error code; see docs/CLI.md." },
+        "message": { "type": "string", "description": "Human-readable message; wording may change." }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "description": "One input file, in input order.",
+      "required": [
+        "schema", "type", "input", "output", "status", "skip_reason", "input_bytes",
+        "output_bytes", "baseline_bytes", "saved_bytes", "percent_saved",
+        "percent_saved_vs_baseline", "effort", "elapsed_ms", "time_limit_reached", "error"
+      ],
+      "properties": {
+        "schema": { "const": 1 },
+        "type": { "const": "file" },
+        "input": { "type": "string", "description": "Input path as given or found by -r; '-' for standard input." },
+        "output": { "type": "string", "description": "Output path; '-' for standard output." },
+        "status": { "enum": ["written", "skipped", "failed", "planned"] },
+        "skip_reason": { "type": ["string", "null"], "enum": ["not_smaller", "below_min_size", null] },
+        "input_bytes": { "type": ["integer", "null"], "minimum": 0 },
+        "output_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Size of the best verified stream (also when skipped as not_smaller)." },
+        "baseline_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Stock brotli -q 11 size, or the input stream size with --recompress." },
+        "saved_bytes": { "type": ["integer", "null"], "description": "input_bytes minus output_bytes; negative when the output is larger." },
+        "percent_saved": { "type": ["number", "null"], "description": "Saved bytes as a percent of input_bytes, two decimals." },
+        "percent_saved_vs_baseline": { "type": ["number", "null"] },
+        "effort": { "type": "integer", "minimum": 1 },
+        "elapsed_ms": { "type": "integer", "minimum": 0 },
+        "time_limit_reached": { "type": "boolean" },
+        "error": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/error_object" }] }
+      },
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "description": "The last line of a run that processed files.",
+      "required": [
+        "schema", "type", "files", "written", "skipped", "failed", "planned",
+        "input_bytes", "output_bytes", "elapsed_ms", "exit_code"
+      ],
+      "properties": {
+        "schema": { "const": 1 },
+        "type": { "const": "summary" },
+        "files": { "type": "integer", "minimum": 0 },
+        "written": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "planned": { "type": "integer", "minimum": 0 },
+        "input_bytes": { "type": "integer", "minimum": 0, "description": "Sum over written files." },
+        "output_bytes": { "type": "integer", "minimum": 0, "description": "Sum over written files." },
+        "elapsed_ms": { "type": "integer", "minimum": 0 },
+        "exit_code": { "type": "integer" }
+      },
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "description": "A failure that ends the whole run (usage error, interrupt). It is the last line.",
+      "required": ["schema", "type", "error", "exit_code"],
+      "properties": {
+        "schema": { "const": 1 },
+        "type": { "const": "error" },
+        "error": { "$ref": "#/$defs/error_object" },
+        "exit_code": { "type": "integer" }
+      },
+      "additionalProperties": false
+    },
+    "version": {
+      "type": "object",
+      "description": "Output of krapfli --version --json.",
+      "required": ["schema", "type", "tool", "version", "reference_encoder", "encoder_fingerprint"],
+      "properties": {
+        "schema": { "const": 1 },
+        "type": { "const": "version" },
+        "tool": { "const": "krapfli" },
+        "version": { "type": "string" },
+        "reference_encoder": { "type": ["string", "null"], "description": "Pinned reference encoder, or null without the cref feature." },
+        "encoder_fingerprint": { "type": "string", "description": "Changes whenever output bytes may change; use it in cache keys." }
+      },
+      "additionalProperties": false
+    }
+  }
+}
