@@ -28,7 +28,16 @@ It exits 1 on failure, so `&&` chains stop the build.
 
 ## Plain shell recipes
 
-krapfli takes one input per invocation. These recipes use `-print0` and `xargs -0` so file names
+The simplest recipe needs no wrapper. krapfli walks the directory itself, compresses files in
+parallel, skips files that would not shrink, and exits 1 if any file failed:
+
+```sh
+krapfli -r --if-smaller --min-size 1K --force dist
+```
+
+It compresses every file under `dist` (except existing `.br` files; symbolic links are not
+followed). Add `--json --quiet` for one JSON object per file on standard output; see
+[docs/CLI.md](../CLI.md). To choose files by extension, let `find` pick them. These recipes use `-print0` and `xargs -0` so file names
 with spaces, quotes, or newlines are handled safely. `find` prints paths that start with the directory
 you gave it (for example `dist/-x.js`), and the recipes also pass `--` before the input, so a name
 that begins with a dash is never read as an option.
@@ -57,7 +66,7 @@ Notes on these recipes:
 - They do not cache, so every run recompresses everything. Use `krapfli-dir` when you want a cache.
 - They write `.br` even when it would not be smaller than the original. krapfli never exceeds
   `brotli -q 11`, but a tiny or already-compressed file can still end up larger than its input.
-  Check sizes if that matters, or use `krapfli-dir`.
+  Add `--if-smaller` to skip those files, or use `krapfli-dir`.
 - `-f` replaces an existing `.br`. krapfli never replaces its input.
 
 ## Makefile

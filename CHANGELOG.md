@@ -11,6 +11,35 @@ Security fixes are listed under a "Security" heading in plain language.
 
 ### Added
 
+- Several inputs per run, and `-r`/`--recursive` for directories (symbolic links are never
+  followed; `.br` files and krapfli's temporary files are skipped), with `-j`/`--jobs` files in
+  parallel. A failed file no longer stops the others; the exit status is 1 if any failed.
+- `--if-smaller`, `--min-size`, and `-n`/`--dry-run`.
+- `--json`: newline-delimited JSON records on standard output (one per file, then a summary),
+  with stable error codes. Usage errors and interrupts are also reported as JSON records. The
+  schema is in `docs/krapfli-json.schema.json`.
+- `--version --json`, with an `encoder_fingerprint` for cache keys.
+- One concise line per file on standard error, a summary line for batches, `-q`/`--quiet`, a
+  progress line on terminals, and color with `--color auto|always|never` (`NO_COLOR` is honored).
+- Environment defaults: `KRAPFLI_EFFORT`, `KRAPFLI_THREADS`, `KRAPFLI_JOBS`, and
+  `KRAPFLI_MEMORY_LIMIT`.
+- SIGINT and SIGTERM handling: temporary files are removed, one line is printed, and the exit
+  status is 130 or 143. A second Ctrl-C exits at once.
+- `--completions bash|zsh|fish`, a man page (`docs/krapfli.1`), and `docs/CLI.md`, all generated
+  from the same option table as `--help`.
+- Combined short flags (`-fq`), attached short values (`-j4`), `-h`/`--help` anywhere on the
+  line, and "did you mean" suggestions for mistyped options.
+
+### Changed
+
+- `--help` leads with examples, groups options, and fits in 60 lines. Running `krapfli` with no
+  arguments prints a short usage with examples (still exit status 2).
+- Error messages say what to do next, for example
+  `output 'app.js.br' already exists; pass --force to replace it`, and no longer include
+  `(os error N)`.
+- A directory given without `-r` is reported as such, with a hint to pass `-r`.
+- Compressed output is unchanged.
+
 - The `krapfli` command: an ultra-high-effort Brotli encoder that emits standard RFC 7932
   streams, with effort presets 1, 5, 10, 100, and 1000.
 - `--recompress`, which shrinks an existing Brotli stream without the original file.

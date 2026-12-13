@@ -11,6 +11,10 @@ pub enum Json {
     Bool(bool),
     /// An unsigned integer.
     Uint(u64),
+    /// A signed integer.
+    Int(i64),
+    /// A decimal with two fraction digits, given in signed hundredths.
+    SignedHundredths(i64),
     /// A non-negative decimal with two fraction digits, given in hundredths.
     Hundredths(u64),
     /// A string (escaped on output).
@@ -35,6 +39,13 @@ impl Json {
             Self::Null => out.push_str("null"),
             Self::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Self::Uint(n) => push_display(out, n),
+            Self::Int(n) => push_display(out, n),
+            Self::SignedHundredths(h) => {
+                if *h < 0 {
+                    out.push('-');
+                }
+                Self::Hundredths(h.unsigned_abs()).write_to(out);
+            }
             Self::Hundredths(h) => {
                 push_display(out, &h.checked_div(100).unwrap_or(0));
                 out.push('.');
@@ -142,10 +153,13 @@ mod tests {
             ("d", Json::Hundredths(5)),
             ("e", Json::Str("x\"y".to_string())),
             ("f", Json::Arr(Vec::new())),
+            ("g", Json::Int(-3)),
+            ("h", Json::SignedHundredths(-1205)),
+            ("i", Json::SignedHundredths(7)),
         ]);
         assert_eq!(
             v.render(),
-            r#"{"a":7,"b":[null,true,false],"c":12.34,"d":0.05,"e":"x\"y","f":[]}"#
+            r#"{"a":7,"b":[null,true,false],"c":12.34,"d":0.05,"e":"x\"y","f":[],"g":-3,"h":-12.05,"i":0.07}"#
         );
     }
 }

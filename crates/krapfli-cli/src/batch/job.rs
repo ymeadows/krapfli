@@ -1,0 +1,385 @@
+//! Compressing one file: read, build candidates, verify, write.
+
+use super::plan::{Job, Target};
+use crate::args::{InputSpec, Options, StatsTarget};
+use crate::error::{CliError, RunError};
+use crate::fsio::{self, FileId, InputData, OutputGuard};
+use crate::pipeline::{self, PipelineConfig, PipelineResult, Stage};
+use crate::report::{self, RunSummary};
+use crate::seeds;
+use krapfli::{Limits, parse_with_output};
+use krapfli_opt::Effort;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU8;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// Estimated working-set bytes per input byte for each worker thread.
+const WORKING_SET_FACTOR: u64 = 64;
+
+/// Resource budgets of one job, derived from `--memory-limit` and `--jobs`.
+#[derive(Debug, Clone)]
+pub struct Budget {
+    memory_limit: Option<u64>,
+    /// Largest input file read.
+    pub read_cap: usize,
+    /// Largest decoded size accepted.
+    output_cap: usize,
+    /// Memory budget for decoding.
+    max_memory_bytes: usize,
+}
+
+impl Budget {
+    /// The budget of one job given the whole `--memory-limit`.
+    #[must_use]
+    pub fn new(memory_limit: Option<u64>) -> Self {
+        let default_cap = Limits::DEFAULT_MAX_OUTPUT;
+        let cap = |bytes: Option<u64>| {
+            bytes.map_or(default_cap, |b| {
+                usize::try_from(b).unwrap_or(usize::MAX).min(default_cap)
+            })
+        };
+        Self {
+            memory_limit,
+            read_cap: cap(memory_limit),
+            output_cap: cap(memory_limit.map(|m| m.checked_div(WORKING_SET_FACTOR).unwrap_or(0))),
+            max_memory_bytes: memory_limit.map_or(Limits::DEFAULT_MAX_MEMORY, |m| {
+                usize::try_from(m).unwrap_or(usize::MAX)
+            }),
+        }
+    }
+
+    /// Memory budget of one optimizer run: an equal share of the limit per
+    /// worker thread.
+    #[must_use]
+    pub fn optimizer_memory(&self, threads: usize) -> Option<usize> {
+        let share = self
+            .memory_limit?
+            .checked_div(u64::try_from(threads.max(1)).ok()?)?;
+        Some(usize::try_from(share).unwrap_or(usize::MAX))
+    }
+
+    /// Estimated working set for one worker.
+    fn per_worker(data_len: usize) -> u64 {
+        u64::try_from(data_len)
+            .unwrap_or(u64::MAX)
+            .saturating_mul(WORKING_SET_FACTOR)
+            .max(1)
+    }
+
+    /// Thread count that fits the budget, refusing inputs that do not fit at all.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RunError::MemoryLimit`] when even one thread does not fit.
+    pub fn threads(&self, wanted: usize, data_len: usize) -> Result<usize, RunError> {
+        let Some(limit) = self.memory_limit else {
+            return Ok(wanted);
+        };
+        let needed = Self::per_worker(data_len);
+        let fit = limit.checked_div(needed).unwrap_or(0);
+        if fit == 0 {
+            return Err(RunError::MemoryLimit { needed, limit });
+        }
+        Ok(wanted.min(usize::try_from(fit).unwrap_or(usize::MAX)))
+    }
+}
+
+/// Everything the jobs of one run share.
+#[derive(Debug)]
+pub struct Shared {
+    /// The parsed options.
+    pub opts: Options,
+    /// Threads each job may use.
+    pub threads: usize,
+    /// Each job's resource budget.
+    pub budget: Budget,
+    /// Identity of the file standard input is redirected from, if any.
+    pub stdin_id: Option<FileId>,
+    /// Standard input, read up front by the main thread (taken by its job).
+    pub stdin_data: Mutex<Option<Result<Vec<u8>, RunError>>>,
+}
+
+/// Why a file was skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    /// The compressed stream would not be smaller than the input (`--if-smaller`).
+    NotSmaller,
+    /// The input is smaller than `--min-size`.
+    BelowMinSize,
+}
+
+/// What happened to one file.
+#[derive(Debug)]
+pub enum Outcome {
+    /// The output was written.
+    Written,
+    /// Nothing was written, on purpose.
+    Skipped(SkipReason),
+    /// `--dry-run`: the file would be compressed.
+    Planned,
+    /// The file failed.
+    Failed(CliError),
+}
+
+/// The result of one job.
+#[derive(Debug)]
+pub struct Report {
+    /// What happened.
+    pub outcome: Outcome,
+    /// Input size, if known.
+    pub input_bytes: Option<u64>,
+    /// Size of the best verified stream, if one was produced.
+    pub output_bytes: Option<u64>,
+    /// Size of the stock `brotli -q 11` stream (or the input stream for `--recompress`).
+    pub baseline_bytes: Option<u64>,
+    /// Wall-clock time spent on this file.
+    pub elapsed: Duration,
+    /// Whether `--time-limit` stopped any work.
+    pub time_limit_hit: bool,
+    /// The `--verbose` text.
+    pub verbose: Option<String>,
+    /// Compressed data for standard output.
+    pub stdout_data: Option<Vec<u8>>,
+    /// `--stats-json -` text for standard output.
+    pub stats_stdout: Option<String>,
+}
+
+fn size(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Runs one job; never panics on bad input, and reports every failure.
+#[must_use]
+pub fn run(shared: &Shared, job: &Job, stage: &AtomicU8) -> Report {
+    let started = Instant::now();
+    let mut report = Report {
+        outcome: Outcome::Planned,
+        input_bytes: None,
+        output_bytes: None,
+        baseline_bytes: None,
+        elapsed: Duration::ZERO,
+        time_limit_hit: false,
+        verbose: None,
+        stdout_data: None,
+        stats_stdout: None,
+    };
+    report.outcome =
+        attempt(shared, job, stage, started, &mut report).unwrap_or_else(Outcome::Failed);
+    report.elapsed = started.elapsed();
+    report
+}
+
+fn guard_with(mut guard: OutputGuard, force: bool) -> OutputGuard {
+    guard.force = force;
+    guard
+}
+
+/// Checks done before reading the input: `--min-size` and `--dry-run`.
+fn precheck(opts: &Options, job: &Job, report: &mut Report) -> Result<Option<Outcome>, CliError> {
+    let InputSpec::Path(path) = &job.input else {
+        return Ok(opts.dry_run.then_some(Outcome::Planned));
+    };
+    if opts.min_size.is_none() && !opts.dry_run {
+        return Ok(None);
+    }
+    let (len, guard) = fsio::inspect_input(path)?;
+    report.input_bytes = Some(len);
+    if opts.min_size.is_some_and(|min| len < min) {
+        return Ok(Some(Outcome::Skipped(SkipReason::BelowMinSize)));
+    }
+    if !opts.dry_run {
+        return Ok(None);
+    }
+    if let Target::File(dest) = &job.target {
+        fsio::check_output(dest, &guard_with(guard.clone(), opts.force))?;
+    }
+    if let Some(StatsTarget::Path(p)) = &opts.stats_json {
+        fsio::check_output(Path::new(p), &guard_with(guard, opts.force))?;
+    }
+    Ok(Some(Outcome::Planned))
+}
+
+fn read(shared: &Shared, job: &Job) -> Result<InputData, RunError> {
+    if job.input != InputSpec::Stdin {
+        return fsio::read_input(&job.input, shared.budget.read_cap, &mut std::io::empty());
+    }
+    let taken = shared
+        .stdin_data
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let bytes = taken.unwrap_or(Err(RunError::Worker("standard input was already used")))?;
+    Ok(InputData {
+        bytes,
+        id: shared.stdin_id,
+        path: None,
+    })
+}
+
+fn attempt(
+    shared: &Shared,
+    job: &Job,
+    stage: &AtomicU8,
+    started: Instant,
+    report: &mut Report,
+) -> Result<Outcome, CliError> {
+    let opts = &shared.opts;
+    if let Some(outcome) = precheck(opts, job, report)? {
+        return Ok(outcome);
+    }
+    Stage::Reading.publish(Some(stage));
+    let input = read(shared, job)?;
+    let input_len = input.bytes.len();
+    report.input_bytes = Some(size(input_len));
+    let guard = OutputGuard::new(&input, opts.force);
+    if let Target::File(dest) = &job.target {
+        fsio::check_output(dest, &guard)?;
+    }
+    let stats_path = match &opts.stats_json {
+        Some(StatsTarget::Path(p)) => {
+            let path = PathBuf::from(p);
+            fsio::check_output(&path, &guard)?;
+            Some(path)
+        }
+        _ => None,
+    };
+    let loaded = load(opts, input, &shared.budget)?;
+    let threads = shared.budget.threads(shared.threads, loaded.data.len())?;
+    let result = compress(shared, &loaded, threads, started, stage)?;
+    let summary = RunSummary {
+        recompress: opts.recompress,
+        input_bytes: input_len,
+        data_bytes: loaded.data.len(),
+        output_bytes: result.best.len(),
+        effort: opts.effort,
+        seed: opts.seed,
+        iterations: iterations(opts),
+        threads,
+        time_limit: opts.time_limit,
+        time_limit_hit: result.time_limit_hit,
+        elapsed: started.elapsed(),
+        winner: result.winner,
+        reports: &result.reports,
+    };
+    report.output_bytes = Some(size(result.best.len()));
+    report.baseline_bytes = summary.baseline_bytes().map(size);
+    report.time_limit_hit = result.time_limit_hit;
+    if opts.if_smaller && result.best.len() >= input_len {
+        return Ok(Outcome::Skipped(SkipReason::NotSmaller));
+    }
+    Stage::Writing.publish(Some(stage));
+    let place = Place {
+        guard: &guard,
+        stats_path: stats_path.as_deref(),
+        summary: &summary,
+    };
+    finish(opts, job, &place, result.best, report)?;
+    Ok(Outcome::Written)
+}
+
+/// Where and how a finished job writes.
+struct Place<'a> {
+    guard: &'a OutputGuard,
+    stats_path: Option<&'a Path>,
+    summary: &'a RunSummary<'a>,
+}
+
+/// Writes the output and the statistics.
+fn finish(
+    opts: &Options,
+    job: &Job,
+    place: &Place<'_>,
+    best: Vec<u8>,
+    report: &mut Report,
+) -> Result<(), CliError> {
+    let Place {
+        guard,
+        stats_path,
+        summary,
+    } = *place;
+    match &job.target {
+        Target::Stdout => report.stdout_data = Some(best),
+        Target::File(dest) => fsio::write_atomic(dest, &best, guard)?,
+    }
+    if opts.verbose {
+        report.verbose = Some(report::verbose_text(summary));
+    }
+    let text = || report::stats_json(summary);
+    match (&opts.stats_json, stats_path) {
+        (Some(StatsTarget::Stdout), _) => report.stats_stdout = Some(text()),
+        (_, Some(path)) => fsio::write_atomic(path, text().as_bytes(), guard)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The data to compress and the stream it came from, if any.
+struct Loaded {
+    data: Vec<u8>,
+    original: Option<Vec<u8>>,
+    window: Option<u8>,
+}
+
+fn load(opts: &Options, input: InputData, budget: &Budget) -> Result<Loaded, RunError> {
+    if !opts.recompress {
+        return Ok(Loaded {
+            data: input.bytes,
+            original: None,
+            window: None,
+        });
+    }
+    let limits = Limits {
+        max_output_bytes: budget.output_cap,
+        max_memory_bytes: budget.max_memory_bytes,
+    };
+    let (stream, data) =
+        parse_with_output(&input.bytes, &limits).map_err(RunError::InvalidStream)?;
+    Ok(Loaded {
+        data,
+        original: Some(input.bytes),
+        window: Some(stream.window_bits),
+    })
+}
+
+/// Optimizer passes per candidate: `--iterations`, or a default from the effort.
+#[must_use]
+pub fn iterations(opts: &Options) -> u32 {
+    opts.iterations.unwrap_or(match opts.effort {
+        0..=99 => 1,
+        100..=999 => 2,
+        _ => 4,
+    })
+}
+
+fn compress(
+    shared: &Shared,
+    loaded: &Loaded,
+    threads: usize,
+    started: Instant,
+    stage: &AtomicU8,
+) -> Result<PipelineResult, RunError> {
+    let opts = &shared.opts;
+    let cap = opts.lgwin.unwrap_or(seeds::MAX_LGWIN);
+    let seeds = seeds::plan(loaded.data.len(), opts.effort, cap, loaded.window);
+    let cfg = PipelineConfig {
+        data: &loaded.data,
+        original: loaded.original.as_deref(),
+        seeds: &seeds,
+        effort: Effort {
+            level: opts.effort,
+            seed: opts.seed,
+        },
+        iterations: iterations(opts),
+        threads,
+        deadline: opts.time_limit.and_then(|d| started.checked_add(d)),
+        cancel: None,
+        max_memory_bytes: shared.budget.max_memory_bytes,
+        optimizer_memory: shared.budget.optimizer_memory(threads),
+        stage: Some(stage),
+    };
+    pipeline::run(&cfg)
+}
+
+#[cfg(test)]
+mod tests;

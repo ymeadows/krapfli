@@ -27,6 +27,19 @@ pub(crate) fn chunks<T>(data: &[T], size: NonZeroUsize) -> Chunks<'_, T> {
     data.chunks(size.get())
 }
 
+/// The items separated by `sep`: `slice::join` without its capacity-overflow
+/// panic (the strings here are short command-line text).
+pub(crate) fn join<S: AsRef<str>>(items: impl IntoIterator<Item = S>, sep: &str) -> String {
+    let mut out = String::new();
+    for (i, item) in items.into_iter().enumerate() {
+        if i > 0 {
+            out.push_str(sep);
+        }
+        out.push_str(item.as_ref());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,5 +51,7 @@ mod tests {
         let size = NonZeroUsize::new(2).unwrap();
         let parts: Vec<&[u8]> = chunks(&[1, 2, 3], size).collect();
         assert_eq!(parts, [&[1u8, 2][..], &[3][..]]);
+        assert_eq!(join(["a", "b", "c"], ", "), "a, b, c");
+        assert_eq!(join(Vec::<String>::new(), "-"), "");
     }
 }

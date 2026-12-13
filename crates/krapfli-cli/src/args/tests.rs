@@ -20,7 +20,7 @@ fn opts(args: &[&str]) -> Options {
 #[test]
 fn defaults() {
     let o = opts(&["in.js"]);
-    assert_eq!(o.input, InputSpec::Path("in.js".into()));
+    assert_eq!(o.inputs, [InputSpec::Path("in.js".into())]);
     assert_eq!(o.output, OutputSpec::Default);
     assert_eq!(o.effort, DEFAULT_EFFORT);
     assert!(!o.force && !o.recompress && !o.verbose);
@@ -31,7 +31,18 @@ fn defaults() {
     assert_eq!(o.memory_limit, None);
     assert_eq!(o.stats_json, None);
     assert_eq!(o.lgwin, None);
-    assert!(!o.writes_to_stdout());
+    assert!(!o.writes_to_stdout() && !o.is_batch());
+}
+
+#[test]
+fn defaults_of_batch_and_reporting_options() {
+    let o = opts(&["in.js"]);
+    assert_eq!(
+        (o.jobs, o.min_size, o.color),
+        (None, None, ColorChoice::Auto)
+    );
+    let switches = [o.quiet, o.json, o.recursive, o.dry_run, o.if_smaller];
+    assert_eq!(switches, [false; 5]);
 }
 
 #[test]
@@ -91,7 +102,7 @@ fn short_forms_and_equals_syntax() {
 #[test]
 fn stdin_stdout() {
     let o = opts(&["-c", "-"]);
-    assert_eq!(o.input, InputSpec::Stdin);
+    assert_eq!(o.inputs, [InputSpec::Stdin]);
     assert_eq!(o.output, OutputSpec::Stdout);
     assert!(o.writes_to_stdout());
     let o = opts(&["--stdout", "file"]);
@@ -124,43 +135,264 @@ fn stats_json_stdout() {
 fn help_and_version() {
     assert_eq!(parse(&["--help"]), Ok(Command::Help));
     assert_eq!(parse(&["-h"]), Ok(Command::Help));
-    assert_eq!(parse(&["-V"]), Ok(Command::Version));
-    assert_eq!(parse(&["x", "--version"]), Ok(Command::Version));
+    assert_eq!(parse(&["-V"]), Ok(Command::Version { json: false }));
+    assert_eq!(
+        parse(&["x", "--version"]),
+        Ok(Command::Version { json: false })
+    );
+    assert_eq!(
+        parse(&["--version", "--json"]),
+        Ok(Command::Version { json: true })
+    );
     assert!(matches!(
-        parse(&["--help=1"]),
+        parse(&["--version=1"]),
         Err(UsageError::UnexpectedValue(_))
     ));
 }
 
 #[test]
-fn double_dash_ends_options() {
-    let o = opts(&["--", "-weird-name"]);
-    assert_eq!(o.input, InputSpec::Path("-weird-name".into()));
+fn help_wins_anywhere_before_double_dash() {
+    for args in [
+        &["in", "-h"][..],
+        &["--bogus", "--help"],
+        &["--effort", "0", "-h"],
+        &["-o", "x", "--help", "a", "b"],
+    ] {
+        assert_eq!(parse(args), Ok(Command::Help), "{args:?}");
+    }
+    // After `--`, -h is a file name.
+    assert_eq!(opts(&["--", "-h"]).inputs, [InputSpec::Path("-h".into())]);
+}
+
+#[test]
+fn bare_invocation_and_completions() {
+    assert_eq!(parse(&[]), Ok(Command::Bare));
+    assert_eq!(
+        parse(&["--completions", "zsh"]),
+        Ok(Command::Completions(Shell::Zsh))
+    );
+    assert_eq!(
+        parse(&["--completions=fish"]),
+        Ok(Command::Completions(Shell::Fish))
+    );
+    assert_eq!(
+        parse(&["--completions", "bash"]),
+        Ok(Command::Completions(Shell::Bash))
+    );
     assert!(matches!(
-        parse(&["--", "a", "b"]),
-        Err(UsageError::MultipleInputs)
+        parse(&["--completions", "tcsh"]),
+        Err(UsageError::InvalidValue { .. })
     ));
 }
 
 #[test]
-fn missing_input_and_extra_input() {
-    assert_eq!(parse(&[]), Err(UsageError::MissingInput));
+fn double_dash_ends_options() {
+    let o = opts(&["--", "-weird-name", "--force"]);
+    assert_eq!(
+        o.inputs,
+        [
+            InputSpec::Path("-weird-name".into()),
+            InputSpec::Path("--force".into())
+        ]
+    );
+    assert!(!o.force);
+}
+
+#[test]
+fn several_inputs_make_a_batch() {
     assert_eq!(parse(&["-f"]), Err(UsageError::MissingInput));
-    assert_eq!(parse(&["a", "b"]), Err(UsageError::MultipleInputs));
+    let o = opts(&["a", "-f", "b"]);
+    assert_eq!(o.inputs.len(), 2);
+    assert!(o.is_batch() && o.force);
+    let o = opts(&["-r", "dir"]);
+    assert!(o.is_batch() && o.recursive);
+}
+
+#[test]
+fn combined_short_flags_and_attached_values() {
+    let o = opts(&["-fcvn", "in"]);
+    assert!(o.force && o.verbose && o.dry_run);
+    assert_eq!(o.output, OutputSpec::Stdout);
+    let o = opts(&["-j4", "-fq", "-oout.br", "in"]);
+    assert_eq!(o.jobs, Some(4));
+    assert!(o.force && o.quiet);
+    assert_eq!(o.output, OutputSpec::Path("out.br".into()));
+    let o = opts(&["-fj", "2", "in"]);
+    assert_eq!(o.jobs, Some(2));
+    assert!(matches!(
+        parse(&["-fz", "in"]),
+        Err(UsageError::UnknownOption { .. })
+    ));
+    assert!(matches!(
+        parse(&["in", "-fj"]),
+        Err(UsageError::MissingValue {
+            option: "--jobs",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn new_options() {
+    let o = opts(&[
+        "--jobs=3",
+        "--min-size",
+        "1K",
+        "--if-smaller",
+        "--json",
+        "--color",
+        "always",
+        "--dry-run",
+        "--recursive",
+        "in",
+    ]);
+    assert_eq!(o.jobs, Some(3));
+    assert_eq!(o.min_size, Some(1024));
+    assert!(o.if_smaller && o.json && o.dry_run && o.recursive);
+    assert_eq!(o.color, ColorChoice::Always);
+    assert_eq!(opts(&["--no-color", "in"]).color, ColorChoice::Never);
+    assert_eq!(opts(&["--color=never", "in"]).color, ColorChoice::Never);
+    assert!(matches!(
+        parse(&["--color", "sometimes", "in"]),
+        Err(UsageError::InvalidValue { .. })
+    ));
+    assert!(matches!(
+        parse(&["--jobs", "0", "in"]),
+        Err(UsageError::InvalidValue { .. })
+    ));
+}
+
+#[test]
+fn conflicts_explain_the_way_out() {
+    let bad: &[&[&str]] = &[
+        &["-o", "x.br", "a", "b"],
+        &["-o", "x.br", "-r", "dir"],
+        &["-c", "a", "b"],
+        &["--stats-json", "s.json", "a", "b"],
+        &["--json", "-c", "a"],
+        &["--json", "-"],
+        &["--json", "--stats-json", "-", "-o", "o.br", "a"],
+        &["-q", "-v", "a"],
+        &["--if-smaller", "-c", "a"],
+        &["-", "a"],
+        &["-", "-"],
+    ];
+    for args in bad {
+        match parse(args) {
+            Err(UsageError::Conflict(why)) => assert!(why.len() > 20, "{why}"),
+            other => panic!("{args:?}: {other:?}"),
+        }
+    }
+    assert!(opts(&["--json", "-o", "o.br", "-"]).json);
+}
+
+#[test]
+fn environment_supplies_defaults_and_flags_win() {
+    let vars = |name: &str| -> Option<OsString> {
+        match name {
+            "KRAPFLI_EFFORT" => Some("100".into()),
+            "KRAPFLI_THREADS" => Some("3".into()),
+            "KRAPFLI_JOBS" => Some(" 2 ".into()),
+            "KRAPFLI_MEMORY_LIMIT" => Some("1G".into()),
+            _ => None,
+        }
+    };
+    let run = |args: &[&str]| {
+        let owned: Vec<OsString> = args.iter().map(OsString::from).collect();
+        match parse_args_env(&owned, &vars) {
+            Ok(Command::Run(o)) => *o,
+            other => panic!("{other:?}"),
+        }
+    };
+    let o = run(&["in"]);
+    assert_eq!(
+        (o.effort, o.threads, o.jobs, o.memory_limit),
+        (100, Some(3), Some(2), Some(1 << 30))
+    );
+    let o = run(&[
+        "--effort",
+        "1",
+        "--threads",
+        "1",
+        "-j",
+        "5",
+        "--memory-limit",
+        "1M",
+        "in",
+    ]);
+    assert_eq!(
+        (o.effort, o.threads, o.jobs, o.memory_limit),
+        (1, Some(1), Some(5), Some(1 << 20))
+    );
+}
+
+#[test]
+fn invalid_environment_values_name_the_variable() {
+    for (var, value) in [
+        ("KRAPFLI_EFFORT", "0"),
+        ("KRAPFLI_THREADS", "many"),
+        ("KRAPFLI_JOBS", "-1"),
+        ("KRAPFLI_MEMORY_LIMIT", "5T"),
+    ] {
+        let env = |name: &str| (name == var).then(|| OsString::from(value));
+        let err = parse_args_env(&[OsString::from("in")], &env).unwrap_err();
+        assert!(
+            matches!(err, UsageError::InvalidEnv { var: v, .. } if v == var),
+            "{var}: {err:?}"
+        );
+        assert!(err.to_string().contains(var));
+        // A flag makes the variable irrelevant.
+        let flag = match var {
+            "KRAPFLI_EFFORT" => "--effort=1",
+            "KRAPFLI_THREADS" => "--threads=1",
+            "KRAPFLI_JOBS" => "--jobs=1",
+            _ => "--memory-limit=1G",
+        };
+        let args = [OsString::from(flag), OsString::from("in")];
+        assert!(parse_args_env(&args, &env).is_ok(), "{var}");
+    }
+    // Empty counts as unset.
+    let empty = |_: &str| Some(OsString::new());
+    assert!(parse_args_env(&[OsString::from("in")], &empty).is_ok());
+}
+
+#[test]
+fn json_is_detected_before_parsing() {
+    let args: Vec<OsString> = ["--bogus", "--json"].iter().map(OsString::from).collect();
+    assert!(wants_json(&args));
+    let args: Vec<OsString> = ["--", "--json"].iter().map(OsString::from).collect();
+    assert!(!wants_json(&args));
 }
 
 #[test]
 fn unknown_option_is_escaped() {
     match parse(&["--bogus\x1b[2J", "in"]) {
-        Err(UsageError::UnknownOption(text)) => {
-            assert!(!text.contains('\x1b'));
-            assert!(text.contains("bogus"));
+        Err(UsageError::UnknownOption { name, .. }) => {
+            assert!(!name.contains('\x1b'));
+            assert!(name.contains("bogus"));
         }
         other => panic!("unexpected {other:?}"),
     }
     assert!(matches!(
         parse(&["-z", "in"]),
-        Err(UsageError::UnknownOption(_))
+        Err(UsageError::UnknownOption {
+            suggestion: None,
+            ..
+        })
+    ));
+    assert_eq!(
+        parse(&["--efort", "3", "in"]),
+        Err(UsageError::UnknownOption {
+            name: "--efort".into(),
+            suggestion: Some("--effort")
+        })
+    );
+    assert!(matches!(
+        parse(&["-effort", "3", "in"]),
+        Err(UsageError::UnknownOption {
+            suggestion: Some("--effort"),
+            ..
+        })
     ));
 }
 
@@ -176,9 +408,13 @@ fn missing_values() {
         "--seed",
         "--stats-json",
         "--lgwin",
+        "--jobs",
+        "-j",
+        "--min-size",
+        "--color",
     ] {
         assert!(
-            matches!(parse(&["in", flag]), Err(UsageError::MissingValue(_))),
+            matches!(parse(&["in", flag]), Err(UsageError::MissingValue { .. })),
             "{flag}"
         );
     }
@@ -206,6 +442,8 @@ fn invalid_values() {
         &["--lgwin", "9", "in"],
         &["--lgwin", "25", "in"],
         &["--lgwin", "x", "in"],
+        &["--min-size", "0", "in"],
+        &["--jobs", "x", "in"],
     ];
     for args in bad {
         assert!(
@@ -220,7 +458,7 @@ fn invalid_values() {
 fn flag_with_value_is_rejected() {
     assert!(matches!(
         parse(&["--force=yes", "in"]),
-        Err(UsageError::UnexpectedValue(_))
+        Err(UsageError::UnexpectedValue("--force"))
     ));
 }
 
@@ -246,7 +484,7 @@ fn non_utf8_path_is_a_positional() {
     use std::os::unix::ffi::OsStringExt;
     let weird = OsString::from_vec(vec![b'a', 0xff, b'b']);
     match parse_args(std::slice::from_ref(&weird)) {
-        Ok(Command::Run(o)) => assert_eq!(o.input, InputSpec::Path(weird)),
+        Ok(Command::Run(o)) => assert_eq!(o.inputs, [InputSpec::Path(weird)]),
         other => panic!("unexpected {other:?}"),
     }
 }

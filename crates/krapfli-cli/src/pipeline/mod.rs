@@ -30,7 +30,7 @@ use krapfli::{Limits, decode};
 use krapfli_opt::Effort;
 use krapfli_opt::dict::DictIndex;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// Inputs up to this size use a dictionary index built for the data.
@@ -58,6 +58,75 @@ pub struct PipelineConfig<'a> {
     pub max_memory_bytes: usize,
     /// Memory budget of one optimizer run (parse graph and match tables).
     pub optimizer_memory: Option<usize>,
+    /// Where to publish the current [`Stage`] for a progress display.
+    pub stage: Option<&'a AtomicU8>,
+}
+
+/// The stage a file is in, for progress displays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// Waiting for a worker.
+    Queued,
+    /// Reading the input.
+    Reading,
+    /// Producing the baseline seed streams.
+    Baselines,
+    /// Running the cheapest optimizer tier on every seed.
+    Screening,
+    /// Running the remaining tiers on the best seeds.
+    Optimizing,
+    /// Writing the output.
+    Writing,
+}
+
+impl Stage {
+    const ALL: [Self; 6] = [
+        Self::Queued,
+        Self::Reading,
+        Self::Baselines,
+        Self::Screening,
+        Self::Optimizing,
+        Self::Writing,
+    ];
+
+    /// The stage as stored in an [`AtomicU8`].
+    #[must_use]
+    pub fn to_u8(self) -> u8 {
+        Self::ALL
+            .iter()
+            .position(|s| *s == self)
+            .and_then(|i| u8::try_from(i).ok())
+            .unwrap_or(0)
+    }
+
+    /// The stage stored in an [`AtomicU8`] (unknown values read as queued).
+    #[must_use]
+    pub fn from_u8(n: u8) -> Self {
+        Self::ALL
+            .get(usize::from(n))
+            .copied()
+            .unwrap_or(Self::Queued)
+    }
+
+    /// A short description.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Queued => "waiting",
+            Self::Reading => "reading",
+            Self::Baselines => "building baselines",
+            Self::Screening => "screening",
+            Self::Optimizing => "optimizing",
+            Self::Writing => "writing",
+        }
+    }
+
+    /// Publishes this stage to `cell`, if any.
+    pub fn publish(self, cell: Option<&AtomicU8>) {
+        if let Some(cell) = cell {
+            cell.store(self.to_u8(), Ordering::Relaxed);
+        }
+    }
 }
 
 /// What happened to one seed.
@@ -251,9 +320,12 @@ pub fn run(cfg: &PipelineConfig<'_>) -> Result<PipelineResult, RunError> {
         .enumerate()
         .map(|(i, s)| Slot::new(i, s))
         .collect();
+    Stage::Baselines.publish(cfg.stage);
     produce::produce_all(&run, &mut slots)?;
     produce::dedupe(&run, &mut slots);
+    Stage::Screening.publish(cfg.stage);
     let kept = optimize::screen(&run, &mut slots)?;
+    Stage::Optimizing.publish(cfg.stage);
     optimize::full_effort(&run, &mut slots, kept)?;
     finish(slots, run.hit.load(Ordering::Relaxed))
 }
@@ -308,6 +380,7 @@ mod tests {
             cancel: None,
             max_memory_bytes: Limits::DEFAULT_MAX_MEMORY,
             optimizer_memory: None,
+            stage: None,
         }
     }
 
