@@ -19,7 +19,7 @@ Please include:
 - Whether the input reaches the encoder, the recompression decoder, the verification decoder, the CLI layer, or the optional C baseline component.
 - Whether you believe the issue also affects another Brotli implementation. If it does, tell us whether you have notified that project, and we will coordinate.
 
-Our commitments (proposed targets for the project maintainers to confirm, not yet a staffed service level):
+Our response targets. These are targets that the maintainers aim for, not a guaranteed service level:
 
 | Step | Target |
 | --- | --- |

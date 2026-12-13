@@ -57,7 +57,8 @@ cargo build --release -p krapfli-cli
 ./target/release/krapfli --help
 ```
 
-Linux and macOS are tested. Windows is untested.
+Linux and macOS are supported and tested. Windows is not supported yet: it has never been
+built or tested, and Windows support is a planned future item. Until then, use WSL.
 
 ## Usage
 
@@ -259,6 +260,10 @@ and `docs/QUALITY_BASELINE.md`.
 - Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
   better trade for most uses.
 - Mutation testing is complete for three crates, with scores in `docs/QUALITY_BASELINE.md` section 3. There is no complete run for `krapfli-opt`.
+- Windows is not supported yet. Supporting it (build, tests, CI, and a release binary) is a
+  planned future item.
+- The 3% median saving that the project first aimed for is not met. See decision D-002 in
+  `docs/development/EXPERIMENTS.md`.
 - The workflows in `.github/workflows/` have been linted but have not yet run on a hosted runner.
 
 ## Contributing

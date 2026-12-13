@@ -28,6 +28,32 @@ counts instead of estimated entropy.
 Mitigation: krapfli's own parser regenerates the full command sequence from scratch under
 the learned cost model, so the seed influences only the initial statistics.
 
+## D-002: Owner decisions before publication (December 13, 2026)
+
+The project owner made these decisions after the requirements audit of December 13, 2026.
+
+1. **Size target.** The original goal of a 3% median saving over stock quality 11 is not met
+   and is replaced by the measured results: on 1,982 real web assets the median saving is
+   2.03% at effort 1, 2.47% at effort 5, and 2.68% at effort 10 (302-file sample), and on the
+   classic held-out corpora it is 1.4% to 1.9%. The 3% figure is met only for SVG, WebAssembly,
+   JSON, and files under 4 KB. The README states the measured figures.
+2. **Coverage thresholds.** The thresholds are set to realistic values that allow for code
+   that is hard or impossible to reach in tests (defensive error branches). The original
+   figures (95% lines, 90% regions, 100% functions, 100% of lines in critical modules) remain
+   the long-term goal and are pursued once they are realistic.
+3. **Mutation testing of `krapfli-opt`.** Run on the most changed files only for now. A full
+   run is left to the manual workflow.
+4. **Windows.** Not supported yet. It is a future item.
+5. **Supply chain and hygiene checks.** A secrets scan, SPDX license headers, a cargo-geiger
+   report, and `cargo vet` are all required.
+6. **Repository.** The home is `https://github.com/ymeadows/krapfli`. The full git history is
+   published as it is. The design documents, audits, and quality baseline stay in the
+   repository. The session log `PROGRESS.md` is removed.
+7. **Contacts.** Security reports use GitHub private vulnerability reporting, with response
+   times stated as targets. Conduct reports go to opensource@ymeadows.com.
+8. **Registries.** Names on crates.io and npm will be reserved and published later by the
+   owner. Nothing is published yet.
+
 ## E-001: First end-to-end pipeline versus reference quality 11 (December 11, 2026)
 
 **Hypothesis.** Re-parsing a quality 11 stream with a cost model taken from its real
