@@ -54,8 +54,20 @@ that package is not on the registry. The `krapfli-dir` command then runs as `npx
   an earlier build is removed in that case.
 - Runs up to half the cores in parallel, each krapfli process with `--threads 1`.
 - Caches in `node_modules/.cache/krapfli`, keyed on the SHA-256 of the file, the krapfli version, and the effort.
+- Verifies every `.br` before it is written: it is decoded and must equal the input byte for byte.
+  A cache entry that fails (poisoned, corrupt, a decompression bomb, a symlink) is treated as a miss
+  and replaced. Output from the binary that fails verification stops the build with
+  `KRAPFLI_VERIFY_FAILED`. See "Cache trust" below.
 - Never follows symbolic links, never overwrites a file that does not end in `.br`, and writes through
   a temp file plus rename.
+
+Cache trust: the cache directory is a plain folder of `.br` files, and anyone who can write to it
+(a compromised dev dependency, a restored shared CI cache) could otherwise choose bytes that ship
+in your build. The packages therefore trust nothing in it. Entries are opened without following
+symlinks, must be regular files of plausible size, and are decoded (with output capped at the input
+size) and compared to the source before use. The `verify: false` option (`--no-verify` on
+`krapfli-dir`) skips this for speed and is unsafe with any cache that untrusted code can write to.
+Verification costs about 1 ms per 300 KB file on a cache hit and is lost in the noise on a miss.
 
 See [integrations/node/README.md](../../integrations/node/README.md) for the full option list.
 

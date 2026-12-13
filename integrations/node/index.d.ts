@@ -13,6 +13,15 @@ export interface CompressOptions extends BinaryOptions {
    * directory. Pass `false` to disable the cache.
    */
   cacheDir?: string | false | null;
+  /**
+   * Decode every `.br` (from the cache or from the binary) and require it to match the input
+   * byte for byte before it is written. Default `true`. A cache entry that fails is treated as
+   * a miss and replaced; fresh binary output that fails throws `KRAPFLI_VERIFY_FAILED`.
+   * Setting `false` skips the check and trusts the cache: UNSAFE if anything untrusted can write
+   * to the cache directory (a restored shared CI cache, a compromised dev dependency), because
+   * it could then choose the bytes you ship.
+   */
+  verify?: boolean;
 }
 
 export interface CompressFilesOptions extends CompressOptions {
@@ -65,7 +74,8 @@ export class KrapfliError extends Error {
     | 'KRAPFLI_BAD_BINARY'
     | 'KRAPFLI_FAILED'
     | 'KRAPFLI_BAD_OUTPUT'
-    | 'KRAPFLI_BAD_INPUT';
+    | 'KRAPFLI_BAD_INPUT'
+    | 'KRAPFLI_VERIFY_FAILED';
 }
 
 export const DEFAULT_INCLUDE: readonly string[];

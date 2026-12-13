@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import hashlib
 import io
 import re
@@ -205,11 +206,66 @@ def test_web_packages_toml_is_pinned() -> None:
     for a in raw["archive"]:
         assert "latest" not in a["url"]
         assert a["version"] in a["url"]
+        assert re.fullmatch(r"[0-9a-f]{64}", a["sha256"]), a["name"]
+    for g in raw["pages"]:
+        assert set(g["sha256"]) == set(g["files"]), g["name"]
     weights, sources, files, nbytes = webcorpus.load_config(corpus_dir() / "web-packages.toml")
     assert files > 0 and nbytes > 0
     assert sum(1 for s in sources if s.npm) == len(pkgs)
     assert all(s.url.startswith("https://registry.npmjs.org/") for s in sources if s.npm)
     assert set(weights) >= {"js", "css", "html", "wasm"}
+
+
+def test_check_pins_requires_integrity_everywhere() -> None:
+    _, sources, _, _ = webcorpus.load_config(corpus_dir() / "web-packages.toml")
+    assert webcorpus.check_pins(sources) == []
+    good = "0" * 64
+    npm = _src(integrity="sha512-abc=")
+    assert webcorpus.check_pins([npm]) == []
+    assert webcorpus.check_pins([_src(integrity="")])
+    arch = _src(npm=False, sha256=good)
+    assert webcorpus.check_pins([arch]) == []
+    for bad in ("", "abc", "A" * 64, good + "0"):
+        assert webcorpus.check_pins([_src(npm=False, sha256=bad)]), bad
+    url = "https://example.org/docs/"
+    pages = _src(npm=False, url=url, pages=[url + "a.html", url + "b.html"])
+    assert webcorpus.check_pins([pages])
+    pages.page_sha256 = {"a.html": good}
+    assert webcorpus.check_pins([pages])
+    pages.page_sha256 = {"a.html": good, "b.html": good}
+    assert webcorpus.check_pins([pages]) == []
+
+
+def test_build_refuses_unpinned_unless_allowed(tmp_path: Path) -> None:
+    cfg = tmp_path / "w.toml"
+    cfg.write_text(
+        '[[archive]]\nname = "x"\nversion = "1"\nlicense = "MIT"\n'
+        'url = "https://example.invalid/x-1.tar.gz"\nsha256 = ""\n',
+        encoding="utf-8",
+    )
+
+    ns = argparse.Namespace(
+        config=str(cfg),
+        dry_run=True,
+        only=None,
+        workers=1,
+        top=0,
+        strict=False,
+        allow_unpinned=False,
+    )
+    assert webcorpus.build(ns) == 2
+
+
+def test_fetch_page_verifies_sha256(tmp_path: Path) -> None:
+    url = "https://example.org/docs/a.html"
+    dest = corpus.archive_path(tmp_path, url)
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b"<html></html>")
+    good = hashlib.sha256(b"<html></html>").hexdigest()
+    assert webcorpus.fetch_page(url, tmp_path, good) == b"<html></html>"
+    with pytest.raises(RuntimeError, match="sha256 mismatch"):
+        webcorpus.fetch_page(url, tmp_path, "0" * 64)
+    assert not dest.exists()
 
 
 def test_web_split_manifest_invariants() -> None:

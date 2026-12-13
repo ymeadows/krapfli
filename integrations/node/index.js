@@ -5,6 +5,7 @@
 
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -158,14 +159,56 @@ function cacheKey(data, fingerprint, effort) {
     .digest('hex');
 }
 
-async function writeAtomic(dest, data) {
-  const tmp = path.join(path.dirname(dest), `.${path.basename(dest)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+// Write through an exclusive temp file (`wx` is O_CREAT|O_EXCL, which never follows a symlink
+// and never reuses an existing name) and rename into place. The rename replaces whatever is at
+// `dest`, including a symlink, instead of writing through it.
+async function writeAtomic(dest, data, mode = 0o644) {
+  const tmp = path.join(path.dirname(dest), `.${path.basename(dest)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`);
   try {
-    await fsp.writeFile(tmp, data, { flag: 'wx', mode: 0o644 });
+    await fsp.writeFile(tmp, data, { flag: 'wx', mode });
     await fsp.rename(tmp, dest);
   } catch (err) {
     await fsp.rm(tmp, { force: true });
     throw err;
+  }
+}
+
+/**
+ * True when `compressed` is a valid Brotli stream that decodes to exactly `data`. The decoder
+ * is capped at `data.length` bytes, so a decompression bomb cannot use more memory than the
+ * input itself.
+ */
+function brotliMatches(compressed, data) {
+  try {
+    const out = zlib.brotliDecompressSync(compressed, { maxOutputLength: Math.max(1, data.length) });
+    return out.length === data.length && out.equals(data);
+  } catch {
+    return false;
+  }
+}
+
+// Read a cache entry without trusting it: never follow a symlink, require a regular file on the
+// opened descriptor (no stat/open race), and refuse anything larger than a plausible Brotli
+// stream for `inputLength` bytes. Returns null on any problem.
+async function readCacheEntry(cachePath, inputLength) {
+  const maxSize = inputLength + (inputLength >> 2) + 4096;
+  let fh;
+  try {
+    fh = await fsp.open(cachePath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+    const st = await fh.stat();
+    if (!st.isFile() || st.size > maxSize) return null;
+    const buf = Buffer.alloc(st.size);
+    let off = 0;
+    while (off < buf.length) {
+      const { bytesRead } = await fh.read(buf, off, buf.length - off, off);
+      if (bytesRead === 0) break;
+      off += bytesRead;
+    }
+    return off === buf.length ? buf : null;
+  } catch {
+    return null;
+  } finally {
+    await fh?.close();
   }
 }
 
@@ -195,6 +238,8 @@ function runKrapfli(binary, args, data) {
  * @property {number} [effort]
  * @property {number} [threads]
  * @property {string | false | null} [cacheDir]
+ * @property {boolean} [verify] Decode every `.br` and compare it to the input before it is
+ *   used. Default true. `false` is unsafe with a cache that untrusted code can write to.
  */
 
 /**
@@ -235,22 +280,30 @@ async function compressOne(input, output, opts) {
   const key = cacheKey(data, opts.version, effort);
   const cachePath = cacheDir ? path.join(cacheDir, `${key}.br`) : null;
 
+  const verify = opts.verify !== false;
   let compressed = null;
   let cacheHit = false;
   if (cachePath) {
-    try {
-      compressed = await fsp.readFile(cachePath);
+    const entry = await readCacheEntry(cachePath, data.length);
+    // A bad entry (wrong content, corrupt, bomb, symlink, wrong size) is treated as a miss and
+    // overwritten below.
+    if (entry && (!verify || brotliMatches(entry, data))) {
+      compressed = entry;
       cacheHit = true;
-    } catch {
-      compressed = null;
     }
   }
   if (!compressed) {
     compressed = await runKrapfli(opts.binary, ['--effort', String(effort), '--threads', String(threads), '-c', '-'], data);
+    if (verify && !brotliMatches(compressed, data)) {
+      throw new KrapfliError(
+        `the output of ${opts.binary} for ${input} is not valid Brotli of that file, so it is not behaving like krapfli; nothing was written`,
+        'KRAPFLI_VERIFY_FAILED',
+      );
+    }
     if (cachePath) {
       try {
-        await fsp.mkdir(cacheDir, { recursive: true });
-        await writeAtomic(cachePath, compressed);
+        await fsp.mkdir(cacheDir, { recursive: true, mode: 0o700 });
+        await writeAtomic(cachePath, compressed, 0o600);
       } catch {
         // The cache is best effort. A read-only cache directory must not fail the build.
       }
