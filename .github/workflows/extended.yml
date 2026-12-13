@@ -6,10 +6,10 @@
 # Each input turns one group of jobs on. Rough cost on hosted runners:
 #   coverage   about 1 hour
 #   miri       up to 3 hours
-#   fuzz       6 targets in parallel, fuzz_seconds each (default 10 minutes)
+#   fuzz       7 targets in parallel, fuzz_seconds each (default 10 minutes)
 #   proptest   workspace tests in release mode with PROPTEST_CASES=10000
-#   mutants    krapfli-opt in 8 shards, the other crates in 4 shards (each shard has a 6 hour
-#              limit; hosted runners stop a job at 6 hours)
+#   mutants    krapfli-opt in 8 shards, krapfli-seed in 2, the other crates in 4 shards (each
+#              shard has a 6 hour limit; hosted runners stop a job at 6 hours)
 #   anneal     about 1 hour (Lean proofs through Anneal, x86-64 Linux only)
 #
 # Action pinning: every third-party action is pinned by full commit SHA, each verified with
@@ -194,7 +194,7 @@ jobs:
       fail-fast: false
       matrix:
         # Keep in sync with fuzz/Cargo.toml [[bin]]; the first step checks it.
-        target: [decode, diff_ref, gen_stream, ir_build, ir_mutate, roundtrip]
+        target: [decode, diff_ref, gen_stream, ir_build, ir_mutate, roundtrip, seed_diff]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -215,7 +215,7 @@ jobs:
       - name: Target list matches the matrix
         working-directory: fuzz
         run: |
-          expected="decode diff_ref gen_stream ir_build ir_mutate roundtrip"
+          expected="decode diff_ref gen_stream ir_build ir_mutate roundtrip seed_diff"
           actual="$(cargo fuzz list | sort | tr '\n' ' ' | sed 's/ $//')"
           [ "$actual" = "$expected" ] || { echo "fuzz targets changed: $actual"; exit 1; }
       - name: Fuzz
@@ -260,6 +260,10 @@ jobs:
           - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 1, count: 4 }
           - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 2, count: 4 }
           - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 3, count: 4 }
+          # krapfli-seed (adopted encoder, about 19,000 lines): not yet measured; its output is
+          # pinned by the differential tests against the C encoder.
+          - { name: seed, args: "--package krapfli-seed", shard: 0, count: 2 }
+          - { name: seed, args: "--package krapfli-seed", shard: 1, count: 2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

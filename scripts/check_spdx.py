@@ -16,7 +16,7 @@ PREFIX = {
     ".py": "#", ".sh": "#", ".yml": "#", ".toml": "#",
     ".lean": "--",
 }
-SKIP_PARTS = ("vendor/", "supply-chain/", "tests/conformance/", "corpus/", "fuzz/seeds/", "bench/results/")
+SKIP_PARTS = ("vendor/", "scripts/lint_canary/", "supply-chain/", "tests/conformance/", "corpus/", "fuzz/seeds/", "bench/results/")
 
 
 def tracked(root: Path) -> list[Path]:

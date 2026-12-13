@@ -77,7 +77,8 @@ unsafe extern "C" {
 /// The reference literal context id.
 pub fn ref_context(mode: u32, p1: u8, p2: u8) -> u8 {
     // SAFETY: pure function of its integer arguments.
-    let c = unsafe { krapfli_ref_context(i32::try_from(mode).unwrap(), i32::from(p1), i32::from(p2)) };
+    let c =
+        unsafe { krapfli_ref_context(i32::try_from(mode).unwrap(), i32::from(p1), i32::from(p2)) };
     u8::try_from(c).unwrap()
 }
 
@@ -93,7 +94,12 @@ pub fn all_options() -> Vec<SerializeOptions> {
         for allow_uncompressed in [true, false] {
             for refine_rounds in [0u8, 2] {
                 for code_effort in [CodeEffort::Fast, CodeEffort::Exact, CodeEffort::Search] {
-                    v.push(SerializeOptions { keep_codes, allow_uncompressed, refine_rounds, code_effort });
+                    v.push(SerializeOptions {
+                        keep_codes,
+                        allow_uncompressed,
+                        refine_rounds,
+                        code_effort,
+                    });
                 }
             }
         }
@@ -109,7 +115,12 @@ pub fn assert_strongest_not_larger(stream: &Stream) {
     let d = krapfli::serialize_with(stream, &SerializeOptions::default());
     let s = krapfli::serialize_with(stream, &SerializeOptions::strongest());
     if let (Ok(d), Ok(s)) = (d, s) {
-        assert!(s.len() <= d.len(), "strongest output {} bytes larger than default {}", s.len(), d.len());
+        assert!(
+            s.len() <= d.len(),
+            "strongest output {} bytes larger than default {}",
+            s.len(),
+            d.len()
+        );
     }
 }
 

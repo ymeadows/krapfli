@@ -299,8 +299,10 @@ platforms the fields never appear.
 `error` record: `error` (`{"code", "message"}`) and `exit_code`.
 
 `krapfli --version --json` prints one `version` record: `tool`, `version`, `reference_encoder`
-(for example `google/brotli 1.2.1`, or null in a build without the reference encoder), and
-`encoder_fingerprint`. The fingerprint changes whenever the compressed bytes for some input and
+(`krapfli-seed 0.1.0 (google/brotli 1.2.1)` in the default build, whose safe Rust seed encoder
+gives the same bytes as that C version; `google/brotli 1.2.1` in a build with the `cref` feature,
+which uses the C encoder itself; null in a build without reference seeds), and
+`encoder_fingerprint` (ending in `.rs`, `.cref`, or `.pure` for those three builds). The fingerprint changes whenever the compressed bytes for some input and
 options may change, so it is the right thing to put in a cache key (with the input hash and the
 options). See CONTRIBUTING.md for the rule that keeps it honest.
 

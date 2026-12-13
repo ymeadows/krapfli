@@ -6,7 +6,8 @@
 //! both decoders, cost accounting, and the kept-codes path.
 use krapfli::distance::DistanceCache;
 use krapfli::ir::{
-    BlockSplit, Command, CompressedMetaBlock, ContextMode, DistSymbol, DistanceParams, MetaBlock, Stream,
+    BlockSplit, Command, CompressedMetaBlock, ContextMode, DistSymbol, DistanceParams, MetaBlock,
+    Stream,
 };
 use krapfli::{BlockEncoding, Limits, MetaBlockEnv, SerializeOptions};
 use krapfli_fuzz::{RefResult, ref_decode};
@@ -29,7 +30,11 @@ impl In<'_> {
         u32::from(self.u8()) | u32::from(self.u8()) << 8
     }
     fn below(&mut self, n: u32) -> u32 {
-        if n <= 1 { 0 } else { (self.u16() | u32::from(self.u8()) << 16) % n }
+        if n <= 1 {
+            0
+        } else {
+            (self.u16() | u32::from(self.u8()) << 16) % n
+        }
     }
     fn done(&self) -> bool {
         self.0.is_empty()
@@ -57,7 +62,11 @@ fn split(inp: &mut In<'_>, count: u32, n: u16) -> BlockSplit {
         s.num_types = n;
         return s;
     }
-    let mut s = BlockSplit { num_types: n, types: vec![0], lengths: vec![] };
+    let mut s = BlockSplit {
+        num_types: n,
+        types: vec![0],
+        lengths: vec![],
+    };
     let mut left = count;
     let mut first = true;
     while left > 0 {
@@ -69,7 +78,11 @@ fn split(inp: &mut In<'_>, count: u32, n: u16) -> BlockSplit {
         }
         .min(left);
         if !first {
-            let t = if inp.u8() < 40 { *s.types.last().unwrap() } else { inp.below(u32::from(n)) as u8 };
+            let t = if inp.u8() < 40 {
+                *s.types.last().unwrap()
+            } else {
+                inp.below(u32::from(n)) as u8
+            };
             s.types.push(t);
         }
         first = false;
@@ -89,7 +102,13 @@ fn map(inp: &mut In<'_>, size: usize) -> Vec<u8> {
     (0..size)
         .map(|i| match style {
             0 => (i as u32 % trees) as u8,
-            1 => if inp.u8() < 200 { 0 } else { inp.below(trees) as u8 },
+            1 => {
+                if inp.u8() < 200 {
+                    0
+                } else {
+                    inp.below(trees) as u8
+                }
+            }
             2 => ((i / 64) as u32 % trees) as u8,
             _ => inp.below(trees) as u8,
         })
@@ -97,18 +116,33 @@ fn map(inp: &mut In<'_>, size: usize) -> Vec<u8> {
 }
 
 /// Appends one command; returns false when the meta-block should end.
-fn command(inp: &mut In<'_>, st: &mut St, mb: &mut CompressedMetaBlock, produced: &mut u32) -> bool {
+fn command(
+    inp: &mut In<'_>,
+    st: &mut St,
+    mb: &mut CompressedMetaBlock,
+    produced: &mut u32,
+) -> bool {
     let insert = match inp.u8() % 8 {
         0..=3 => inp.below(4),
         4 | 5 => inp.below(40),
         6 => inp.below(2000),
-        _ => if inp.u8() == 0 { 22594 + inp.below(70000) } else { inp.below(300) },
+        _ => {
+            if inp.u8() == 0 {
+                22594 + inp.below(70000)
+            } else {
+                inp.below(300)
+            }
+        }
     };
     if (*produced as u64) + u64::from(insert) + 64 > 1 << 24 {
         return false;
     }
     for _ in 0..insert {
-        let b = if inp.u8() < 128 { b'a' + inp.u8() % 4 } else { inp.u8() };
+        let b = if inp.u8() < 128 {
+            b'a' + inp.u8() % 4
+        } else {
+            inp.u8()
+        };
         mb.literals.push(b);
         st.out.push(b);
     }
@@ -127,7 +161,13 @@ fn command(inp: &mut In<'_>, st: &mut St, mb: &mut CompressedMetaBlock, produced
             0 => 2 + inp.below(4),
             1..=3 => 2 + inp.below(30),
             4 => 2 + inp.below(3000),
-            _ => if inp.u8() == 0 { 2118 + inp.below(200_000) } else { 6 + inp.below(200) },
+            _ => {
+                if inp.u8() == 0 {
+                    2118 + inp.below(200_000)
+                } else {
+                    6 + inp.below(200)
+                }
+            }
         };
         (len, d, len)
     } else if kind < 7 {
@@ -135,7 +175,9 @@ fn command(inp: &mut In<'_>, st: &mut St, mb: &mut CompressedMetaBlock, produced
         let bits = krapfli::dictionary::size_bits(len).unwrap();
         let idx = inp.below(1 << bits);
         let t = if inp.u8() < 100 { 0 } else { inp.below(121) };
-        let Some(n) = krapfli::transform::transformed_len(len as usize, t) else { return false };
+        let Some(n) = krapfli::transform::transformed_len(len as usize, t) else {
+            return false;
+        };
         let d = max_distance + 1 + idx + (t << bits);
         if n == 0 && d <= 120 {
             return false;
@@ -170,11 +212,13 @@ fn command(inp: &mut In<'_>, st: &mut St, mb: &mut CompressedMetaBlock, produced
     if dict {
         let word = krapfli::dictionary::word(
             copy_len,
-            (distance - max_distance - 1) & ((1 << krapfli::dictionary::size_bits(copy_len).unwrap()) - 1),
+            (distance - max_distance - 1)
+                & ((1 << krapfli::dictionary::size_bits(copy_len).unwrap()) - 1),
         )
         .unwrap();
         let t = (distance - max_distance - 1) >> krapfli::dictionary::size_bits(copy_len).unwrap();
-        st.out.extend_from_slice(krapfli::transform::apply(word, t).unwrap().bytes());
+        st.out
+            .extend_from_slice(krapfli::transform::apply(word, t).unwrap().bytes());
     } else {
         let start = st.out.len() - distance as usize;
         for i in 0..copy_len as usize {
@@ -186,7 +230,12 @@ fn command(inp: &mut In<'_>, st: &mut St, mb: &mut CompressedMetaBlock, produced
         }
     }
     *produced += out_len;
-    mb.commands.push(Command { insert_len: insert, copy_len, distance, dist_symbol: sym });
+    mb.commands.push(Command {
+        insert_len: insert,
+        copy_len,
+        distance,
+        dist_symbol: sym,
+    });
     true
 }
 
@@ -227,16 +276,27 @@ fn compressed(inp: &mut In<'_>, st: &mut St) -> CompressedMetaBlock {
             mb.literals.push(b);
             st.out.push(b);
         }
-        mb.commands.push(Command { insert_len: len, copy_len: 0, distance: 0, dist_symbol: DistSymbol::Implicit });
+        mb.commands.push(Command {
+            insert_len: len,
+            copy_len: 0,
+            distance: 0,
+            dist_symbol: DistSymbol::Implicit,
+        });
     }
     let lits = mb.literals.len() as u32;
     let cmds = mb.commands.len() as u32;
-    let dists = mb.commands.iter().filter(|c| c.copy_len != 0 && c.dist_symbol != DistSymbol::Implicit).count() as u32;
+    let dists = mb
+        .commands
+        .iter()
+        .filter(|c| c.copy_len != 0 && c.dist_symbol != DistSymbol::Implicit)
+        .count() as u32;
     let (nl, nc, nd) = (num_types(inp), num_types(inp), num_types(inp));
     mb.literal_split = split(inp, lits, nl);
     mb.command_split = split(inp, cmds, nc);
     mb.distance_split = split(inp, dists, nd);
-    mb.context_modes = (0..nl).map(|_| ContextMode::from_bits(u32::from(inp.u8()))).collect();
+    mb.context_modes = (0..nl)
+        .map(|_| ContextMode::from_bits(u32::from(inp.u8())))
+        .collect();
     mb.literal_context_map = map(inp, 64 * usize::from(nl));
     mb.distance_context_map = map(inp, 4 * usize::from(nd));
     mb
@@ -245,7 +305,11 @@ fn compressed(inp: &mut In<'_>, st: &mut St) -> CompressedMetaBlock {
 fuzz_target!(|data: &[u8]| {
     let mut inp = In(data);
     let window_bits = 10 + inp.u8() % 15;
-    let mut st = St { out: vec![], cache: DistanceCache::default(), max_backward: (1 << window_bits) - 16 };
+    let mut st = St {
+        out: vec![],
+        cache: DistanceCache::default(),
+        max_backward: (1 << window_bits) - 16,
+    };
     let mut meta_blocks = vec![];
     for _ in 0..1 + inp.u8() % 3 {
         if inp.u8() < 20 {
@@ -254,11 +318,19 @@ fuzz_target!(|data: &[u8]| {
             st.out.extend_from_slice(&bytes);
             meta_blocks.push(MetaBlock::Uncompressed(bytes));
         } else {
-            meta_blocks.push(MetaBlock::Compressed(Box::new(compressed(&mut inp, &mut st))));
+            meta_blocks.push(MetaBlock::Compressed(Box::new(compressed(
+                &mut inp, &mut st,
+            ))));
         }
     }
-    let mut stream = Stream { window_bits, meta_blocks };
-    let limits = Limits { max_output_bytes: CAP, max_memory_bytes: 1 << 29 };
+    let mut stream = Stream {
+        window_bits,
+        meta_blocks,
+    };
+    let limits = Limits {
+        max_output_bytes: CAP,
+        max_memory_bytes: 1 << 29,
+    };
     let (out, traces) = match krapfli::interpret::execute(&stream, &limits) {
         Ok(x) => x,
         Err(e) => {
@@ -266,8 +338,12 @@ fuzz_target!(|data: &[u8]| {
                 for m in &stream.meta_blocks {
                     if let MetaBlock::Compressed(c) = m {
                         eprintln!("MB lits={} cmds:", c.literals.len());
-                        for cmd in &c.commands { eprintln!("  {cmd:?}"); }
-                    } else { eprintln!("UNC"); }
+                        for cmd in &c.commands {
+                            eprintln!("  {cmd:?}");
+                        }
+                    } else {
+                        eprintln!("UNC");
+                    }
                 }
             }
             panic!("valid-by-construction IR rejected: {e:?}")
@@ -279,27 +355,52 @@ fuzz_target!(|data: &[u8]| {
             krapfli_fuzz::assert_strongest_not_larger(&stream);
         }
         let mut opts_list = krapfli_fuzz::options_for(data);
-        opts_list.push(SerializeOptions { keep_codes: true, allow_uncompressed: false, refine_rounds: 1, ..SerializeOptions::default() });
+        opts_list.push(SerializeOptions {
+            keep_codes: true,
+            allow_uncompressed: false,
+            refine_rounds: 1,
+            ..SerializeOptions::default()
+        });
         for opts in opts_list {
             let t0 = std::time::Instant::now();
-            let (bytes, reports) = krapfli::serialize_report(&stream, &opts).unwrap_or_else(|e| panic!("serialize {e:?}"));
+            let (bytes, reports) = krapfli::serialize_report(&stream, &opts)
+                .unwrap_or_else(|e| panic!("serialize {e:?}"));
             if std::env::var_os("TIMING").is_some() {
-                eprintln!("{:8.3}s serialize {} B out, {} meta-blocks, {opts:?}", t0.elapsed().as_secs_f64(), bytes.len(), stream.meta_blocks.len());
+                eprintln!(
+                    "{:8.3}s serialize {} B out, {} meta-blocks, {opts:?}",
+                    t0.elapsed().as_secs_f64(),
+                    bytes.len(),
+                    stream.meta_blocks.len()
+                );
             }
-            assert_eq!(krapfli::stream_bits(&stream, &opts).unwrap(), bytes.len() as u64 * 8);
-            let back = krapfli::decode(&bytes, &limits).unwrap_or_else(|e| panic!("own decode {e:?}"));
+            assert_eq!(
+                krapfli::stream_bits(&stream, &opts).unwrap(),
+                bytes.len() as u64 * 8
+            );
+            let back =
+                krapfli::decode(&bytes, &limits).unwrap_or_else(|e| panic!("own decode {e:?}"));
             assert!(back == out, "own decode differs");
             match ref_decode(&bytes, CAP) {
                 RefResult::Ok(r) => assert!(r == out, "reference output differs"),
                 other => panic!("reference rejects: {other:?}"),
             }
             for ((mb, report), trace) in stream.meta_blocks.iter().zip(&reports).zip(&traces) {
-                let MetaBlock::Compressed(c) = mb else { continue };
+                let MetaBlock::Compressed(c) = mb else {
+                    continue;
+                };
                 if report.encoding != BlockEncoding::Compressed {
                     continue;
                 }
-                let env = MetaBlockEnv { data: &out, start: trace.start, window_bits };
-                assert_eq!(krapfli::meta_block_cost(c, &env, &opts).unwrap().total(), report.bits, "cost");
+                let env = MetaBlockEnv {
+                    data: &out,
+                    start: trace.start,
+                    window_bits,
+                };
+                assert_eq!(
+                    krapfli::meta_block_cost(c, &env, &opts).unwrap().total(),
+                    report.bits,
+                    "cost"
+                );
             }
             if round == 0 && opts.allow_uncompressed == false && opts.keep_codes == false {
                 // Adopt the codes the serializer wrote, then exercise the kept path.

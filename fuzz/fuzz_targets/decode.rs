@@ -15,7 +15,8 @@ fuzz_target!(|data: &[u8]| {
     match (&d, &p) {
         (Ok(a), Ok((stream, b))) => {
             assert_eq!(a, b, "decode and parse outputs differ");
-            let i = krapfli::interpret(stream, &Limits::unlimited()).expect("parsed IR must interpret");
+            let i =
+                krapfli::interpret(stream, &Limits::unlimited()).expect("parsed IR must interpret");
             assert_eq!(&i, a, "interpret differs from decode");
         }
         (Err(_), Err(_)) => {}

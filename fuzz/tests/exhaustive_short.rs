@@ -4,7 +4,10 @@ use krapfli::Limits;
 use krapfli_fuzz::{RefResult, ref_decode};
 
 fn check(input: &[u8]) {
-    let limits = Limits { max_output_bytes: 1 << 20, max_memory_bytes: 1 << 26 };
+    let limits = Limits {
+        max_output_bytes: 1 << 20,
+        max_memory_bytes: 1 << 26,
+    };
     let mine = krapfli::decode(input, &limits);
     let theirs = ref_decode(input, 1 << 20);
     match (&mine, &theirs) {

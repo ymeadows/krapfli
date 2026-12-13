@@ -31,13 +31,23 @@ fuzz_target!(|data: &[u8]| {
                     other => panic!("reference rejects serialized stream: {other:?} {opts:?}"),
                 }
                 let bits = krapfli::stream_bits(&stream, &opts).expect("stream_bits");
-                assert_eq!(bits, u64::try_from(bytes.len()).unwrap() * 8, "stream_bits {opts:?}");
+                assert_eq!(
+                    bits,
+                    u64::try_from(bytes.len()).unwrap() * 8,
+                    "stream_bits {opts:?}"
+                );
                 for ((mb, report), trace) in stream.meta_blocks.iter().zip(&reports).zip(&traces) {
-                    let MetaBlock::Compressed(c) = mb else { continue };
+                    let MetaBlock::Compressed(c) = mb else {
+                        continue;
+                    };
                     if report.encoding != BlockEncoding::Compressed {
                         continue;
                     }
-                    let env = MetaBlockEnv { data: &out, start: trace.start, window_bits: stream.window_bits };
+                    let env = MetaBlockEnv {
+                        data: &out,
+                        start: trace.start,
+                        window_bits: stream.window_bits,
+                    };
                     let cost = krapfli::meta_block_cost(c, &env, &opts).expect("cost");
                     assert_eq!(cost.total(), report.bits, "cost differs from bits {opts:?}");
                 }

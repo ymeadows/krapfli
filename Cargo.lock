@@ -99,6 +99,7 @@ dependencies = [
  "krapfli",
  "krapfli-cref",
  "krapfli-opt",
+ "krapfli-seed",
  "rustix",
  "signal-hook",
 ]
@@ -125,6 +126,14 @@ dependencies = [
  "krapfli-cref",
  "krapfli-lz",
  "krapfli-testalloc",
+ "proptest",
+]
+
+[[package]]
+name = "krapfli-seed"
+version = "0.1.0"
+dependencies = [
+ "krapfli-cref",
  "proptest",
 ]
 

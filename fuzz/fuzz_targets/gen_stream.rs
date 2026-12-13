@@ -59,7 +59,11 @@ struct Code {
 }
 impl Code {
     fn single(s: u16) -> Self {
-        Self { syms: vec![s], lens: vec![0], codes: vec![0] }
+        Self {
+            syms: vec![s],
+            lens: vec![0],
+            codes: vec![0],
+        }
     }
     fn from_lengths(pairs: &[(u16, u8)]) -> Self {
         // Canonical: sort by (len, sym).
@@ -67,7 +71,11 @@ impl Code {
         v.sort_unstable();
         let mut code = 0u32;
         let mut prev_len = 0u8;
-        let mut out = Self { syms: vec![], lens: vec![], codes: vec![] };
+        let mut out = Self {
+            syms: vec![],
+            lens: vec![],
+            codes: vec![],
+        };
         for &(l, s) in &v {
             if prev_len != 0 {
                 code = (code + 1) << (l - prev_len);
@@ -175,7 +183,15 @@ fn write_complex(w: &mut BitWriter, inp: &mut In<'_>, alphabet: u32) -> Option<C
     while symbol < lengths.len() && space > 0 && steps < 2000 {
         steps += 1;
         let pick = inp.u8();
-        let tok: u8 = if pick < 40 { 16 } else if pick < 70 { 17 } else if pick < 90 { 0 } else { 1 + pick % 15 };
+        let tok: u8 = if pick < 40 {
+            16
+        } else if pick < 70 {
+            17
+        } else if pick < 90 {
+            0
+        } else {
+            1 + pick % 15
+        };
         clc.write_sym(w, u16::from(tok));
         if tok < 16 {
             repeat = 0;
@@ -244,8 +260,14 @@ struct Cat {
 
 fn write_count(w: &mut BitWriter, inp: &mut In<'_>, counts: &Code) -> u32 {
     let sym = counts.write(w, usize::from(inp.u8()));
-    let Some(r) = BLOCK_LENGTH.get(usize::from(sym)) else { return 1 };
-    let extra = if inp.rare(200) { 0 } else { inp.bits(r.extra_bits) as u32 };
+    let Some(r) = BLOCK_LENGTH.get(usize::from(sym)) else {
+        return 1;
+    };
+    let extra = if inp.rare(200) {
+        0
+    } else {
+        inp.bits(r.extra_bits) as u32
+    };
     w.put(r.extra_bits, u64::from(extra));
     r.base + extra
 }
@@ -259,12 +281,22 @@ fn header_cat(w: &mut BitWriter, inp: &mut In<'_>) -> Option<Cat> {
     };
     write_var_u8(w, n - 1);
     if n == 1 {
-        return Some(Cat { n, types: None, counts: None, left: 1 << 24 });
+        return Some(Cat {
+            n,
+            types: None,
+            counts: None,
+            left: 1 << 24,
+        });
     }
     let types = write_code(w, inp, n + 2, &[0, 1, 2, 3])?;
     let counts = write_code(w, inp, 26, &[0, 1, 2])?;
     let left = write_count(w, inp, &counts);
-    Some(Cat { n, types: Some(types), counts: Some(counts), left })
+    Some(Cat {
+        n,
+        types: Some(types),
+        counts: Some(counts),
+        left,
+    })
 }
 
 /// Called before each symbol of a category; emits a block switch if due.
@@ -289,7 +321,11 @@ fn write_context_map(w: &mut BitWriter, inp: &mut In<'_>, size: u32) -> Option<u
     if ntrees == 1 {
         return Some(1);
     }
-    let rle = if inp.u8() & 1 == 1 { 1 + u32::from(inp.u8() % 16) } else { 0 };
+    let rle = if inp.u8() & 1 == 1 {
+        1 + u32::from(inp.u8() % 16)
+    } else {
+        0
+    };
     if rle == 0 {
         w.put(1, 0);
     } else {
@@ -360,11 +396,21 @@ fn compressed_body(w: &mut BitWriter, inp: &mut In<'_>, st: &mut St, mlen: u32) 
         guard += 1;
         tick(w, inp, &mut cmd);
         let sym = cmd_code.write(w, usize::from(inp.u8()));
-        let Some(cc) = split_command(u32::from(sym)) else { return Some(()) };
+        let Some(cc) = split_command(u32::from(sym)) else {
+            return Some(());
+        };
         let ir = INSERT_LENGTH[cc.insert_code as usize];
         let cr = COPY_LENGTH[cc.copy_code as usize];
-        let ie = if inp.rare(220) { 0 } else { inp.bits(ir.extra_bits) as u32 };
-        let ce = if inp.rare(200) { 0 } else { inp.bits(cr.extra_bits) as u32 };
+        let ie = if inp.rare(220) {
+            0
+        } else {
+            inp.bits(ir.extra_bits) as u32
+        };
+        let ce = if inp.rare(200) {
+            0
+        } else {
+            inp.bits(cr.extra_bits) as u32
+        };
         w.put(ir.extra_bits, u64::from(ie));
         w.put(cr.extra_bits, u64::from(ce));
         let insert = ir.base + ie;
@@ -413,7 +459,9 @@ fn compressed_body(w: &mut BitWriter, inp: &mut In<'_>, st: &mut St, mlen: u32) 
                 return Some(());
             }
             let off = (distance - max_distance - 1) as u32;
-            let Some(bits) = krapfli::dictionary::size_bits(copy) else { return Some(()) };
+            let Some(bits) = krapfli::dictionary::size_bits(copy) else {
+                return Some(());
+            };
             match krapfli::transform::transformed_len(copy as usize, off >> bits) {
                 Some(n) => n as i64,
                 None => return Some(()),
@@ -473,7 +521,11 @@ fn generate(inp: &mut In<'_>) -> Vec<u8> {
             if m == 0 { 17 } else { 8 + m }
         }
     };
-    let mut st = St { pos: 0, max_backward: (1u64 << wb.clamp(10, 24)) - 16, cache: DistanceCache::default() };
+    let mut st = St {
+        pos: 0,
+        max_backward: (1u64 << wb.clamp(10, 24)) - 16,
+        cache: DistanceCache::default(),
+    };
     for _ in 0..1 + inp.u8() % 4 {
         let kind = inp.u8() % 8;
         if kind == 0 {
@@ -559,7 +611,10 @@ fn generate(inp: &mut In<'_>) -> Vec<u8> {
 fuzz_target!(|data: &[u8]| {
     let mut inp = In(data);
     let stream = generate(&mut inp);
-    let limits = Limits { max_output_bytes: CAP, max_memory_bytes: 1 << 28 };
+    let limits = Limits {
+        max_output_bytes: CAP,
+        max_memory_bytes: 1 << 28,
+    };
     let mine = krapfli::decode(&stream, &limits);
     let theirs = ref_decode(&stream, CAP);
     match (&mine, &theirs) {
