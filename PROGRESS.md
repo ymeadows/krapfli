@@ -84,8 +84,12 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 
 ## In flight
 
-- Snapshot 6 benchmark (`third_party/build/krapfli-snap6/krapfli`, commit `aea09e6`) on dev and held-out
-  with uncached baselines: `scratchpad/exp6.sh`, results in `bench/results/exp6-*`. To be logged as E-007.
+- Mutation run over the four library crates (`scratchpad/mut/run.sh`, outputs in `scratchpad/mut/out-*`).
+  Finished so far: `krapfli-lz` (4 missed of 163 viable) and `krapfli` (299 missed of 1,415 viable, most in
+  `prefix/optimize/local.rs` and `prefix/smooth.rs`). `krapfli-cli` and `krapfli-opt` are still running.
+- A sub-agent is writing tests for the core crate survivors in a separate worktree
+  (`scratchpad/mutfix`, branch `mutfix`). Its work needs review and a merge into main.
+- Final benchmark summary written: `bench/reports/FINAL.md`.
 
 ## Next
 
