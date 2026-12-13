@@ -5,7 +5,7 @@
 //! except where a caller asks for it (a file named on the command line).
 
 use super::{FileId, Info, Kind};
-use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat};
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags, Stat};
 use rustix::io::Errno;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -152,6 +152,20 @@ impl Dir {
     /// Renames `from` to `to`, replacing `to` if it exists.
     pub fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
         Ok(rustix::fs::renameat(&self.fd, from, &self.fd, to)?)
+    }
+
+    /// Renames `from` to `to` atomically only if `to` does not exist.
+    /// [`io::ErrorKind::Unsupported`] where neither the platform nor the
+    /// file system can do that.
+    pub fn rename_noreplace(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        rustix::fs::renameat_with(&self.fd, from, &self.fd, to, RenameFlags::NOREPLACE).map_err(
+            |e| match e {
+                Errno::INVAL | Errno::NOSYS | Errno::NOTSUP | Errno::OPNOTSUPP => {
+                    io::Error::from(io::ErrorKind::Unsupported)
+                }
+                other => io::Error::from(other),
+            },
+        )
     }
 
     /// Removes `name` (not a directory).

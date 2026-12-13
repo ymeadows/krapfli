@@ -73,6 +73,11 @@ exits with status 2 (a usage error), so a script that forgets its arguments fail
   removed in that case. Skipped files count as success.
 - Outputs are written to a temporary file in the destination directory, synced, and then
   renamed or linked into place, so a crash or interrupt never leaves a partial output.
+  Without `--force` the temporary file is hard-linked to the output name, which fails if a file
+  of that name appeared in the meantime. On a file system without hard links krapfli uses an
+  atomic rename that also refuses to replace a file (Linux `renameat2` with
+  `RENAME_NOREPLACE`, macOS `renameatx_np` with `RENAME_EXCL`); where neither is available it
+  fails with `io_error` and suggests `--force`, which replaces atomically.
 - The temporary file is readable and writable by its owner only while it is written. The
   output then gets the input's permission bits (`mode & 0777`, without setuid, setgid, or
   sticky bits) and the input's group, as `brotli` and `gzip` do; if the group cannot be set,

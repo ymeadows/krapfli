@@ -461,13 +461,14 @@ fn destinations_need_a_file_name() {
 #[test]
 fn commit_without_force_reports_the_step_that_failed() {
     let dir = scratch();
-    // The hard link cannot be made because the temporary file is gone. With no
-    // destination the rename fallback runs, and its failure is what is reported.
+    // The hard link cannot be made because the temporary file is gone. The
+    // no-replace rename fallback fails the same way, and the link failure is
+    // what is reported.
     let (file, mut temp) = create_temp(&open_dir(&dir), "x").unwrap();
     drop(file);
     fs::remove_file(temp_path(&dir, &temp)).unwrap();
     let (text, kind) = io_failure(commit(OsStr::new("fresh.br"), &mut temp, false, "fresh.br"));
-    assert!(text.starts_with("cannot replace 'fresh.br': "), "{text}");
+    assert!(text.starts_with("cannot create 'fresh.br': "), "{text}");
     assert_eq!(kind, io::ErrorKind::NotFound);
     assert!(temp.armed);
     // With a destination that exists the failure is not an existing-output

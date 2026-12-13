@@ -87,6 +87,11 @@ impl Dir {
         fs::rename(self.path.join(from), self.path.join(to))
     }
 
+    /// No atomic no-replace rename here.
+    pub fn rename_noreplace(&self, _from: &OsStr, _to: &OsStr) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+
     /// Removes `name`.
     pub fn unlink(&self, name: &OsStr) -> io::Result<()> {
         fs::remove_file(self.path.join(name))
