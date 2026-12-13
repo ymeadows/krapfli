@@ -129,6 +129,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "krapfli-seed"
+version = "0.1.0"
+dependencies = [
+ "krapfli-cref",
+ "proptest",
+]
+
+[[package]]
 name = "krapfli-testalloc"
 version = "0.1.0"
 
