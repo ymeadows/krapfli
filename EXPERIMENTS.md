@@ -346,3 +346,32 @@ Without those 24 files the held-out medians are 1.40%, 1.76%, and 1.92% at effor
 10. The effort 10 cutoff here is 4,000,000 bytes, not the 4 MiB of E-003, which drops
 `bible.txt`; with it the held-out effort 10 median is 1.94%. Baseline CPU times came from a
 cached run with 3 parallel jobs; a recheck under equal load gave equal or lower ratios.
+
+## E-007: snapshot 6, faster with identical output (December 12, 2026)
+
+Snapshot 6 is commit `aea09e6` (`third_party/build/krapfli-snap6/krapfli`). It contains the
+`--threads` fix (`bce969b`), the profile-driven speed-ups (`a044eb3`), and full link-time
+optimization. Both baselines were re-run without the cache in the same batch (6 parallel
+jobs), which answers the stale-baseline caveat of the final audit. The effort 10 cutoff is
+back to 4 MiB. Result files are `bench/results/exp6-*`.
+
+| split | effort | files | total bytes | aggregate gain | median gain | CPU vs q11 (sum) | CPU vs q11 (geometric mean) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| dev | 1 | 105 | 43,292,657 | 2.43% | 1.54% | 4.5x | 4.2x |
+| dev | 5 | 105 | 42,953,168 | 3.20% | 1.99% | 12.2x | 10.4x |
+| dev | 10 | 95 | 6,389,754 | 2.74% | 2.31% | 42.6x | 32.8x |
+| held-out | 1 | 72 | 34,202,443 | 2.80% | 1.42% | 4.3x | 4.1x |
+| held-out | 5 | 72 | 33,830,366 | 3.86% | 1.82% | 11.9x | 10.2x |
+| held-out | 10 | 63 | 5,794,475 | 7.46% | 1.94% | 40.7x | 31.9x |
+
+Every compressed size equals the size from snapshots 4 and 5 on every file the runs share,
+so the speed-ups changed no output on the full corpus. Zero failures, zero files larger than
+stock `brotli -q 11`, and no file grew when the effort was raised. Effort 1 is larger than
+the window 22 library default on one file per split. Without `synthetic/counter-u32-1m` the
+held-out effort 10 aggregate is 1.96%. The medians at effort 10 moved slightly (2.34% to
+2.31% on dev, 1.98% to 1.94% on held-out) only because the 4 MiB cutoff adds one file per
+split. Peak memory was 1.16 GB.
+
+The summed CPU ratio at effort 10 went from 46.4x to 42.6x on dev and from 42.0x to 40.7x on
+held-out; the ratios are not directly comparable with E-006 because the baseline timings are
+new.
