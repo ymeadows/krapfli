@@ -287,4 +287,39 @@ mod tests {
             Err(Error::RepeatOverflow)
         );
     }
+
+    #[test]
+    fn incomplete_code_lengths_at_alphabet_end() {
+        // Eight zero lengths leave the Kraft space untouched. The reader must stop at the
+        // alphabet end and report the space error, not try to read a ninth code.
+        let mut budget = Budget::new(usize::MAX);
+        let decoder = Decoder::new(&PrefixCode::Lengths(Vec::from([1u8, 1])), &mut budget).unwrap();
+        let mut r = BitReader::new(&[0x00]);
+        assert_eq!(
+            read_symbol_lengths(&mut r, &decoder, 8, &mut budget),
+            Err(Error::HuffmanSpace)
+        );
+    }
+
+    #[test]
+    fn repeat_cap_is_inclusive() {
+        // (2^38 + 1 - 2) * 4 + 1 + 3 is exactly 2^40, which is still allowed.
+        let fresh = || RepeatState {
+            prev_len: 5,
+            repeat: (1 << 38) + 1,
+            repeat_len: 5,
+        };
+        let mut state = fresh();
+        let mut r = BitReader::new(&[0x01]);
+        let (len, delta) = read_repeat(&mut r, 16, &mut state).unwrap();
+        assert_eq!(len, 5);
+        assert_eq!(state.repeat, 1 << 40);
+        assert_eq!(delta as u64, (1 << 40) - ((1 << 38) + 1));
+        let mut state = fresh();
+        let mut r = BitReader::new(&[0x02]);
+        assert_eq!(
+            read_repeat(&mut r, 16, &mut state),
+            Err(Error::RepeatOverflow)
+        );
+    }
 }

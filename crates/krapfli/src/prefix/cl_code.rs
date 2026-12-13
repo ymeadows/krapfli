@@ -226,4 +226,49 @@ mod tests {
         assert_eq!((late.data_bits, late.last), (0, 17));
         assert_eq!(best_cl_code(&[0; 18]), None);
     }
+
+    #[test]
+    fn ties_prefer_the_smaller_hskip_and_the_shorter_early_length() {
+        // One used symbol (4, position 3 in the storage order). Lengths 1 and 1 for symbols 3 and
+        // 4 with HSKIP 2 cost as much as symbols 0 and 4 with HSKIP 3; the smaller HSKIP is kept.
+        let mut hist = [0u32; 18];
+        hist[4] = 1;
+        let c = best_cl_code(&hist).unwrap();
+        assert_eq!((c.hskip, total(&c)), (2, 11));
+        let mut want = [0u8; 18];
+        want[3] = 1;
+        want[4] = 1;
+        assert_eq!(c.lengths, want);
+        // Equal totals for different length assignments: the DP keeps the shorter length first.
+        let hist: [u32; 18] = [0, 0, 4, 0, 0, 0, 4, 0, 6, 0, 6, 0, 0, 0, 0, 0, 3, 0];
+        let c = best_cl_code(&hist).unwrap();
+        assert_eq!(total(&c), 84);
+        assert_eq!(c.hskip, 0);
+        assert_eq!(
+            c.lengths,
+            [0, 0, 2, 0, 0, 0, 3, 0, 2, 0, 2, 0, 0, 0, 0, 0, 3, 0]
+        );
+    }
+
+    #[test]
+    fn one_symbol_codes_skip_by_storage_position() {
+        // Storage order: 1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, ...
+        for (only, hskip) in [
+            (1usize, 0u8),
+            (2, 0),
+            (3, 2),
+            (4, 3),
+            (0, 3),
+            (17, 3),
+            (9, 3),
+        ] {
+            let c = single_cl_code(only).unwrap();
+            assert_eq!(c.hskip, hskip, "symbol {only}");
+            assert_eq!(c.lengths[only], 3);
+            assert_eq!(c.lengths.iter().filter(|&&l| l != 0).count(), 1);
+            assert_eq!(c.header_bits, 2 + 2 * (18 - u64::from(hskip)));
+            assert_eq!((c.data_bits, c.last, c.bits), (0, 17, [0; 18]));
+        }
+        assert_eq!(single_cl_code(18), None);
+    }
 }
