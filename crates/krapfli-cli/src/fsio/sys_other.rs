@@ -106,6 +106,11 @@ pub(super) fn open_input_path(path: &Path) -> io::Result<File> {
     File::open(path)
 }
 
+/// Permission bits are not set on this platform.
+pub(super) fn set_mode(_file: &File, _mode: u32, _group: Option<u32>) -> io::Result<()> {
+    Ok(())
+}
+
 /// Whether opening a name failed because it was swapped for a link or a
 /// non-directory.
 pub(super) fn is_swapped(e: &io::Error) -> bool {
@@ -132,5 +137,6 @@ pub(super) fn info_of(meta: &fs::Metadata) -> Info {
         id: FileId { key: None },
         len: meta.len(),
         mode: None,
+        gid: None,
     }
 }

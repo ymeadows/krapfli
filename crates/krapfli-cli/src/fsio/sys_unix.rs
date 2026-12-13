@@ -11,6 +11,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 /// An open directory.
@@ -54,6 +55,7 @@ fn info_of_stat(st: &Stat) -> Info {
         },
         len: u64::try_from(st.st_size).unwrap_or(0),
         mode: Some(u32::from(st.st_mode)),
+        gid: Some(st.st_gid),
     }
 }
 
@@ -123,7 +125,8 @@ impl Dir {
         )?))
     }
 
-    /// Creates `name`, which must not exist (mode 0666 before the umask).
+    /// Creates `name`, which must not exist, readable and writable by the
+    /// owner only.
     pub fn create_new(&self, name: &OsStr) -> io::Result<File> {
         let flags = OFlags::RDWR
             | OFlags::CREATE
@@ -131,7 +134,7 @@ impl Dir {
             | OFlags::NOFOLLOW
             | OFlags::CLOEXEC
             | OFlags::NOCTTY;
-        let mode = Mode::from_raw_mode(0o666);
+        let mode = Mode::RUSR | Mode::WUSR;
         Ok(File::from(rustix::fs::openat(&self.fd, name, flags, mode)?))
     }
 
@@ -172,6 +175,22 @@ pub(super) fn open_input_path(path: &Path) -> io::Result<File> {
     )?))
 }
 
+/// Gives `file` the permission bits `mode` (`fchmod`) and, if `group` is
+/// known, that owning group (`fchown`), as `brotli` and `gzip` do. If the
+/// group cannot be set, the group permission bits are dropped, so the
+/// output is never readable by a group that could not read the input.
+pub(super) fn set_mode(file: &File, mode: u32, group: Option<u32>) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let mut mode = mode;
+    if let Some(gid) = group
+        && file.metadata()?.gid() != gid
+        && std::os::unix::fs::fchown(file, None, Some(gid)).is_err()
+    {
+        mode &= !0o070;
+    }
+    file.set_permissions(std::fs::Permissions::from_mode(mode))
+}
+
 /// Whether opening a name failed because it was a symbolic link or not a
 /// directory where one was expected: the entry was swapped.
 pub(super) fn is_swapped(e: &io::Error) -> bool {
@@ -201,6 +220,7 @@ pub(super) fn info_of(meta: &std::fs::Metadata) -> Info {
         },
         len: meta.len(),
         mode: Some(meta.mode()),
+        gid: Some(meta.gid()),
     }
 }
 

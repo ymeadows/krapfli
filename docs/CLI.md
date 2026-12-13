@@ -67,6 +67,12 @@ exits with status 2 (a usage error), so a script that forgets its arguments fail
   removed in that case. Skipped files count as success.
 - Outputs are written to a temporary file in the destination directory, synced, and then
   renamed or linked into place, so a crash or interrupt never leaves a partial output.
+- The temporary file is readable and writable by its owner only while it is written. The
+  output then gets the input's permission bits (`mode & 0777`, without setuid, setgid, or
+  sticky bits) and the input's group, as `brotli` and `gzip` do; if the group cannot be set,
+  the group permission bits are dropped. An output written from standard input gets mode
+  0600, as with `brotli`. `--stats-json FILE` gets the same permissions as the output. On
+  platforms other than Unix the platform defaults apply.
 - `-n` / `--dry-run` checks every input and output as a real run would (missing files, existing
   outputs without `--force`, unsafe paths) and reports what would happen, including inputs
   `--skip-existing` would skip, but reads no file contents and writes nothing.

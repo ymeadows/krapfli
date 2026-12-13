@@ -64,3 +64,8 @@ Security fixes are listed under a "Security" heading in plain language.
   and the `.br` file is created in that same directory. A file whose path changed during the
   run fails with the new error code `input_changed`. Outputs named on the command line have
   their directory resolved once, before compression starts.
+- Outputs no longer get default permissions. A `.br` file of a private (0600) input used to be
+  created readable by everyone (0644 with the usual umask), and the temporary file was
+  world-readable while being written. Now the temporary file is owner-only, and the output gets
+  the input's permission bits and group, as `brotli` and `gzip` do (group bits are dropped if
+  the group cannot be set). Output written from standard input is 0600.

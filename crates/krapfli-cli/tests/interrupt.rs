@@ -26,6 +26,8 @@ fn the_cleanup_runs_its_callback_and_refuses_new_temporary_files() {
     fs::create_dir_all(&dir).unwrap();
     let guard = OutputGuard {
         input_id: None,
+        mode: None,
+        group: None,
         input_path: None,
         force: false,
     };
