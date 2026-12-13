@@ -89,6 +89,7 @@ Resource limits
 - Every decoder run (recompression input and verification of our own output) enforces an explicit maximum output size, a work budget, a window size limit, and a memory budget, and rejects streams that exceed them. Verification of our own output allows at most the original input length.
 - Large-window (non-standard) Brotli streams are rejected by default.
 - Allocations sized from untrusted data use fallible allocation under the configured memory limit.
+- With `--memory-limit`, every structure whose size depends on the input (the data, the seed encoders, match tables and finders, parse graphs, and the entropy and structure stages) is charged against the limit before it is allocated. What does not fit is reduced or skipped, and an input whose stock seed does not fit is refused. The estimates leave out allocator overhead and freed memory the system allocator keeps; `docs/CLI.md` gives the measured slack.
 - Search loops terminate within the configured iteration, time, and memory budgets, and always retain the best validated candidate.
 
 Output correctness

@@ -250,6 +250,11 @@ and `docs/QUALITY_BASELINE.md`.
   (SIGKILL) or a power loss during the final write can still leave it behind.
 - Peak memory is several times that of stock `brotli -q 11`. On single meta-block inputs one match
   table (up to 256 MiB) is kept and shared between optimizer passes when the memory budget allows.
+- `--memory-limit` is enforced by charging estimated sizes before allocating, not by measuring
+  the process. Allocator overhead and freed memory the system allocator keeps are not charged;
+  allow about 10% of the limit for them (see "Memory limit" in `docs/CLI.md`). Under a tight
+  limit the output can be larger than without one, and with `--jobs` it can depend on the
+  number of jobs, since each job gets an equal share.
 - Without `--memory-limit` there is no overall memory cap. A tiny Brotli stream can expand to
   gigabytes, so always pass `--memory-limit` when using `--recompress` on untrusted input.
 - Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
