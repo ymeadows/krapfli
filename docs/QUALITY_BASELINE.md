@@ -114,24 +114,28 @@ python3 scripts/check_mutants.py out-*/mutants.out/outcomes.json --warn-only --l
 | Crate | State of the run | Mutants | Caught | Missed | Timeout | Unviable | Score (timeouts as caught) |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | krapfli-cli | complete, idle machine, after the CLI overhaul and the new tests | 877 | 715 | 56 | 3 | 103 | 92.76% |
-| krapfli | partial: 1,126 of 1,541 mutants, idle machine, after the new tests; the run was stopped by the host for low memory | 1,126 | 1,002 | 13 | 9 | 102 | 98.73% of those tested |
-| krapfli | complete, loaded machine, before the new tests | 1,541 | 1,105 | 299 | 11 | 126 | 78.87% |
-| krapfli-lz | complete, loaded machine, before the new tests | 189 | 151 | 4 | 8 | 26 | 97.55% |
-| krapfli-opt | no valid result | 2,252 | | | | | |
+| krapfli | complete, idle machine, after the new tests | 1,541 | 1,378 | 25 | 12 | 126 | 98.23% |
+| krapfli-lz | complete, idle machine, after the new tests | 192 | 155 | 3 | 8 | 26 | 98.19% |
+| krapfli-opt | partial: 128 of 2,320 mutants, idle machine; stopped by the host for low memory | 128 | 85 | 18 | 0 | 25 | 82.52% of those tested |
+| krapfli (earlier) | complete, loaded machine, before the new tests | 1,541 | 1,105 | 299 | 11 | 126 | 78.87% |
 
 Notes:
 
-- The krapfli-opt run on December 12 was stopped after about 9.5 hours on an overloaded machine with
-  18 missed and about 400 timeouts. The timeouts came from load, so no score is reported. Run it
-  through `.github/workflows/extended.yml` or on an idle machine.
+- krapfli-opt has no complete run. A run on December 12 was stopped after about 9.5 hours on an
+  overloaded machine (about 400 load-induced timeouts, so no score). Two runs on December 13 were
+  stopped by the host when system memory ran low, the second after 128 mutants. The early sample
+  (82.52%) is below the 90% threshold; its survivors are in `entropy/mod.rs` and `budget.rs`. Run the
+  crate through `.github/workflows/extended.yml`, or locally with fewer jobs.
 - Tests added on December 12 and 13 target the survivors of the earlier krapfli and krapfli-cli runs.
   The sub-agents that wrote them judged 25 krapfli survivors and about 20 krapfli-cli survivors to
   be equivalent mutants; their reasons are in the merge history (`f178998`, `477a50f`) and have not
   been turned into reviewed exclusions in `.cargo/mutants.toml`.
 - The 56 krapfli-cli survivors are concentrated in the new batch and JSON reporting code
   (`batch/mod.rs` 10, `batch/records.rs` 8), `fsio/mod.rs` (6), `error.rs` (4), and `seeds.rs` (4).
-- The critical-module threshold (95%) has not been evaluated on these runs: `check_mutants.py`
-  reported zero mutants in critical modules for the krapfli-cli run, and the krapfli run is partial.
+- Combined over the three complete runs (krapfli, krapfli-lz, krapfli-cli): 96.43% overall
+  (2,248 caught, 84 missed, 23 timeouts) and 97.98% in the critical modules of
+  `scripts/critical_modules.txt` (1,202 caught, 25 missed, 11 timeouts). Both are above the
+  thresholds (90% and 95%). krapfli-opt is not included.
 
 ### Earlier samples (December 11, 2026)
 

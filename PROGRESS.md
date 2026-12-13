@@ -94,10 +94,10 @@ Note: this file is a working log for the development session. Remove it, or move
   and the corpus (web split 1,986 of 1,986 verified; dev and heldout 174 of 177, because three
   Wikipedia pages no longer match their pinned hashes). Lost for good: snapshot 3 to 5 binaries
   (their encoder entries in `bench/encoders.toml` no longer run) and the three Wikipedia files.
-- Mutation scores are recorded in `docs/QUALITY_BASELINE.md` section 3. The rerun on the idle machine
-  finished `krapfli-cli` (92.76%) and 1,126 of 1,541 `krapfli` mutants (98.73% of those tested) before
-  the host stopped it for low memory at about 6:25 am. Do not restart it without the owner's say-so.
-  `krapfli-opt` has no valid score.
+- Mutation scores are recorded in `docs/QUALITY_BASELINE.md` section 3: `krapfli` 98.23%, `krapfli-lz`
+  98.19%, `krapfli-cli` 92.76%, combined 96.43% overall and 97.98% in critical modules. `krapfli-opt`
+  has no complete run: the host stopped it twice for low memory (the second time after 128 of 2,320
+  mutants, at 8:00 am December 13). Do not restart it without the owner's say-so.
 - Web benchmark done and reported (`bench/reports/WEB.md`, E-008). Full `scripts/check.sh` passes
   (`d85c3c0`).
 - CLI mutant tests merged (`477a50f`); its baseline was partial and used a reduced test set.
