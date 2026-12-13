@@ -74,6 +74,31 @@ impl Tree {
             .ok_or(Error::InvariantViolated)
     }
 
+    /// [`Tree::slot`] of `pos = i - dist`, given `slot_i = slot(i)`, without a
+    /// division on the search path: `dist < cyc` holds for every distance
+    /// inside the window (`cyc > max_distance` or `cyc >= n > i >= dist`), so
+    /// the slot is `slot_i - 2 * dist`, wrapped once. Other distances fall
+    /// back to [`Tree::slot`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Tree::slot`].
+    pub(crate) fn slot_back(&self, slot_i: usize, dist: usize, pos: usize) -> Result<usize, Error> {
+        if dist >= self.cyc {
+            return self.slot(pos);
+        }
+        let back = dist.checked_mul(2).ok_or(Error::InvariantViolated)?;
+        match slot_i.checked_sub(back) {
+            Some(s) => Ok(s),
+            None => self
+                .cyc
+                .checked_mul(2)
+                .and_then(|span| span.checked_sub(back))
+                .and_then(|up| up.checked_add(slot_i))
+                .ok_or(Error::InvariantViolated),
+        }
+    }
+
     /// Reads link `idx`.
     ///
     /// # Errors
@@ -129,6 +154,20 @@ mod tests {
         assert_eq!(t.replace_root(3, 10).unwrap(), 9);
         assert!(t.replace_root(ROOTS, 1).is_err());
         assert!(t.heap_bytes() >= 4 * ROOTS);
+    }
+
+    #[test]
+    fn slot_back_matches_slot() {
+        let cases = [(10, 3), (10, 100), (1, 1), (7, 6), (7, 7)];
+        for (n, max_distance) in cases {
+            let t = Tree::new(n, max_distance).unwrap();
+            let pairs = (0..n + 20).flat_map(|i| (0..=i).map(move |d| (i, d)));
+            for (i, dist) in pairs {
+                let pos = i - dist;
+                let back = t.slot_back(t.slot(i).unwrap(), dist, pos).unwrap();
+                assert_eq!(back, t.slot(pos).unwrap(), "{n} {max_distance} {i} {dist}");
+            }
+        }
     }
 
     #[test]

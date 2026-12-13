@@ -114,6 +114,8 @@ impl Walk {
 struct Query<'d> {
     data: &'d [u8],
     i: usize,
+    /// [`Tree::slot`] of `i`.
+    slot: usize,
     lim: &'d Limits,
 }
 
@@ -231,7 +233,12 @@ impl Index {
             budget: lim.depth,
             seed_idx: 0,
         };
-        let query = Query { data, i, lim };
+        let query = Query {
+            data,
+            i,
+            slot: new_slot,
+            lim,
+        };
         loop {
             match self.step(&query, cur, &mut walk)? {
                 Step::Next(next) => cur = next,
@@ -252,7 +259,7 @@ impl Index {
 
     /// Visits node `cur` (or ends the walk if it is absent, out of window, or over budget).
     fn step(&mut self, query: &Query<'_>, cur: u32, walk: &mut Walk) -> Result<Step, Error> {
-        let Query { data, i, lim } = *query;
+        let Query { data, i, lim, .. } = *query;
         let Some(dist) = window_distance(i, cur, lim.max_distance) else {
             return self.close(walk);
         };
@@ -260,7 +267,7 @@ impl Index {
             return self.close(walk);
         }
         let p = i.checked_sub(dist).ok_or(Error::InvariantViolated)?;
-        let pair = self.tree.slot(p)?;
+        let pair = self.tree.slot_back(query.slot, dist, p)?;
         let dist32 = u32::try_from(dist).map_err(|_| Error::InvariantViolated)?;
         let seed = seed_for(&self.prev, &mut walk.seed_idx, dist32);
         let start = walk.len_less.min(walk.len_greater).max(seed);
