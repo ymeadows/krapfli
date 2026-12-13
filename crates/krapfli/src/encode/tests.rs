@@ -16,10 +16,11 @@ use crate::context::ContextMode;
 use crate::distance::DistanceParams;
 use crate::encode::choose::{WORK_CODE_CAP, WORK_PER_BIT};
 use crate::encode::code_table::CodeTable;
+use crate::encode::plan::Kept;
 use crate::encode::plan::{Plan, Planner};
 use crate::encode::symbols::TypeOrder;
 use crate::encode::write::write_compressed;
-use crate::ir::{BlockSplit, Command, DistSymbol, PrefixCode};
+use crate::ir::{BlockSplit, BlockSwitchCodes, Command, DistSymbol, PrefixCode, PrefixCodes};
 use crate::prefix::work::Work;
 
 /// One insert-only command over two literal block types and two trees.
@@ -359,4 +360,98 @@ fn searched_tables_are_cached_per_histogram() {
     planner.best_table(&hist, 64, CodeEffort::Fast).unwrap();
     planner.best_table(&hist, 64, CodeEffort::Fast).unwrap();
     assert_eq!(planner.work.spent(), spent);
+}
+
+/// `abc` inserted, then `abcabc` copied from distance 3: every category codes something.
+fn copy_block() -> CompressedMetaBlock {
+    CompressedMetaBlock {
+        commands: vec![Command {
+            insert_len: 3,
+            copy_len: 6,
+            distance: 3,
+            dist_symbol: DistSymbol::Explicit,
+        }],
+        literals: b"abc".to_vec(),
+        distance_params: DistanceParams::default(),
+        literal_split: BlockSplit::single(3),
+        command_split: BlockSplit::single(1),
+        distance_split: BlockSplit::single(1),
+        context_modes: vec![ContextMode::Lsb6],
+        literal_context_map: vec![0; 64],
+        distance_context_map: vec![0; 4],
+        codes: None,
+    }
+}
+
+/// The prefix codes of `plan`, as an IR would store them.
+fn codes_of(plan: &Plan) -> PrefixCodes {
+    let side = |s: &Option<crate::encode::plan::SwitchSide>| {
+        s.as_ref().map(|s| BlockSwitchCodes {
+            types: s.types.code().clone(),
+            counts: s.counts.code().clone(),
+        })
+    };
+    let all = |t: &[CodeTable]| t.iter().map(|c| c.code().clone()).collect();
+    PrefixCodes {
+        literal_switch: side(&plan.switches[0]),
+        command_switch: side(&plan.switches[1]),
+        distance_switch: side(&plan.switches[2]),
+        literal: all(&plan.literal),
+        command: all(&plan.command),
+        distance: all(&plan.distance),
+    }
+}
+
+fn kept_from(mb: &CompressedMetaBlock, data: &[u8], codes: &PrefixCodes) -> Option<Plan> {
+    let mut planner = planner_over(mb, data);
+    planner.kept(Kept::Ir(codes), CodeEffort::Fast).unwrap()
+}
+
+#[test]
+fn kept_codes_must_code_every_category() {
+    let data = b"abcabcabc";
+    let mb = copy_block();
+    let mut planner = planner_over(&mb, data);
+    let plan = planner.built(CodeEffort::Fast, TypeOrder::Next).unwrap();
+    let good = codes_of(&plan);
+    let kept = kept_from(&mb, data, &good).unwrap();
+    assert_eq!(codes_of(&kept), good);
+    // Each category in turn gets a code that lacks a symbol it needs.
+    let mut bad = good.clone();
+    bad.literal[0] = PrefixCode::Single(b'z'.into());
+    assert!(kept_from(&mb, data, &bad).is_none(), "literal");
+    let mut bad = good.clone();
+    let used = match &good.command[0] {
+        PrefixCode::Single(s) => *s,
+        PrefixCode::Lengths(l) => u16::try_from(l.iter().position(|&x| x != 0).unwrap()).unwrap(),
+    };
+    bad.command[0] = PrefixCode::Single(if used == 0 { 1 } else { 0 });
+    assert!(kept_from(&mb, data, &bad).is_none(), "command");
+    let mut bad = good.clone();
+    bad.distance[0] = PrefixCode::Single(0);
+    assert!(kept_from(&mb, data, &bad).is_none(), "distance");
+}
+
+#[test]
+fn kept_switch_codes_must_both_be_valid() {
+    let data = sample();
+    let mb = two_tree_block(&data);
+    let mut planner = planner_over(&mb, &data);
+    let plan = planner.built(CodeEffort::Fast, TypeOrder::Next).unwrap();
+    let good = codes_of(&plan);
+    assert!(kept_from(&mb, &data, &good).is_some());
+    let side = good.literal_switch.clone().unwrap();
+    // Four type symbols for two block types, 26 count symbols: a code of the wrong size or
+    // with a Kraft sum other than one is rejected, whichever of the pair is wrong.
+    let bad_types = PrefixCode::Lengths(vec![1, 1, 1, 1]);
+    let bad_counts = PrefixCode::Lengths(vec![1; 26]);
+    for (types, counts) in [
+        (bad_types.clone(), side.counts.clone()),
+        (side.types.clone(), bad_counts.clone()),
+        (bad_types, bad_counts),
+    ] {
+        let mut codes = good.clone();
+        codes.literal_switch = Some(BlockSwitchCodes { types, counts });
+        assert!(kept_from(&mb, &data, &codes).is_none());
+    }
 }
