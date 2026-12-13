@@ -45,6 +45,9 @@ Security fixes are listed under a "Security" heading in plain language.
 
 ### Changed
 
+- Inputs up to 16 KiB get a faster dictionary index and a longer prefix code search. They
+  are about 0.17% smaller for about the same CPU, and the encoder fingerprint is now `out2`.
+
 - `--help` leads with examples, groups options, and fits in 60 lines. Running `krapfli` with no
   arguments prints a short usage with examples (still exit status 2).
 - Error messages say what to do next, for example
