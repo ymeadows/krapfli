@@ -322,6 +322,8 @@ fn chain(run: &Run<'_>, screened: &Stream, level: u32) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pipeline::test_util::{config, fresh, manual_seed};
+    use crate::seeds::{Role, Seed, SeedKind};
 
     fn stream() -> Arc<Stream> {
         Arc::new(Stream {
@@ -374,5 +376,79 @@ mod tests {
         assert_eq!(preset(7), BASIN_GROUP);
         assert_eq!(preset(100), 100);
         assert_eq!(preset(101), 1000);
+    }
+
+    fn slot_of(index: usize, group: u32, len: usize, optimize: bool) -> (Seed, Slot) {
+        let seed = Seed {
+            group,
+            optimize,
+            ..manual_seed(SeedKind::Builtin { lgwin: 16 }, Role::Extra)
+        };
+        let mut slot = Slot::new(index, &seed);
+        slot.raw = Some(vec![0; len]);
+        (seed, slot)
+    }
+
+    /// The indices `screened` lists for seeds given as (group, stream size).
+    fn screened_of(specs: &[(u32, usize)]) -> (Vec<usize>, Vec<Option<String>>) {
+        let (seeds, mut slots): (Vec<Seed>, Vec<Slot>) = specs
+            .iter()
+            .enumerate()
+            .map(|(i, &(group, len))| slot_of(i, group, len, true))
+            .unzip();
+        let cfg = config(b"", &seeds);
+        let run = fresh(&cfg);
+        let list = screened(&run, &mut slots);
+        (list, slots.into_iter().map(|s| s.report.note).collect())
+    }
+
+    #[test]
+    fn a_seed_is_screened_up_to_one_percent_above_the_smallest_of_its_groups() {
+        let (list, notes) = screened_of(&[(1, 10_000), (1, 10_100), (1, 10_101)]);
+        assert_eq!(list, [0, 1]);
+        assert_eq!(notes[0], None);
+        assert_eq!(notes[1], None);
+        assert_eq!(
+            notes[2].as_deref(),
+            Some("not optimized: seed stream more than 1% larger")
+        );
+        // Streams below 1000 bytes get no margin at all.
+        let (list, _) = screened_of(&[(1, 900), (1, 901)]);
+        assert_eq!(list, [0]);
+    }
+
+    #[test]
+    fn the_margin_is_measured_against_the_seeds_of_the_same_and_lower_groups() {
+        // A seed is not compared with a smaller stream of a higher group.
+        let (list, _) = screened_of(&[(1, 30_000), (5, 10_000)]);
+        assert_eq!(list, [0, 1]);
+        // Nor does it escape the comparison with a lower group.
+        let (list, _) = screened_of(&[(1, 20_000), (5, 30_000)]);
+        assert_eq!(list, [0]);
+        // Peers of the same group are compared.
+        let (list, _) = screened_of(&[(5, 10_000), (5, 10_150)]);
+        assert_eq!(list, [0]);
+        // A basin seed is screened whatever its size.
+        let (list, notes) = screened_of(&[(1, 10_000), (BASIN_GROUP, 90_000)]);
+        assert_eq!(list, [0, 1]);
+        assert_eq!(notes[1], None);
+    }
+
+    #[test]
+    fn seeds_without_a_stream_that_are_not_optimized_or_are_duplicates_are_not_screened() {
+        let (seeds, mut slots): (Vec<Seed>, Vec<Slot>) = [
+            slot_of(0, 1, 100, true),
+            slot_of(1, 1, 100, false),
+            slot_of(2, 1, 100, true),
+            slot_of(3, 1, 100, true),
+        ]
+        .into_iter()
+        .unzip();
+        slots[2].raw = None;
+        slots[3].report.duplicate_of = Some(0);
+        let cfg = config(b"", &seeds);
+        let run = fresh(&cfg);
+        assert_eq!(screened(&run, &mut slots), [0]);
+        assert_eq!(slots[3].report.note, None);
     }
 }
