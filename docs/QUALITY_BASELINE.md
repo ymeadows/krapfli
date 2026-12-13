@@ -100,6 +100,41 @@ encode/write.rs (97.52%). The glob list itself is a proposal and needs review.
 
 ## 3. Mutation testing (`cargo mutants`)
 
+### Latest runs (December 12 and 13, 2026)
+
+These supersede the sample table further down, which is kept as history. Command per crate, on an
+otherwise idle 10-core machine unless noted:
+
+```sh
+export CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 KRAPFLI_REF_FILTER=alice
+cargo mutants --package CRATE -j 8 --no-shuffle --timeout-multiplier 3 --output out-CRATE
+python3 scripts/check_mutants.py out-*/mutants.out/outcomes.json --warn-only --list-missed
+```
+
+| Crate | State of the run | Mutants | Caught | Missed | Timeout | Unviable | Score (timeouts as caught) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| krapfli-cli | complete, idle machine, after the CLI overhaul and the new tests | 877 | 715 | 56 | 3 | 103 | 92.76% |
+| krapfli | partial: 1,126 of 1,541 mutants, idle machine, after the new tests; the run was stopped by the host for low memory | 1,126 | 1,002 | 13 | 9 | 102 | 98.73% of those tested |
+| krapfli | complete, loaded machine, before the new tests | 1,541 | 1,105 | 299 | 11 | 126 | 78.87% |
+| krapfli-lz | complete, loaded machine, before the new tests | 189 | 151 | 4 | 8 | 26 | 97.55% |
+| krapfli-opt | no valid result | 2,252 | | | | | |
+
+Notes:
+
+- The krapfli-opt run on December 12 was stopped after about 9.5 hours on an overloaded machine with
+  18 missed and about 400 timeouts. The timeouts came from load, so no score is reported. Run it
+  through `.github/workflows/extended.yml` or on an idle machine.
+- Tests added on December 12 and 13 target the survivors of the earlier krapfli and krapfli-cli runs.
+  The sub-agents that wrote them judged 25 krapfli survivors and about 20 krapfli-cli survivors to
+  be equivalent mutants; their reasons are in the merge history (`f178998`, `477a50f`) and have not
+  been turned into reviewed exclusions in `.cargo/mutants.toml`.
+- The 56 krapfli-cli survivors are concentrated in the new batch and JSON reporting code
+  (`batch/mod.rs` 10, `batch/records.rs` 8), `fsio/mod.rs` (6), `error.rs` (4), and `seeds.rs` (4).
+- The critical-module threshold (95%) has not been evaluated on these runs: `check_mutants.py`
+  reported zero mutants in critical modules for the krapfli-cli run, and the krapfli run is partial.
+
+### Earlier samples (December 11, 2026)
+
 Commands (jobs 3, one cargo job and one test thread per mutant to stay within 3 cores):
 
 ```sh

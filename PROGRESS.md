@@ -94,10 +94,12 @@ Note: this file is a working log for the development session. Remove it, or move
   and the corpus (web split 1,986 of 1,986 verified; dev and heldout 174 of 177, because three
   Wikipedia pages no longer match their pinned hashes). Lost for good: snapshot 3 to 5 binaries
   (their encoder entries in `bench/encoders.toml` no longer run) and the three Wikipedia files.
-- The `krapfli-opt` mutation run was stopped after about 9.5 hours with partial results (18 missed,
-  about 400 timeouts caused by machine load). It needs a rerun on a quiet machine or in `extended.yml`.
-- Running: web benchmark with snapshot 7 (`krapfli7-e1`, `krapfli7-e5`, both baselines, 6 jobs),
-  log `scratchpad/web-e1e5.log`, results `bench/results/web-e1e5.json`.
+- Mutation scores are recorded in `docs/QUALITY_BASELINE.md` section 3. The rerun on the idle machine
+  finished `krapfli-cli` (92.76%) and 1,126 of 1,541 `krapfli` mutants (98.73% of those tested) before
+  the host stopped it for low memory at about 6:25 am. Do not restart it without the owner's say-so.
+  `krapfli-opt` has no valid score.
+- Web benchmark done and reported (`bench/reports/WEB.md`, E-008). Full `scripts/check.sh` passes
+  (`d85c3c0`).
 - CLI mutant tests merged (`477a50f`); its baseline was partial and used a reduced test set.
 - Merged on main: open source files and split workflows, default effort 5, integrations and guides,
   tests for the core mutation survivors, the web corpus split (1,986 files, 385 MB), the CLI overhaul
@@ -105,10 +107,9 @@ Note: this file is a working log for the development session. Remove it, or move
   performance round 2 (no unsafe code was added; nothing cleared the 5% bar for SIMD).
 - Internal working documents moved from the repository root to `docs/development/`. Rust comments
   still mention some of them by bare file name.
-- To do: report the web benchmark (per category and per size band), effort 10 on a sample, CPU
-  re-timing after the performance merge, record mutation scores in `docs/QUALITY_BASELINE.md`, rerun
-  `scripts/check.sh` in full, prune and rerun the `ir_build` fuzz corpus, note the shared match table
-  memory in the README.
+- To do: finish the mutation runs (rest of `krapfli`, `krapfli-lz`, all of `krapfli-opt`), prune and
+  rerun the `ir_build` fuzz corpus, note the shared match table memory in the README, turn reviewed
+  equivalent mutants into exclusions.
 
 ## Next
 
