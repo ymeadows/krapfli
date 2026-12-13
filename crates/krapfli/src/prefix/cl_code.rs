@@ -5,6 +5,7 @@
 //! backward from the last order position, so one table serves every `HSKIP`.
 
 use crate::checked;
+use crate::prefix::memo;
 use crate::tables::{CODE_LENGTH_ORDER, NUM_CODE_LENGTH_SYMBOLS};
 
 /// Bit counts of the fixed code for code length code lengths 0..=5.
@@ -54,6 +55,10 @@ type Suffix = Vec<[Cell; SUMS]>;
 /// every complete code with lengths at most 5, every `HSKIP`, and the
 /// one-symbol form. `None` if `hist` is empty.
 pub(crate) fn best_cl_code(hist: &[u32; NUM_CODE_LENGTH_SYMBOLS]) -> Option<ClCode> {
+    memo::cl_code(hist, best_cl_code_uncached)
+}
+
+fn best_cl_code_uncached(hist: &[u32; NUM_CODE_LENGTH_SYMBOLS]) -> Option<ClCode> {
     let used: Vec<usize> = (0..NUM_CODE_LENGTH_SYMBOLS)
         .filter(|&s| hist.get(s).is_some_and(|&h| h != 0))
         .collect();
