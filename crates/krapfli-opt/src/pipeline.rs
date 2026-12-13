@@ -14,7 +14,7 @@
 
 use crate::budget::Budget;
 use crate::checked;
-use crate::dict::DictIndex;
+use crate::dict::{DictIndex, DictTable};
 use crate::entropy::{exact_bits, optimize_entropy};
 use crate::meta::Stages;
 use crate::parse::{
@@ -247,6 +247,31 @@ fn parse_config(effort: &Effort, tier: &Tier, budget: &Budget) -> ParseConfig {
     }
 }
 
+/// Whether a meta-block is parsed more than once.
+fn several_parses(tier: &Tier, config: &ParseConfig) -> bool {
+    tier.rounds > 1 || tier.restarts > 0 || !tier.basins.is_empty() || config.iterations > 1
+}
+
+/// The dictionary references of every position of a meta-block of `len`
+/// bytes, found once for all its parses: only when it is parsed more than
+/// once and keeps its match table without a memory budget.
+fn dict_table<'a>(
+    ctx: &Ctx<'a>,
+    env: &MetaBlockEnv<'a>,
+    len: usize,
+    several: bool,
+) -> Result<Option<DictTable<'a>>, Error> {
+    if !several || !ctx.budget.keeps_dict_table(len) {
+        return Ok(None);
+    }
+    let end = env.start.saturating_add(len);
+    // The parser reads the data up to the end of the meta-block.
+    let Some(data) = env.data.get(..end) else {
+        return Ok(None);
+    };
+    DictTable::build(ctx.dict, data, env.start..end).map(Some)
+}
+
 /// Optimizes one meta-block and returns the distance cache at its end.
 pub(crate) fn optimize_block(
     mb: &mut CompressedMetaBlock,
@@ -262,16 +287,17 @@ pub(crate) fn optimize_block(
     } else {
         None
     };
+    let tier = tier::of(effort.level);
+    let config = parse_config(effort, &tier, ctx.budget);
+    let dict_table = dict_table(ctx, env, len, several_parses(&tier, &config))?;
     let inputs = SourcedInputs {
         start_cache,
         matches: table.as_ref().map_or(
             MatchSource::Finder(match_config(effort)),
             MatchSource::Table,
         ),
-        dict: Some(ctx.dict),
+        dict: Some(dict_table.as_ref().map_or(ctx.dict, |t| t)),
     };
-    let tier = tier::of(effort.level);
-    let config = parse_config(effort, &tier, ctx.budget);
     let step = Step {
         tier,
         entropy: tier::at(effort, tier.entropy_level),

@@ -8,7 +8,7 @@
 
 use super::cost::{entropy_bits, header_estimate};
 use super::engine::{Ctx, Layout, Source, tables, unit_hists};
-use super::kernel::dot_below;
+use super::kernel::best_below;
 use super::streams::FREE;
 use crate::checked;
 use crate::types::Error;
@@ -34,13 +34,8 @@ struct ModeScore {
 /// its cost). Costs are sums of non-negative terms, so a candidate whose
 /// partial sum reaches the incumbent is dropped early (same outcome).
 fn best_tree(syms: &[u32], counts: &[u32], table: &[f64], alphabet: usize) -> (usize, f64) {
-    let mut best = (0usize, f64::INFINITY);
-    for (t, tab) in checked::chunks_exact(table, alphabet.max(1)).enumerate() {
-        if let Some(c) = dot_below(syms, counts, tab, best.1) {
-            best = (t, c);
-        }
-    }
-    best
+    let candidates = checked::chunks_exact(table, alphabet.max(1)).enumerate();
+    best_below(syms, counts, candidates, (0, f64::INFINITY), 0.0)
 }
 
 fn score_mode(

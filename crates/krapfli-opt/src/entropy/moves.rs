@@ -5,7 +5,7 @@
 
 use super::cluster::{Units, compact, fill_empty, tree_hists};
 use super::cost::header_estimate_iter;
-use super::kernel::{Sparse, xlog};
+use super::kernel::{Sparse, Tables, xlog};
 use crate::checked;
 use crate::types::Error;
 use krapfli::tables::alphabet_bits;
@@ -51,6 +51,7 @@ impl Tree {
     /// Cost of this tree with the sparse row (`syms`, `counts`) added
     /// (`add`) or removed.
     fn cost_with(&self, syms: &[u32], counts: &[u32], add: bool) -> f64 {
+        let tables = Tables::get();
         let mut slog = self.slog;
         let mut moved = 0u64;
         let mut appeared = 0i32;
@@ -69,7 +70,7 @@ impl Tree {
             };
             appeared = appeared.saturating_add(i32::from(h == 0 && new != 0));
             vanished = vanished.saturating_add(i32::from(h != 0 && new == 0));
-            slog += xlog(new) - xlog(h);
+            slog += tables.xlog(new) - tables.xlog(h);
             moved = moved.saturating_add(c);
         }
         let total = if add {

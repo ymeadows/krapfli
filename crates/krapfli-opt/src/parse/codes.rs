@@ -120,6 +120,16 @@ pub(super) fn dictionary_bytes(word_len: u32, offset: u32) -> Option<Transformed
     transform::apply(word, id)
 }
 
+/// True when the dictionary reference `dm` produces exactly `data[abs..abs + dm.len]`.
+pub(crate) fn reproduces(data: &[u8], abs: usize, dm: &super::DictMatch) -> bool {
+    let Some(word) = dictionary_bytes(dm.copy_len, dm.word_offset) else {
+        return false;
+    };
+    let end = abs.saturating_add(usize::try_from(dm.len).unwrap_or(usize::MAX));
+    word.bytes().len() == usize::try_from(dm.len).unwrap_or(0)
+        && data.get(abs..end) == Some(word.bytes())
+}
+
 /// Number of bytes produced by a static dictionary reference, if it is valid.
 pub(super) fn dictionary_len(word_len: u32, offset: u32) -> Option<usize> {
     let (index, id) = split_offset(word_len, offset)?;

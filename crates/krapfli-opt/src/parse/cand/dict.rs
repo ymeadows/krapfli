@@ -2,7 +2,7 @@
 
 use super::Evaluator;
 use crate::parse::DictMatch;
-use crate::parse::codes::{copy_code, dictionary_bytes, distance_context};
+use crate::parse::codes::{copy_code, distance_context, reproduces};
 use crate::parse::graph::{Graph, KIND_DICT, Start};
 
 impl Evaluator<'_> {
@@ -10,9 +10,12 @@ impl Evaluator<'_> {
     /// the seed parse.
     pub(super) fn load_dictionary(&mut self) {
         self.dict.clear();
-        if let Some(m) = self.inp.dict {
-            m.matches_at(self.data, self.abs, &mut self.dict);
-        }
+        let checked = self
+            .inp
+            .dict
+            .is_some_and(|m| m.checked_matches_at(self.data, self.abs, &mut self.dict));
+        // References the matcher already checked against the data.
+        let trusted = if checked { self.dict.len() } else { 0 };
         let seeds = self.inp.seed_dict;
         while seeds.get(self.seed_at).is_some_and(|x| x.0 < self.s) {
             self.seed_at = self.seed_at.saturating_add(1);
@@ -30,7 +33,15 @@ impl Evaluator<'_> {
             k = k.saturating_add(1);
         }
         let mut dict = core::mem::take(&mut self.dict);
-        dict.retain(|dm| self.dict_valid(dm));
+        let mut k = 0usize;
+        dict.retain(|dm| {
+            k = k.saturating_add(1);
+            if k <= trusted {
+                self.dict_fits(dm)
+            } else {
+                self.dict_valid(dm)
+            }
+        });
         self.dict = dict;
     }
 
@@ -46,17 +57,12 @@ impl Evaluator<'_> {
 
     /// True when `dm` reproduces the data at the current position.
     fn dict_valid(&self, dm: &DictMatch) -> bool {
-        if dm.len == 0 || dm.len > self.avail {
-            return false;
-        }
-        let Some(word) = dictionary_bytes(dm.copy_len, dm.word_offset) else {
-            return false;
-        };
-        let end = self
-            .abs
-            .saturating_add(usize::try_from(dm.len).unwrap_or(usize::MAX));
-        word.bytes().len() == usize::try_from(dm.len).unwrap_or(0)
-            && self.data.get(self.abs..end) == Some(word.bytes())
+        self.dict_fits(dm) && reproduces(self.data, self.abs, dm)
+    }
+
+    /// True when `dm` is not empty and ends inside the segment.
+    fn dict_fits(&self, dm: &DictMatch) -> bool {
+        dm.len != 0 && dm.len <= self.avail
     }
 
     fn dict_one(&self, g: &mut Graph, starts: &[Start], dm: &DictMatch) {

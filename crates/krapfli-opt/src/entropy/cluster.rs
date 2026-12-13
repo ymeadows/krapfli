@@ -8,7 +8,7 @@
 //! the context map, whose cost falls with fewer trees.
 
 use super::cost::{bit_table, context_map_bits};
-use super::kernel::{Sparse, dot_below};
+use super::kernel::{Sparse, best_below, dot_below};
 use super::merge::add_into;
 pub(super) use super::merge::{MergeRule, merge_greedy};
 use crate::checked;
@@ -99,14 +99,10 @@ fn reassign_pass(
         }
         // Costs are sums of non-negative terms, so a partial sum past the
         // incumbent ends a candidate early with the same outcome.
-        for (t, table) in checked::chunks_exact(&tables, a).enumerate() {
-            if t == current {
-                continue;
-            }
-            if let Some(c) = dot_below(syms, counts, table, best.1 - 1e-9) {
-                best = (t, c);
-            }
-        }
+        let others = checked::chunks_exact(&tables, a)
+            .enumerate()
+            .filter(|&(t, _)| t != current);
+        best = best_below(syms, counts, others, best, 1e-9);
         if best.0 != current {
             *slot = u8::try_from(best.0).unwrap_or(*slot);
             moved = true;

@@ -47,6 +47,7 @@ pub use rebase::rebase_start_cache;
 pub use stream::reparse_stream;
 
 use crate::types::{Effort, Error, Outcome};
+pub(crate) use codes::reproduces;
 use krapfli::ir::CompressedMetaBlock;
 use krapfli::{MetaBlockEnv, SerializeOptions, meta_block_cost};
 use krapfli_lz::{Config, MatchTable, MatchWindow};
@@ -70,6 +71,15 @@ pub trait DictMatcher {
     /// `data[pos..pos + m.len]`. `data` ends at the end of the meta-block.
     /// References that do not reproduce the data are ignored by the parser.
     fn matches_at(&self, data: &[u8], pos: usize, out: &mut Vec<DictMatch>);
+
+    /// As [`Self::matches_at`], but may leave out references that do not
+    /// reproduce the data; returns true when every appended reference does
+    /// (the parser then does not check them again). The default appends what
+    /// [`Self::matches_at`] appends and returns false.
+    fn checked_matches_at(&self, data: &[u8], pos: usize, out: &mut Vec<DictMatch>) -> bool {
+        self.matches_at(data, pos, out);
+        false
+    }
 }
 
 /// Inputs of [`reparse`] besides the meta-block.
