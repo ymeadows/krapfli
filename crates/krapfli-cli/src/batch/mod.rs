@@ -9,6 +9,7 @@
 
 pub mod console;
 pub mod job;
+pub mod memory;
 pub mod plan;
 pub mod records;
 

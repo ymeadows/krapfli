@@ -257,6 +257,11 @@ and `docs/QUALITY_BASELINE.md`.
 - Without `--memory-limit` there is no overall memory cap. The 1 GiB caps bound the data, not the
   working set, which is many times larger. A tiny Brotli stream can expand to a gigabyte, so
   always pass `--memory-limit` when using `--recompress` on untrusted input.
+- `--memory-limit` is enforced by charging estimated sizes before allocating, not by measuring
+  the process. Allocator overhead and freed memory the system allocator keeps are not charged;
+  allow about 10% of the limit for them (see "Memory limit" in `docs/CLI.md`). Under a tight
+  limit the output can be larger than without one, and with `--jobs` it can depend on the
+  number of jobs, since each job gets an equal share.
 - Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
   better trade for most uses.
 - Mutation testing is complete for three crates, with scores in `docs/QUALITY_BASELINE.md` section 3. There is no complete run for `krapfli-opt`.

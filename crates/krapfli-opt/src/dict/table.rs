@@ -20,7 +20,10 @@ pub(crate) struct DictTable<'a> {
 }
 
 impl<'a> DictTable<'a> {
-    /// The references of `inner` at every position of `range` in `data`.
+    /// The references of `inner` at every position of `range` in `data`,
+    /// or `None` as soon as there are more than `max_matches` of them (the
+    /// table is a cache: without it the parser asks `inner` at every
+    /// position and finds the same references).
     ///
     /// # Errors
     /// [`Error::AllocationFailed`] if the rows cannot be stored.
@@ -28,7 +31,8 @@ impl<'a> DictTable<'a> {
         inner: &'a dyn DictMatcher,
         data: &'a [u8],
         range: Range<usize>,
-    ) -> Result<Self, Error> {
+        max_matches: usize,
+    ) -> Result<Option<Self>, Error> {
         let mut offsets = Vec::new();
         offsets
             .try_reserve_exact(range.len().saturating_add(1))
@@ -41,15 +45,18 @@ impl<'a> DictTable<'a> {
             row.clear();
             inner.matches_at(data, pos, &mut row);
             matches.extend(row.iter().filter(|m| reproduces(data, pos, m)));
+            if matches.len() > max_matches {
+                return Ok(None);
+            }
             offsets.push(u32::try_from(matches.len()).map_err(|_| Error::AllocationFailed)?);
         }
-        Ok(Self {
+        Ok(Some(Self {
             inner,
             data,
             start,
             offsets,
             matches,
-        })
+        }))
     }
 
     /// The stored references of `pos`, if `pos` is in the range.
@@ -95,7 +102,17 @@ mod tests {
     fn rows_match_the_index() {
         let index = DictIndex::shared().unwrap();
         let data = b"xx Hello, the world of the time and \xc2\xa0People. The end";
-        let table = DictTable::build(index, data, 3..40).unwrap();
+        let table = DictTable::build(index, data, 3..40, usize::MAX)
+            .unwrap()
+            .unwrap();
+        let all = table.matches.len();
+        assert!(all > 1);
+        assert!(DictTable::build(index, data, 3..40, all).unwrap().is_some());
+        assert!(
+            DictTable::build(index, data, 3..40, all - 1)
+                .unwrap()
+                .is_none()
+        );
         let other = data.to_vec();
         let seed = DictMatch {
             len: 1,

@@ -290,10 +290,31 @@ impl CostModel {
     }
 }
 
-/// Prefix sums of the literal cost over a range of relative positions.
+/// Prefix sums of the literal cost from an anchor position over a range of
+/// relative positions.
+///
+/// The sums are accumulated from the anchor (`root`) but only stored for the
+/// positions `lo..=hi`, so memory is bounded by the range even when the
+/// anchor lies far behind it (a parse segment whose root did not move). The
+/// stored values are bit for bit those of sums stored from the anchor on.
 pub(super) struct LiteralPrefix {
+    root: usize,
     lo: usize,
     sums: Vec<f64>,
+}
+
+/// Where [`LiteralPrefix::anchored`] stores and starts its sums.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PrefixSpan {
+    /// The anchor: `literals(root, p)` is the sum from here.
+    pub(super) root: usize,
+    /// First stored position (`root <= lo`).
+    pub(super) lo: usize,
+    /// Last stored position (`hi <= lay.n`).
+    pub(super) hi: usize,
+    /// The literal cost from `root` to `lo`, as an earlier prefix with the
+    /// same anchor accumulated it (0 when `root == lo`).
+    pub(super) base: f64,
 }
 
 impl LiteralPrefix {
@@ -304,27 +325,60 @@ impl LiteralPrefix {
         env: &MetaBlockEnv<'_>,
         (lo, hi): (usize, usize),
     ) -> Result<Self, Error> {
+        let span = PrefixSpan {
+            root: lo,
+            lo,
+            hi,
+            base: 0.0,
+        };
+        Self::anchored(model, lay, env, span)
+    }
+
+    /// The sums of `span`: from `span.root`, stored over `span.lo..=span.hi`.
+    pub(super) fn anchored(
+        model: &CostModel,
+        lay: &Layout,
+        env: &MetaBlockEnv<'_>,
+        span: PrefixSpan,
+    ) -> Result<Self, Error> {
+        if span.root > span.lo {
+            return Err(Error::InvariantViolated("literal anchor"));
+        }
         let types = lay
             .lit_type
-            .get(lo..hi)
+            .get(span.lo..span.hi)
             .ok_or(Error::InvariantViolated("literal range"))?;
         let mut sums = Vec::new();
         sums.try_reserve_exact(types.len().saturating_add(1))
             .map_err(|_| Error::AllocationFailed)?;
-        let mut acc = 0.0f64;
+        let mut acc = if span.root == span.lo { 0.0 } else { span.base };
         sums.push(acc);
-        for (p, &t) in (lo..).zip(types) {
+        for (p, &t) in (span.lo..).zip(types) {
             acc += model.literal_at(env, t, p);
             sums.push(acc);
         }
-        Ok(Self { lo, sums })
+        Ok(Self {
+            root: span.root,
+            lo: span.lo,
+            sums,
+        })
     }
 
-    /// Cost of the literals at relative positions `from..to` (inside the range).
+    /// The accumulated sum at `p`: from the anchor, or stored.
+    fn at(&self, p: usize) -> Option<f64> {
+        if p == self.root {
+            return Some(0.0);
+        }
+        p.checked_sub(self.lo)
+            .and_then(|k| self.sums.get(k))
+            .copied()
+    }
+
+    /// Cost of the literals at relative positions `from..to`; `from` and `to`
+    /// are the anchor or inside the stored range (infinite otherwise).
     pub(super) fn literals(&self, from: usize, to: usize) -> f64 {
-        let at = |p: usize| p.checked_sub(self.lo).and_then(|k| self.sums.get(k));
-        let a = at(from).copied().unwrap_or(f64::INFINITY);
-        let b = at(to).copied().unwrap_or(f64::INFINITY);
+        let a = self.at(from).unwrap_or(f64::INFINITY);
+        let b = self.at(to).unwrap_or(f64::INFINITY);
         if a.is_finite() { b - a } else { f64::INFINITY }
     }
 }

@@ -20,4 +20,5 @@ krapfli-lz = { path = "../krapfli-lz", version = "0.1.0" }
 
 [dev-dependencies]
 krapfli-cref = { path = "../krapfli-cref", version = "0.1.0" }
+krapfli-testalloc = { path = "../krapfli-testalloc" }
 proptest = { version = "1", default-features = false, features = ["std"] }

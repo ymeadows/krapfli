@@ -104,7 +104,7 @@ configuration file.
 | `--iterations N` | Passes of the top effort tier. |
 | `--threads N` | Threads per file (default: cores/jobs, max 8). Output never depends on the thread count. Default from KRAPFLI_THREADS. |
 | `--time-limit SECS` | Start no new work after SECS; keep the best. Checked between seeds, tiers, meta-blocks, rounds, and restarts. The output then depends on timing. |
-| `--memory-limit SIZE` | Memory budget per run, e.g. 512M or 2G. Larger inputs are refused, and each worker's parse graph and match tables are kept within its share. With --jobs the budget is split between jobs. Default from KRAPFLI_MEMORY_LIMIT. |
+| `--memory-limit SIZE` | Memory budget per run, e.g. 512M or 2G. Covers the data, the seed encoders, and every optimizer run; an input whose stock seed does not fit is refused, and optimization degrades to fit. The output may then differ from an unlimited run, but not with --threads. With --jobs the budget is split between jobs. Default from KRAPFLI_MEMORY_LIMIT. |
 | `--seed N` | Seed for randomized decisions (default 0). |
 | `--lgwin N` | Largest window size exponent, 10 to 24. |
 | `--recompress` | Treat inputs as Brotli streams to shrink. |
@@ -163,11 +163,48 @@ Several inputs, or `-r`, make a batch. `--jobs N` files are compressed at once a
 | both | as given | as given |
 
 A single file therefore runs exactly as before batches existed: one job using up to 8 threads.
-`--memory-limit` is split evenly between jobs. The compressed bytes never depend on `--jobs` or
-`--threads`. A failed file does not stop the batch; the exit status is 1 if any file failed.
+`--memory-limit` is split evenly between jobs. The compressed bytes never depend on `--threads`.
+They do not depend on `--jobs` either, except under a `--memory-limit` so tight that a job's
+share changes how much optimization fits (see [Memory limit](#memory-limit)). A failed file
+does not stop the batch; the exit status is 1 if any file failed.
 
 Results are reported in input order whatever the completion order, so output is the same from
 run to run.
+
+## Memory limit
+
+`--memory-limit SIZE` (or `KRAPFLI_MEMORY_LIMIT`) bounds the heap memory of each job (with
+`--jobs`, each job gets an equal share). krapfli charges every structure whose size depends on
+the input before allocating it, with estimates measured on worst-case inputs:
+
+1. What the job holds throughout: 32 MiB plus 12 bytes per input byte (the data, the seed
+   streams, the candidates, and the verification decode), plus the stream being recompressed.
+2. One slot per worker thread: the larger of the reference encoder's working set (16 bytes per
+   input byte) and one optimizer run's budget. The optimizer gets what it needs to work as
+   without a limit, or what remains after step 1 if that is less. Threads are lowered until the
+   slots fit.
+3. Inside an optimizer run, each meta-block is charged its parse and entropy working set (by
+   effort level), its match source (a kept match table, built with a cap on its matches, or the
+   sliding match finder), and its parse graph. What does not fit is reduced or skipped: fewer
+   labels per position, no kept match table, fewer entropy threads, a higher tier or the
+   meta-block structure stage left out, or the meta-block kept as it is. A run never aborts for
+   lack of budget; it keeps the best verified candidate.
+
+An input whose held bytes plus one encoder slot exceed the limit is refused before any work
+with error code `memory_limit` (exit status 1), since not even the stock `brotli -q 11` seed
+could be produced.
+
+Under a limit the output may be larger than without one, but it is deterministic: every
+decision depends only on the limit (per job), the input, and the options, never on `--threads`
+or timing.
+
+The estimates do not cover allocator overhead or freed memory that the system allocator keeps
+mapped. On macOS 26 (Apple Silicon) the measured peak memory footprint stayed below the limit
+on every input we tried, for example 94 MB for 4 MiB of zeros at `--memory-limit 256M` and
+238 MB for 3 MiB of zeros followed by 1 MiB of random bytes at the same limit, of which the
+Rust heap was 80 MB and the rest the reference encoder and freed blocks the allocator kept.
+Treat about 10% of the limit as the slack to allow for. Without `--memory-limit` there is no
+overall cap.
 
 ## What is printed where
 

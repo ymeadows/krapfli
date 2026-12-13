@@ -118,18 +118,47 @@ fn single_tiers_in_chain_order_equal_one_run() {
     assert_eq!(optimize_stream(&stream, &data, &effort).unwrap(), staged);
 }
 
-/// A small memory budget runs the match finder per parse instead of a table
-/// and still optimizes.
+/// A small memory budget (a few times the input's working set) still
+/// optimizes.
 #[test]
 fn a_small_memory_budget_still_optimizes() {
     let data = text(5, 30_000);
     let stream = reference(&data, 22);
     let options = Options {
-        memory_bytes: Some(64 << 10),
+        memory_bytes: Some(8 << 20),
         ..Options::default()
     };
     let effort = Effort { level: 1, seed: 0 };
     let out = optimize_stream_with_options(&stream, &data, &effort, &options).unwrap();
     assert_round_trip(&out.stream, &data);
     assert!(bits(&out.stream) < bits(&stream));
+}
+
+/// A budget too small for any parse keeps every meta-block as it is instead
+/// of failing or allocating past it; a larger one at a higher level skips
+/// only what does not fit.
+#[test]
+fn a_budget_too_small_for_any_parse_keeps_the_stream() {
+    let data = text(6, 70_000);
+    let stream = reference(&data, 22);
+    for level in [1, 10, 100] {
+        let options = Options {
+            memory_bytes: Some(64 << 10),
+            ..Options::default()
+        };
+        let effort = Effort { level, seed: 0 };
+        let out = optimize_stream_with_options(&stream, &data, &effort, &options).unwrap();
+        assert!(!out.stopped);
+        assert_eq!(out.stream, stream, "level {level}");
+    }
+    let tight = Options {
+        memory_bytes: Some(3 << 20),
+        ..Options::default()
+    };
+    let effort = Effort { level: 10, seed: 0 };
+    let out = optimize_stream_with_options(&stream, &data, &effort, &tight).unwrap();
+    assert_round_trip(&out.stream, &data);
+    assert!(bits(&out.stream) <= bits(&stream));
+    let again = optimize_stream_with_options(&stream, &data, &effort, &tight).unwrap();
+    assert_eq!(again.stream, out.stream, "deterministic under a budget");
 }

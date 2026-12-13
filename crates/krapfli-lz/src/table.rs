@@ -29,6 +29,22 @@ impl MatchTable {
     /// [`Error::InputTooLarge`] if the total number of matches exceeds `u32::MAX`, and
     /// any error from [`MatchFinder::new`] or the finder methods.
     pub fn build(data: &[u8], range: Range<usize>, config: Config) -> Result<Self, Error> {
+        Self::build_capped(data, range, config, usize::MAX)?.ok_or(Error::InputTooLarge)
+    }
+
+    /// As [`MatchTable::build`], but gives up and returns `Ok(None)` as soon as
+    /// more than `max_matches` matches would be stored, so the caller can
+    /// bound the table's memory before knowing how many matches the data has.
+    ///
+    /// # Errors
+    ///
+    /// As [`MatchTable::build`].
+    pub fn build_capped(
+        data: &[u8],
+        range: Range<usize>,
+        config: Config,
+        max_matches: usize,
+    ) -> Result<Option<Self>, Error> {
         if range.start > range.end || range.end > data.len() {
             return Err(Error::OutOfRange);
         }
@@ -45,16 +61,25 @@ impl MatchTable {
             .map_err(|_| Error::AllocationFailed)?;
         offsets.push(0);
         let mut matches = Vec::new();
+        if max_matches < usize::MAX {
+            // The whole allowance up front, so the vector never doubles past it.
+            matches
+                .try_reserve_exact(max_matches)
+                .map_err(|_| Error::AllocationFailed)?;
+        }
         for _ in range {
             finder.next_matches(&mut matches)?;
+            if matches.len() > max_matches {
+                return Ok(None);
+            }
             let end = u32::try_from(matches.len()).map_err(|_| Error::InputTooLarge)?;
             offsets.push(end);
         }
-        Ok(Self {
+        Ok(Some(Self {
             start: base.saturating_add(finder.position()).saturating_sub(count),
             offsets,
             matches,
-        })
+        }))
     }
 
     /// The positions covered.
@@ -137,6 +162,22 @@ mod tests {
         let empty = MatchTable::build(data, 9..9, Config::exact()).unwrap();
         assert_eq!(empty.range(), 9..9);
         assert_eq!(empty.total_matches(), 0);
+    }
+
+    #[test]
+    fn capped_build_gives_up_past_the_cap() {
+        let data = b"abcabcabcabcabcabc";
+        let full = MatchTable::build(data, 0..18, Config::exact()).unwrap();
+        let n = full.total_matches();
+        assert!(n > 2);
+        let same = MatchTable::build_capped(data, 0..18, Config::exact(), n).unwrap();
+        assert_eq!(same, Some(full));
+        let over = MatchTable::build_capped(data, 0..18, Config::exact(), n - 1).unwrap();
+        assert_eq!(over, None);
+        assert_eq!(
+            MatchTable::build_capped(data, 0..19, Config::exact(), 1),
+            Err(Error::OutOfRange)
+        );
     }
 
     #[test]

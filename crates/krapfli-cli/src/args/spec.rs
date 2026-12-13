@@ -179,8 +179,10 @@ pub const OPTIONS: &[OptSpec] = &[
         ),
     valued("--memory-limit", None, "SIZE", Group::Compression, "memory budget per run, e.g. 512M or 2G")
         .detail(
-            "Larger inputs are refused, and each worker's parse graph and match tables are \
-             kept within its share. With --jobs the budget is split between jobs.",
+            "Covers the data, the seed encoders, and every optimizer run; an input whose stock \
+             seed does not fit is refused, and optimization degrades to fit. The output may \
+             then differ from an unlimited run, but not with --threads. With --jobs the \
+             budget is split between jobs.",
         )
         .env("KRAPFLI_MEMORY_LIMIT"),
     valued("--seed", None, "N", Group::Compression, "seed for randomized decisions (default 0)"),

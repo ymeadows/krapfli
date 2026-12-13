@@ -17,7 +17,7 @@ use super::graph::{
     Graph, KIND_DICT, KIND_EXPLICIT, KIND_IMPLICIT, Label, NONE, ROOT, Start, StartQueue,
 };
 use super::layout::{Layout, window_max};
-use super::model::{CostModel, LiteralPrefix};
+use super::model::{CostModel, LiteralPrefix, PrefixSpan};
 use crate::types::Error;
 use krapfli::MetaBlockEnv;
 use krapfli::ir::{Command, DistSymbol};
@@ -55,6 +55,8 @@ struct Cursor {
     root: usize,
     first: usize,
     cache: [u32; 4],
+    /// Literal cost from `root` to `first` (0 when they are equal).
+    base: f64,
 }
 
 /// Runs the parse; returns the commands with their positions.
@@ -65,6 +67,7 @@ pub(super) fn run(inp: &DpInput<'_>, frontiers: &mut Frontiers<'_>) -> Result<Ve
         root: 0,
         first: 0,
         cache: inp.start_cache,
+        base: 0.0,
     };
     let seg_len = if inp.params.segment == 0 {
         n
@@ -75,7 +78,13 @@ pub(super) fn run(inp: &DpInput<'_>, frontiers: &mut Frontiers<'_>) -> Result<Ve
     loop {
         let limit = cur.first.saturating_add(seg_len);
         let hi = limit.saturating_add(overlap).min(n);
-        let prefix = LiteralPrefix::new(inp.model, inp.lay, &inp.env, (cur.root, hi))?;
+        let span = PrefixSpan {
+            root: cur.root,
+            lo: cur.first,
+            hi,
+            base: cur.base,
+        };
+        let prefix = LiteralPrefix::anchored(inp.model, inp.lay, &inp.env, span)?;
         let g = segment(inp, (frontiers, &prefix), cur, hi)?;
         if hi == n {
             plan.extend(finish(&g, inp, &prefix, cur)?);
@@ -271,6 +280,7 @@ fn commit(
         // No copy in reach: keep the root and evaluate the next positions.
         return Ok(Cursor {
             first: limit,
+            base: prefix.literals(cur.root, limit),
             ..cur
         });
     };
@@ -280,6 +290,7 @@ fn commit(
         root: end,
         first: end,
         cache: g.cache_of(last),
+        base: 0.0,
     })
 }
 

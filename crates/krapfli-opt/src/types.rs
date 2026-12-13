@@ -36,11 +36,13 @@ pub struct Options {
     /// When set (for example from an interrupt handler), stop as if the
     /// deadline had passed.
     pub cancel: Option<Arc<AtomicBool>>,
-    /// Memory budget in bytes for the parser graph and the match tables of
-    /// one meta-block (`None`: the built-in defaults, about 1 GiB of parse
-    /// graph and match tables for meta-blocks up to 1 MiB). Smaller budgets
-    /// lower the parser's labels per position and run the match finder per
-    /// parse instead of keeping a table.
+    /// Heap memory budget in bytes of the whole run (`None`: no limit, the
+    /// built-in defaults). Every structure whose size depends on the input
+    /// is charged before it is allocated; what does not fit is reduced or
+    /// skipped (fewer labels per position, the match finder per parse
+    /// instead of a kept table, fewer entropy threads, a meta-block or the
+    /// structure stage left as it is). See [`crate::memory_need`] for the
+    /// budget at which nothing is reduced, and [`crate::MEMORY_SLACK`].
     pub memory_bytes: Option<usize>,
     /// Run only the tier of the effort level, not the lower tiers first. The
     /// result is then not guaranteed to be no larger than a lower level's.

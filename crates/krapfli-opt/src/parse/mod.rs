@@ -215,6 +215,27 @@ pub fn build_match_table(
     Ok(MatchTable::build(data, env.start..end, config)?)
 }
 
+/// [`build_match_table`] that gives up (`Ok(None)`) as soon as the table
+/// would hold more than `max_matches` matches.
+///
+/// # Errors
+/// As [`build_match_table`].
+pub(crate) fn build_match_table_capped(
+    env: &MetaBlockEnv<'_>,
+    len: usize,
+    config: Config,
+    max_matches: usize,
+) -> Result<Option<MatchTable>, Error> {
+    let (data, config) = table_inputs(env, len, config)?;
+    let end = env.start.saturating_add(len);
+    Ok(MatchTable::build_capped(
+        data,
+        env.start..end,
+        config,
+        max_matches,
+    )?)
+}
+
 /// [`build_match_table`] through `cache` (the same table, built once while
 /// the cache holds it).
 ///
@@ -358,16 +379,23 @@ pub(crate) fn reparse_from(
     }
 }
 
-/// The number of labels per position that fits the memory budget.
-fn labels_within(cfg: &ParseConfig, n: usize) -> usize {
-    let span = if cfg.segment == 0 {
+/// Bytes of one label of the parse graph.
+pub(crate) const LABEL_BYTES: usize = core::mem::size_of::<graph::Label>();
+
+/// Positions of one parse segment of a meta-block of `n` bytes, with its
+/// lookahead (the whole meta-block without segments).
+pub(crate) fn segment_span(cfg: &ParseConfig, n: usize) -> usize {
+    if cfg.segment == 0 {
         n
     } else {
         n.min(cfg.segment.saturating_add(cfg.segment / 8))
-    };
-    let per_position = span
-        .saturating_add(1)
-        .saturating_mul(core::mem::size_of::<graph::Label>());
+    }
+}
+
+/// The number of labels per position that fits the memory budget.
+fn labels_within(cfg: &ParseConfig, n: usize) -> usize {
+    let span = segment_span(cfg, n);
+    let per_position = span.saturating_add(1).saturating_mul(LABEL_BYTES);
     let fit = cfg
         .label_memory
         .checked_div(per_position)
