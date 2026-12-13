@@ -210,4 +210,163 @@ mod tests {
         let filled = smooth_for_rle(&gaps).unwrap();
         assert_ne!(filled[10], 0);
     }
+
+    /// A direct transliteration of `BrotliOptimizeHuffmanCountsForRle` (Google Brotli
+    /// v1.2.1, `c/enc/entropy_encode.c`), kept in C style as an independent oracle.
+    fn reference(input: &[u32]) -> Option<Vec<u32>> {
+        let mut counts = input.to_vec();
+        let mut length = counts.len();
+        let nonzero_count = counts.iter().filter(|&&c| c != 0).count();
+        if nonzero_count < 16 {
+            return None;
+        }
+        while length != 0 && counts[length - 1] == 0 {
+            length -= 1;
+        }
+        if length == 0 {
+            return None;
+        }
+        let nonzeros = counts[..length].iter().filter(|&&c| c != 0).count();
+        let smallest = counts[..length].iter().copied().filter(|&c| c != 0).min().unwrap();
+        if smallest < 4 && length - nonzeros < 6 {
+            for i in 1..length - 1 {
+                if counts[i - 1] != 0 && counts[i] == 0 && counts[i + 1] != 0 {
+                    counts[i] = 1;
+                }
+            }
+        }
+        if nonzeros < 28 {
+            return Some(counts);
+        }
+        let mut good = vec![false; length];
+        let mut symbol = counts[0];
+        let mut step = 0usize;
+        for i in 0..=length {
+            if i == length || counts[i] != symbol {
+                if (symbol == 0 && step >= 5) || (symbol != 0 && step >= 7) {
+                    for k in 0..step {
+                        good[i - k - 1] = true;
+                    }
+                }
+                step = 1;
+                if i != length {
+                    symbol = counts[i];
+                }
+            } else {
+                step += 1;
+            }
+        }
+        let at = |c: &Vec<u32>, k: usize| u64::from(c.get(k).copied().unwrap_or(0));
+        let mut stride = 0u64;
+        let mut limit = 256 * (at(&counts, 0) + at(&counts, 1) + at(&counts, 2)) / 3 + 420;
+        let mut sum = 0u64;
+        for i in 0..=length {
+            let ends = i == length
+                || good[i]
+                || (i != 0 && good[i - 1])
+                || (256 * at(&counts, i))
+                    .wrapping_sub(limit)
+                    .wrapping_add(1240)
+                    >= 2 * 1240;
+            if ends {
+                if stride >= 4 || (stride >= 3 && sum == 0) {
+                    let mut count = (sum + stride / 2) / stride;
+                    if count == 0 {
+                        count = 1;
+                    }
+                    if sum == 0 {
+                        count = 0;
+                    }
+                    for k in 0..stride as usize {
+                        counts[i - k - 1] = count as u32;
+                    }
+                }
+                stride = 0;
+                sum = 0;
+                if i + 2 < length {
+                    limit = 256 * (at(&counts, i) + at(&counts, i + 1) + at(&counts, i + 2)) / 3
+                        + 420;
+                } else if i < length {
+                    limit = 256 * at(&counts, i);
+                } else {
+                    limit = 0;
+                }
+            }
+            stride += 1;
+            if i != length {
+                sum += at(&counts, i);
+                if stride >= 4 {
+                    limit = (256 * sum + stride / 2) / stride;
+                }
+                if stride == 4 {
+                    limit += 120;
+                }
+            }
+        }
+        Some(counts)
+    }
+
+    /// Histograms made of runs: zeros, near-equal counts, and steps, so that every branch of the
+    /// smoothing (isolated zeros, good runs, stride collapse and its limits) is reached.
+    fn structured(seed: &mut u64, len: usize) -> Vec<u32> {
+        let mut next = |m: u64| {
+            *seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (*seed >> 33) % m
+        };
+        let mut out = Vec::new();
+        while out.len() < len {
+            let run = next(14) as usize + 1;
+            let base = match next(5) {
+                0 => 0,
+                1 => next(4) as u32,
+                2 => 1 + next(8) as u32,
+                3 => 50 + next(50) as u32,
+                _ => 1000 + next(3000) as u32,
+            };
+            let jitter = [0u64, 1, 3, 12][next(4) as usize];
+            for _ in 0..run {
+                let j = if jitter == 0 { 0 } else { next(jitter) as u32 };
+                out.push(if base == 0 { 0 } else { base + j });
+            }
+        }
+        out.truncate(len);
+        out
+    }
+
+    #[test]
+    fn matches_the_reference_implementation() {
+        let mut seed = 0xC0FF_EE11u64;
+        let mut changed = 0;
+        let mut applied = 0;
+        for round in 0..3000 {
+            let len = [16usize, 24, 30, 40, 64, 100, 256][round % 7];
+            let counts = structured(&mut seed, len);
+            let want = reference(&counts);
+            let got = smooth_for_rle(&counts);
+            assert_eq!(got, want, "{counts:?}");
+            applied += usize::from(got.is_some());
+            changed += usize::from(got.as_deref().is_some_and(|g| g != counts.as_slice()));
+        }
+        assert!(applied > 500 && changed > 500, "{applied} {changed}");
+    }
+
+    #[test]
+    fn pinned_examples() {
+        // Fewer than 16 used symbols: untouched. All zero: untouched.
+        assert_eq!(smooth_for_rle(&[5; 15]), None);
+        // 16 used symbols with small counts and an isolated zero: the zero becomes one.
+        let mut c = vec![2u32; 20];
+        c[7] = 0;
+        let mut want = vec![2u32; 20];
+        want[7] = 1;
+        assert_eq!(smooth_for_rle(&c), Some(want));
+        // Two zeros in a row are not isolated.
+        c[8] = 0;
+        assert_eq!(smooth_for_rle(&c), Some(c.clone()));
+        // 28 used symbols with counts within tolerance collapse to their average.
+        let near: Vec<u32> = (0..32).map(|i| 1000 + i % 4).collect();
+        assert_eq!(smooth_for_rle(&near), Some(vec![1002; 32]));
+    }
 }
