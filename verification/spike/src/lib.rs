@@ -2,7 +2,7 @@
 //!
 //! Small, pure functions of the kind a Brotli encoder needs, written in the
 //! restricted style that Anneal (google/anneal, 0.2.0-alpha.18) can capture.
-//! See `../../VERIFICATION.md` for what is proven about each one.
+//! See `../../docs/development/VERIFICATION.md` for what is proven about each one.
 //!
 //! Style rules followed here (and recommended for krapfli's verifiable core):
 //! no `unsafe`, no dependencies, no generics, no closures, no iterators

@@ -1,10 +1,31 @@
 # Final adversarial audit of krapfli's published claims
 
+> **Status.** This audit describes the tree as of December 12, 2026. It is kept as written and is
+> not updated. Findings that were fixed afterwards (checked against `git log` and the current code):
+>
+> - Stdin overwrite guard (section 3b): fixed in `432b8f4`; the CLI now records the identity of
+>   standard input and refuses an output that is the same file.
+> - Signal handling and temp cleanup (section 3a): SIGINT and SIGTERM now remove temporary files
+>   (`crates/krapfli-cli/src/signals.rs`, added in `396b0ea`). SIGKILL or power loss can still leave
+>   a `.krapfli-*.tmp` file, and the README says so.
+> - Default effort (section 5, item 7): the default is now 5, not 10 (`--help` and
+>   `crates/krapfli-cli/src/args/spec.rs`).
+> - Held-out wording (section 1d) and the effort 1 window 22 wording (section 2d): the README was
+>   corrected in `432b8f4`. The held-out set itself is still not clean; the README says so.
+> - No memory cap without `--memory-limit` (section 4d): documented in the README and SECURITY.md;
+>   the default 1 GiB input and decoded-output caps are described there too. The default limits
+>   themselves were not changed.
+> - Mutation testing coverage (section 5, item 9): complete runs now exist for three crates, see
+>   `docs/QUALITY_BASELINE.md` section 3. There is still no complete run for `krapfli-opt`.
+>
+> Script and output paths under `/private/tmp` (now shown as `<scratch>`) were session scratch
+> files. They are not in the repository.
+
 Auditor: independent skeptical review, December 12, 2026. Binary under test: `target/release/krapfli`,
 which builds clean from the current tree (`cargo build --release -p krapfli-cli` was a no-op) and is
 byte-identical to `third_party/build/krapfli-snap5/krapfli` (`cmp` reports no difference). A copy
 was taken at the start so concurrent edits could not change it mid-run. Scripts and raw outputs
-are in `/private/tmp/claude-501/s/679239361894/scratchpad/audit/` (recompute.py, clean.py, run.py, analyze.py,
+are in `<scratch>/audit/` (recompute.py, clean.py, run.py, analyze.py,
 fsafety.sh, interrupt.py, fuzz.py, cpu.sh, main.tsv, det.tsv, fuzz1.tsv, cpu.txt). At most 6 CPU
 cores were used at once. Nothing under `crates/`, `bench/`, or `scripts/` was modified.
 

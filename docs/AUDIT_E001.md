@@ -1,7 +1,24 @@
 # Audit of experiment E-001 (krapfli versus Brotli quality 11)
 
+> **Status.** This audit describes the tree as of December 11, 2026 (snapshot 1 of the encoder). It
+> is kept as written and is not updated. Later changes that affect its findings:
+>
+> - Baseline label (finding 1): from E-002 on, the experiment log uses stock `brotli -q 11` (smallest
+>   covering window, capped at 24 bits) as the primary baseline and labels the 22-bit library
+>   default separately (`docs/development/EXPERIMENTS.md`).
+> - Effort 10 over the full set was later measured in E-002 and later experiments, so the "only
+>   sampled" caveat of finding 6 no longer applies.
+> - The default effort is now 5.
+> - Not rechecked against the current tree: finding 3 (7 bytes larger than stock on random inputs
+>   above 4 MiB) and finding 7 (22-bit window header on tiny inputs). Later work added a stock
+>   fallback and window derivation (`crates/krapfli-cli/src/window.rs`), which may have changed both.
+>   The README Limitations section lists the known remaining cases.
+>
+> Script and output paths under `/private/tmp` (now shown as `<scratch>`) were session scratch
+> files. They are not in the repository.
+
 Auditor: independent skeptical re-run, December 11, 2026. Scripts and raw outputs live in
-`/private/tmp/claude-501/s/679239361894/scratchpad/audit/` (comp.py, dec.js, dec.py, rs/, go/, edge.py, speed.js,
+`<scratch>/audit/` (comp.py, dec.js, dec.py, rs/, go/, edge.py, speed.js,
 tuned.py, comp.csv, e10.csv, edge.json). Nothing in `bench/` or krapfli's own decoder was used.
 
 ## Verdict: PARTIALLY CONFIRMED (the central size claim is confirmed; the labels and one secondary claim need correction)

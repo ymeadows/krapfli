@@ -22,6 +22,20 @@ description = "dropbox/rust-brotli 9.1.5 CLI, experimental quality 9.5 (fast, la
 cmd = "{root}/third_party/build/rust-brotli/bin/brotli -c -q9.5x -w22 {in} {out}"
 description = "dropbox/rust-brotli 9.1.5 CLI, experimental quality 9.5x"
 
+# HISTORICAL SNAPSHOTS. The binaries for snapshots 1 to 5 no longer exist under third_party/build
+# (only krapfli-snap6, krapfli-snap7, and ref remain). Their entries below are kept because
+# bench/results/ and docs/development/EXPERIMENTS.md refer to them by name. To rerun one, rebuild
+# it from its commit with `scripts/build_snapshot.sh COMMIT NAME`, which writes
+# third_party/build/NAME/krapfli. Snapshot 1 was a bare file (third_party/build/krapfli-snap1), so
+# its cmd paths need the extra `/krapfli` component after a rebuild.
+#   snapshot 1: 9384c3c  Finish entropy-stage optimizer and register krapfli in the benchmark harness
+#   snapshot 2: e96d202  Add header-aware prefix code search and exact header encodings
+#   snapshot 3: 36e4b7c  Recalibrate effort tiers, derive and dedupe seeds, enforce budgets
+#   snapshot 4: e481bef  Add basin seed, literal clustering from scratch, and piece splits
+#   snapshot 5: 48a7d25  Stop lower-group finalists at their own tier
+# Still present: snapshot 6 (aea09e6, Build releases with full link-time optimization) and
+# snapshot 7 (bf3b089, Merge the second round of performance work).
+
 # Template for this project's own Rust encoder once it exists:
 # [encoders.krapfli-dev]
 # cmd = "{root}/third_party/build/krapfli-snap1 {in} -o {out}"
@@ -31,15 +45,15 @@ description = "dropbox/rust-brotli 9.1.5 CLI, experimental quality 9.5x"
 # its gain over ref-q11 is purely algorithmic. Higher efforts add seeds with other windows.
 [encoders.krapfli-e1]
 cmd = "{root}/third_party/build/krapfli-snap1 --effort 1 --threads 1 --force -o {out} {in}"
-description = "krapfli working tree, effort 1, single q11 lgwin 22 seed (frozen snapshot, predates the stock CLI baseline)"
+description = "HISTORICAL (binary no longer built, commit 9384c3c): krapfli working tree, effort 1, single q11 lgwin 22 seed (frozen snapshot, predates the stock CLI baseline)"
 
 [encoders.krapfli-e10]
 cmd = "{root}/third_party/build/krapfli-snap1 --effort 10 --threads 1 --force -o {out} {in}"
-description = "krapfli working tree, effort 10"
+description = "HISTORICAL (binary no longer built, commit 9384c3c): krapfli working tree, effort 10"
 
 [encoders.krapfli-e10-w22]
 cmd = "{root}/third_party/build/krapfli-snap1 --effort 10 --lgwin 22 --threads 1 --force -o {out} {in}"
-description = "krapfli working tree, effort 10, windows capped at 22 bits"
+description = "HISTORICAL (binary no longer built, commit 9384c3c): krapfli working tree, effort 10, windows capped at 22 bits"
 
 # Working-tree build (cargo build --release -p krapfli-cli). Seed 0 is the stock `brotli -q 11`
 # command line (size-derived window, size hint), so it is never larger than ref-q11-cli.
@@ -55,41 +69,41 @@ description = "krapfli release build from the working tree, effort 10"
 # meta-block stage, header-aware prefix codes.
 [encoders.krapfli2-e1]
 cmd = "{root}/third_party/build/krapfli-snap2/krapfli --effort 1 --threads 1 --force -o {out} {in}"
-description = "krapfli snapshot 2, effort 1"
+description = "HISTORICAL (binary no longer built, commit e96d202): krapfli snapshot 2, effort 1"
 
 [encoders.krapfli2-e10]
 cmd = "{root}/third_party/build/krapfli-snap2/krapfli --effort 10 --threads 1 --force -o {out} {in}"
-description = "krapfli snapshot 2, effort 10"
+description = "HISTORICAL (binary no longer built, commit e96d202): krapfli snapshot 2, effort 10"
 
 # Third frozen snapshot: recalibrated chained effort tiers, bounded prefix search,
 # faster parser, sliding match window.
 [encoders.krapfli3-e1]
 cmd = "{root}/third_party/build/krapfli-snap3/krapfli --effort 1 --threads 1 --force -o {out} {in}"
-description = "krapfli snapshot 3, effort 1"
+description = "HISTORICAL (binary no longer built, commit 36e4b7c): krapfli snapshot 3, effort 1"
 
 [encoders.krapfli3-e5]
 cmd = "{root}/third_party/build/krapfli-snap3/krapfli --effort 5 --threads 1 --force -o {out} {in}"
-description = "krapfli snapshot 3, effort 5"
+description = "HISTORICAL (binary no longer built, commit 36e4b7c): krapfli snapshot 3, effort 5"
 
 [encoders.krapfli3-e10]
 cmd = "{root}/third_party/build/krapfli-snap3/krapfli --effort 10 --threads 1 --force -o {out} {in}"
-description = "krapfli snapshot 3, effort 10"
+description = "HISTORICAL (binary no longer built, commit 36e4b7c): krapfli snapshot 3, effort 10"
 
 [encoders.krapfli4-e1]
 cmd = "{root}/third_party/build/krapfli-snap4/krapfli --effort 1 --threads 1 --force -o {out} {in}"
-description = "krapfli snapshot 4 (commit e481bef), effort 1"
+description = "HISTORICAL (binary no longer built, commit e481bef): krapfli snapshot 4 (commit e481bef), effort 1"
 
 [encoders.krapfli4-e5]
 cmd = "{root}/third_party/build/krapfli-snap4/krapfli --effort 5 --threads 1 --force -o {out} {in}"
-description = "krapfli snapshot 4, effort 5"
+description = "HISTORICAL (binary no longer built, commit e481bef): krapfli snapshot 4, effort 5"
 
 [encoders.krapfli4-e10]
 cmd = "{root}/third_party/build/krapfli-snap4/krapfli --effort 10 --threads 1 --force -o {out} {in}"
-description = "krapfli snapshot 4, effort 10"
+description = "HISTORICAL (binary no longer built, commit e481bef): krapfli snapshot 4, effort 10"
 
 [encoders.krapfli5-e10]
 cmd = "{root}/third_party/build/krapfli-snap5/krapfli --effort 10 --threads 1 --force -o {out} {in}"
-description = "krapfli snapshot 5, effort 10 (efforts 1 and 5 are the same as snapshot 4)"
+description = "HISTORICAL (binary no longer built, commit 48a7d25): krapfli snapshot 5, effort 10 (efforts 1 and 5 are the same as snapshot 4)"
 
 [encoders.krapfli6-e1]
 cmd = "{root}/third_party/build/krapfli-snap6/krapfli --effort 1 --threads 1 --force -o {out} {in}"

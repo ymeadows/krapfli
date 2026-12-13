@@ -26,6 +26,16 @@ console.log(formatSummary(await compressDirectory('dist', { effort: 5 })));
 `krapfli-dir` takes the options in [integrations/node/README.md](../../integrations/node/README.md).
 It exits 1 on failure, so `&&` chains stop the build.
 
+## Rspack, Rsbuild, Parcel, Bun, and Gulp
+
+There is no krapfli plugin for these tools. Run the build, then compress its output directory
+as a post-build step, either with `krapfli -r --if-smaller --force DIR` (see the next section) or
+with `krapfli-dir DIR` from an npm script, a Gulp task, or a Bun script. For example, in
+`package.json`: `"build": "rsbuild build && krapfli-dir dist"`. The webpack plugin in this
+repository has not been tested with Rspack, so do not assume it works there even though Rspack
+aims to be webpack-compatible. None of these tools has been tried with krapfli in this repository;
+the post-build commands themselves do not depend on the build tool.
+
 ## Plain shell recipes
 
 The simplest recipe needs no wrapper. krapfli walks the directory itself, compresses files in

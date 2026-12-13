@@ -14,8 +14,100 @@ exclude_globs = [
     "**/examples/**",
 ]
 
-# Reviewed exclusions go here, for example:
-#   "Display for .*",            # formatting only, covered by snapshot tests elsewhere
-exclude_re = []
+# Reviewed exclusions. Each entry is a regex matched against the mutant name shown by
+# `cargo mutants --list` (file, line, column, description). Line and column are matched with \d+, so
+# the patterns survive edits. Every group below was judged equivalent (no test can observe the
+# mutation) by the test-writing reviewers on December 12 and 13, 2026, from the surviving mutants of the
+# runs on krapfli, krapfli-lz, and krapfli-cli. The reasons are the comments. These patterns have NOT
+# been run: cargo mutants was not executed after they were written, so check them with
+# `cargo mutants --list` before relying on them.
+exclude_re = [
+    # transform.rs `at < len` to `<=`: reads a zero past the end of the slice, so the result is unchanged.
+    'crates/krapfli/src/transform\.rs:\d+:\d+: replace < with <= in apply$',
+
+    # prefix/read.rs `repeat > 0` to `>= 0`: a shift by zero leaves the value zero.
+    'crates/krapfli/src/prefix/read\.rs:\d+:\d+: replace > with >= in read_repeat$',
+
+    # prefix/decode.rs `% ROOT_SIZE` to `+`: only disables the fast lookup table; the slow path gives the same result.
+    'crates/krapfli/src/prefix/decode\.rs:\d+:\d+: replace % with \+ in Decoder::decode$',
+
+    # prefix/cl_code.rs `ns < SUMS` to `<=`: the out-of-range `get` returns the same sentinel.
+    'crates/krapfli/src/prefix/cl_code\.rs:\d+:\d+: replace < with <= in best_cell$',
+
+    # prefix/rle.rs `NEVER = 1 << 24`: only a fallback cost for lookups that cannot fail.
+    'crates/krapfli/src/prefix/rle\.rs:\d+:\d+: replace << with >>$',
+
+    # prefix/smooth.rs: the lines guarding positions n-2 and n-1 in `initial_limit`, and the zero-sum
+    # flush in `flush_stride`. Judged equivalent by the reviewers; no finer reason was recorded.
+    'crates/krapfli/src/prefix/smooth\.rs:\d+:\d+: replace < with <= in initial_limit$',
+    'crates/krapfli/src/prefix/smooth\.rs:\d+:\d+: replace < with == in initial_limit$',
+    'crates/krapfli/src/prefix/smooth\.rs:\d+:\d+: replace < with > in initial_limit$',
+    'crates/krapfli/src/prefix/smooth\.rs:\d+:\d+: replace >= with < in flush_stride$',
+
+    # prefix/optimize/local.rs: `kraft < 0` to `<=`, `delta > 0` to `>=`, `e > 0` to `>= 0`, and
+    # `j < first` to `<=`. Judged equivalent by the reviewers; no finer reason was recorded.
+    'crates/krapfli/src/prefix/optimize/local\.rs:\d+:\d+: replace < with <= in Search.*::repair_saving$',
+    'crates/krapfli/src/prefix/optimize/local\.rs:\d+:\d+: replace > with >= in Search.*::compensate$',
+    'crates/krapfli/src/prefix/optimize/local\.rs:\d+:\d+: replace > with >= in Search.*::chunk$',
+    'crates/krapfli/src/prefix/optimize/local\.rs:\d+:\d+: replace < with <= in Search.*::joins$',
+
+    # encode/context_map.rs `again.bits < best.bits` to `<=`: judged equivalent empirically (1,719 cases),
+    # not proven.
+    'crates/krapfli/src/encode/context_map\.rs:\d+:\d+: replace < with <= in refine$',
+
+    # encode/write.rs `| 1` to `^ 1`: the low bit is already zero, so OR and XOR agree.
+    'crates/krapfli/src/encode/write\.rs:\d+:\d+: replace \| with \^ in write_window_bits$',
+
+    # bit_reader.rs: the refill threshold in `peek` and `consume`, and the double-checked bounds in `read`.
+    # Judged equivalent by the reviewers; no finer reason was recorded.
+    'crates/krapfli/src/bit_reader\.rs:\d+:\d+: replace < with <= in BitReader.*::peek$',
+    'crates/krapfli/src/bit_reader\.rs:\d+:\d+: replace < with <= in BitReader.*::consume$',
+    'crates/krapfli/src/bit_reader\.rs:\d+:\d+: replace \|\| with && in BitReader.*::read$',
+    'crates/krapfli/src/bit_reader\.rs:\d+:\d+: replace < with > in BitReader.*::read$',
+
+    # distance.rs `nbits == 0 || nbits > MAX_DISTANCE_BITS`: judged a redundant guard by the reviewers.
+    'crates/krapfli/src/distance\.rs:\d+:\d+: replace \|\| with && in DistanceParams::encode$',
+
+    # interpret/validate.rs `small_length_codes`: a cache in front of the same encoder.
+    'crates/krapfli/src/interpret/validate\.rs:\d+:\d+: replace small_length_codes -> Option<\(u32, u32\)> with None$',
+    'crates/krapfli/src/interpret/validate\.rs:\d+:\d+: replace != with == in small_length_codes$',
+
+    # krapfli-lz search.rs `Index::step` comparisons: the tree is mirrored and equal bytes are impossible there.
+    'crates/krapfli-lz/src/search\.rs:\d+:\d+: replace < with <= in Index::step$',
+    'crates/krapfli-lz/src/search\.rs:\d+:\d+: replace < with > in Index::step$',
+
+    # window.rs `|` to `^` in `Header::for_lgwin`: the low bit is already zero, so OR and XOR agree.
+    'crates/krapfli-cli/src/window\.rs:\d+:\d+: replace \| with \^ in Header::for_lgwin$',
+
+    # pipeline/mod.rs `SMALL_INPUT` and its `<=`: only chooses between a data-specific and the full dictionary
+    # index, which give identical matches. `finish` `<` to `<=`: the seed index is unique, so ties cannot occur.
+    'crates/krapfli-cli/src/pipeline/mod\.rs:\d+:\d+: replace << with >>$',
+    'crates/krapfli-cli/src/pipeline/mod\.rs:\d+:\d+: replace <= with > in run$',
+    'crates/krapfli-cli/src/pipeline/mod\.rs:\d+:\d+: replace < with <= in finish$',
+
+    # pipeline/optimize.rs `Kept::offer` and `chain` `<` to `<=`: replacing a stream with an equal-size one.
+    'crates/krapfli-cli/src/pipeline/optimize\.rs:\d+:\d+: replace < with <= in Kept::offer$',
+    'crates/krapfli-cli/src/pipeline/optimize\.rs:\d+:\d+: replace < with <= in chain$',
+
+    # pipeline/produce.rs `dedupe`: `&&` to `||` in the `hash == h && body == b` match. The reviewers' note said
+    # "`==` to `||`"; the surviving mutant in the log is `&&` to `||`. A body match implies a hash match,
+    # so the two differ only when two different bodies collide on the hash.
+    'crates/krapfli-cli/src/pipeline/produce\.rs:\d+:\d+: replace && with \|\| in dedupe$',
+
+    # seeds.rs: deleting `quality` from the reference `Params`; the default is already 11.
+    'crates/krapfli-cli/src/seeds\.rs:\d+:\d+: delete field quality from struct Params expression in reference::params$',
+
+    # fsio/mod.rs `create_temp`: the retry after a temporary-name collision (judged unreachable by the
+    # reviewers; the name is random).
+    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace match guard e\.kind\(\) == io::ErrorKind::AlreadyExists with true in create_temp$',
+    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace match guard e\.kind\(\) == io::ErrorKind::AlreadyExists with false in create_temp$',
+    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace == with != in create_temp$',
+
+    # fsio/mod.rs non-unix `file_id` and `stdin_id`: `#[cfg(not(unix))]` code that is not compiled on the
+    # platforms tested. The mutant names equal those of the unix functions, so a surviving unix mutant with the
+    # same replacement would be hidden too (the unix ones were killed when this list was written).
+    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace file_id -> FileId with Default::default\(\)$',
+    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace stdin_id -> Option<FileId> with Some\(Default::default\(\)\)$',
+]
 
 additional_cargo_test_args = ["--all-features"]

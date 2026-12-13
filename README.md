@@ -178,7 +178,7 @@ Caveats found by the adversarial audit in `docs/AUDIT_FINAL.md`:
   held-out medians were 1.40%, 1.76%, and 1.92% at efforts 1, 5, and 10 in the audit's
   recomputation (against 1.42%, 1.82%, and 1.98% for the full set in that run).
 - Effort 10 was not benchmarked on files above 4 MiB, and efforts 100 and 1000 have no
-  published measurements.
+  corpus-wide measurements (`docs/development/EXPERIMENTS.md` E-004 has per-file gains only).
 - Large inputs are slow and memory hungry. At effort 5 a 51 MB file took about 15 minutes and
   1.2 GB. At effort 10 a 1.4 MB WebAssembly file took about 4 minutes. Median peak memory is
   3 to 5 times that of stock `brotli -q 11`.
@@ -250,11 +250,15 @@ and `docs/QUALITY_BASELINE.md`.
   (SIGKILL) or a power loss during the final write can still leave it behind.
 - Peak memory is several times that of stock `brotli -q 11`. On single meta-block inputs one match
   table (up to 256 MiB) is kept and shared between optimizer passes when the memory budget allows.
-- Without `--memory-limit` there is no overall memory cap. A tiny Brotli stream can expand to
-  gigabytes, so always pass `--memory-limit` when using `--recompress` on untrusted input.
+- By default krapfli refuses an input file (or standard input) larger than 1 GiB, and with
+  `--recompress` a Brotli stream that would decode to more than 1 GiB. `--memory-limit` can lower
+  these caps but never raise them above 1 GiB.
+- Without `--memory-limit` there is no overall memory cap. The 1 GiB caps bound the data, not the
+  working set, which is many times larger. A tiny Brotli stream can expand to a gigabyte, so
+  always pass `--memory-limit` when using `--recompress` on untrusted input.
 - Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
   better trade for most uses.
-- Mutation testing has been run on only part of the code. See `docs/QUALITY_BASELINE.md`.
+- Mutation testing is complete for three crates, with scores in `docs/QUALITY_BASELINE.md` section 3. There is no complete run for `krapfli-opt`.
 - The workflows in `.github/workflows/` have been linted but have not yet run on a hosted runner.
 
 ## Contributing

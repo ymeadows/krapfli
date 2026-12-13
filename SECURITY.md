@@ -75,8 +75,8 @@ These are goals backed by enforced rules and tests, not guarantees. Each is deri
 
 Memory safety and control flow
 
-- All krapfli crates carry `#![forbid(unsafe_code)]`. The single permitted exception is the isolated, optional component that calls the unmodified Google C encoder (a subprocess or dedicated crate). It is built and tested separately, never links the C decoder, and krapfli works without it.
-- No panic on any input in library code. Panics are treated as bugs. At the process boundary, a panic in a search worker is contained and the best already validated candidate, or a clean error, is returned. No panic unwinds across an FFI boundary.
+- All krapfli crates carry `#![forbid(unsafe_code)]`. The single permitted exception is the isolated, optional `krapfli-cref` crate, which calls the unmodified Google C encoder through a thin FFI wrapper (`crates/krapfli-cref/src/ffi.rs`). It is a dedicated crate, never links the C decoder, and krapfli works without it (build the CLI with `--no-default-features`).
+- No panic on any input in library code. Panics are treated as bugs. At the process boundary, a panic in a search worker is caught when the worker thread is joined and turned into an error (`RunError::Worker`, see `crates/krapfli-cli/src/pipeline/workers.rs`). The affected run fails and no output is written; krapfli does not return a partial or best-so-far result after a worker panic. No panic unwinds across an FFI boundary.
 - No discarded `Result`. Errors are typed. A decoder that has failed stays failed and keeps reporting the same error.
 - Status values that mean different things are different types. "Need more input" and "invalid stream" are never the same value. (This is the root cause class of CVE-2026-111497.)
 
@@ -87,9 +87,11 @@ Arithmetic
 Resource limits
 
 - Every decoder run (recompression input and verification of our own output) enforces an explicit maximum output size, a work budget, a window size limit, and a memory budget, and rejects streams that exceed them. Verification of our own output allows at most the original input length.
+- Default limits (the same numbers as in the README Limitations section): the CLI refuses an input file or standard input larger than 1 GiB (`input_too_large`), and with `--recompress` it refuses a Brotli stream whose decoded output would exceed 1 GiB (reported as an invalid or oversized stream). The constant is `Limits::DEFAULT_MAX_OUTPUT` (`1 << 30`), applied as `read_cap` and `output_cap` in `crates/krapfli-cli/src/batch/job.rs`. `--memory-limit` lowers the input cap to that value (if smaller than 1 GiB) and the decoded-output cap to one 64th of it; it never raises either above 1 GiB. The decoder memory budget defaults to 4 GiB (`Limits::DEFAULT_MAX_MEMORY`).
+- Without `--memory-limit` there is no overall memory cap for a whole run. The 1 GiB input and output caps bound the data, but the encoder's working set is many times larger than the input.
 - Large-window (non-standard) Brotli streams are rejected by default.
 - Allocations sized from untrusted data use fallible allocation under the configured memory limit.
-- Search loops terminate within the configured iteration, time, and memory budgets, and always retain the best validated candidate.
+- Search loops terminate within the configured iteration, time, and memory budgets, and retain the best validated candidate while they run. (A worker panic is the exception: see above.)
 
 Output correctness
 
@@ -113,7 +115,7 @@ We want these to be explicit.
 - Memory safety of Rust code does not prevent denial of service. A panic, a stack overflow, an out-of-memory condition, or a very long search is still an availability problem, and we treat them as vulnerabilities when an attacker can trigger them within the configured limits.
 - Allocation limits are budgets krapfli enforces. We do not rely on allocation failure, because operating systems may overcommit memory.
 - Determinism holds for a fixed seed and a fixed deterministic budget (iteration counts). Wall-clock time limits make the amount of work, and therefore the output, depend on machine speed.
-- The optional C baseline component processes untrusted input in C. A vulnerability there is in scope for krapfli's advisory process, and we mitigate it by running it in a separate process with resource limits, by pinning and hash-verifying the vendored source, and by validating its output. Upstream encoder bugs may not be fixable by us, and we will track and report them upstream.
+- The optional C baseline component processes untrusted input in C. A vulnerability there is in scope for krapfli's advisory process, and it is statically linked and runs in the krapfli process, with no separate process and no resource limits of its own. We mitigate it by pinning and hash-verifying the vendored source and by validating every candidate with the independent decoder before it is written. It is part of the default CLI build (the `cref` feature); `--no-default-features` removes it. Upstream encoder bugs may not be fixable by us, and we will track and report them upstream.
 - Supply-chain controls reduce but do not eliminate risk from dependencies.
 
 ## Severity guidance
@@ -131,10 +133,11 @@ Any panic reachable from untrusted input within the configured limits is at leas
 
 ## Our development practices (summary)
 
-- Continuous fuzzing with separate targets for the encoder, the recompression decoder, and the CLI argument and I/O layer, plus an OSS-Fuzz integration prepared for when the project is public. Any panic, hang, or out-of-memory result is a failure.
+- Fuzzing with separate targets for the encoder, the recompression decoder, and the CLI argument and I/O layer. Pull requests run a 60 second smoke run per target (`.github/workflows/ci.yml`); `.github/workflows/extended.yml` runs longer sessions when started by hand. Any panic, hang, or out-of-memory result is a failure. There is no continuous fuzzing service and no OSS-Fuzz integration yet.
 - Strict lints in CI: denied `unwrap`, `expect`, `panic`, `indexing_slicing`, unchecked arithmetic, and truncating casts, plus a canary job that confirms the lints still fire.
-- Dependency policy: minimal dependencies, pinned and committed `Cargo.lock`, `cargo deny` and `cargo audit` with zero unresolved findings, `cargo vet` audit records, no build scripts or procedural macros that download or execute external content, and review of every dependency feature that enables `unsafe` code.
-- Release artifacts carry provenance attestations and a software bill of materials. GitHub Actions are pinned by commit hash and run with minimal permissions.
+- Dependency policy: minimal dependencies, pinned and committed `Cargo.lock`, `cargo deny` and `cargo audit` in CI (`deny.toml`, `scripts/check.sh`), no build scripts or procedural macros that download or execute external content, and review of every dependency feature that enables `unsafe` code.
+- GitHub Actions are pinned by commit hash and run with minimal permissions. Release archives are published with SHA-256 checksum files (`.github/workflows/release.yml`).
+- Not yet done: `cargo vet` audit records, release provenance attestations, a software bill of materials, and an OSS-Fuzz integration. These are planned, not in place.
 - We watch advisories for `google/brotli`, `dropbox/rust-brotli`, `dropbox/rust-brotli-decompressor`, `andybalholm/brotli`, and RustSec, and review upstream correctness commits that touch the pinned C encoder, because security fixes can land under neutral commit messages.
 
 ## Hardening advice for users

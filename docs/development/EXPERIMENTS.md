@@ -67,7 +67,7 @@ single seed. The 3% target is not met yet. Seven files are unchanged (random, ti
 - Effort calibration: effort 1 costs about 5.5 times the CPU of quality 11 and effort 10
   about 95 times, so the presets are roughly one notch too expensive for their names.
 - JavaScript and source code gain the least.
-- Held-out split not run yet.
+- Held-out split: not run in this round; see the E-001 held-out result below.
 
 ### E-001 held-out result (December 11, 2026)
 
@@ -217,8 +217,8 @@ CPU, and from 1.95% to 1.99% at effort 10 with CPU rising from about 23x to abou
 
 **Conclusion.** A 3% median over stock `brotli -q 11` is not reachable with this
 architecture inside the Brotli format. The estimated ceiling is about 2.2% to 2.4% median at
-extreme CPU. This estimate comes from dev files and one analysis; it has not been
-independently reviewed.
+extreme CPU. This estimate comes from dev files and one analysis; it was
+not independently reviewed when written; see E-005 for the review.
 
 ## E-005: adversarial review of the E-004 ceiling (December 12, 2026)
 

@@ -100,6 +100,22 @@ generated from it by `bench/scripts/make_web_corpus.py build`; the rules are in
   repository.
 - **Synthetic files** are generated, CC0.
 
+## Known drift
+
+Three Wikipedia entries no longer match their pinned checksums when fetched today, because the
+live pages changed even though the URLs name a fixed `oldid`:
+
+- `web/html/wikipedia-Rust-1192796759.html` (dev)
+- `web/html/wikipedia-Tokyo-1192475684.html` (heldout)
+- `web/html/wikipedia-Einstein-1192295214.html` (heldout)
+
+They were deliberately not re-pinned: every published result that includes them used the
+original bytes, and re-pinning would silently change those results. A fresh `corpus fetch`
+therefore reports a checksum mismatch for these three files. A
+machine that still has the original files in `corpus/data/` reproduces the published results.
+Anyone rerunning the benchmark from scratch should exclude these three ids (or accept that the
+three rows differ) and should not compare their rows against the published numbers.
+
 If an upstream URL disappears, `fetch` reports the file as an error and the benchmark
 refuses to run on a corrupt or missing corpus. Replace the URL (keep the checksum if the
 bytes are identical) or re-pin the entry and record the change.

@@ -65,6 +65,14 @@ files), `--decode-repeats N`, `--encoder-file PATH`.
 | `cmd:[NAME=]TEMPLATE` | any command; `{in}` and `{out}` are replaced, e.g. `cmd:mine=target/release/krapfli {in} -o {out}` |
 | names in `bench/encoders.toml` | named command templates (rust-brotli variants are predefined) |
 
+The `krapfliN-*` entries for snapshots 1 to 5 are historical: their binaries are no longer under
+`third_party/build` (only `krapfli-snap6`, `krapfli-snap7`, and `ref` remain), and the comments in
+`bench/encoders.toml` give the commit each was built from. `scripts/build_snapshot.sh COMMIT NAME`
+rebuilds one from a commit in a temporary `git worktree` into
+`third_party/build/NAME/krapfli`, and refuses to overwrite an existing snapshot without `--force`.
+The script is untested here, and the oldest commits may not build with it (snapshot 1 predates
+the current `krapfli-cli` crate layout, as far as this repository's history shows).
+
 `ref-q11` and `ref-q11-cli` are different baselines. The library default window is lgwin 22,
 which `ref-q11` forces. The stock CLI without `--lgwin` (`brotli -q 11 FILE`) uses the smallest
 window whose backward limit (`2^w - 16`) covers the file, at most 24, and also passes the file
