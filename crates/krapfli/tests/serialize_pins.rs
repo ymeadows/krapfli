@@ -25,7 +25,7 @@
 mod common;
 
 use common::ir_gen;
-use krapfli::ir::Stream;
+use krapfli::ir::{MetaBlock, PrefixCode, Stream};
 use krapfli::prefix::CodeEffort;
 use krapfli::{Limits, SerializeOptions, serialize_report};
 
@@ -191,5 +191,73 @@ fn higher_effort_is_never_larger() {
                 }
             }
         }
+    }
+}
+
+fn alphabet_of(code: &PrefixCode) -> usize {
+    match code {
+        PrefixCode::Single(s) => usize::from(*s) + 1,
+        PrefixCode::Lengths(l) => l.len(),
+    }
+}
+
+#[test]
+fn parsing_keeps_the_block_switch_codes() {
+    let mut with_switch = 0;
+    for seed in (1..=61u64).step_by(2) {
+        let (stream, _) = ir_gen::stream(seed);
+        let bytes = krapfli::serialize(&stream).unwrap();
+        let parsed = krapfli::parse(&bytes, &Limits::default()).unwrap();
+        for block in &parsed.meta_blocks {
+            let MetaBlock::Compressed(mb) = block else {
+                continue;
+            };
+            let codes = mb.codes.as_ref().unwrap();
+            let sides = [
+                (&mb.literal_split, &codes.literal_switch),
+                (&mb.command_split, &codes.command_switch),
+                (&mb.distance_split, &codes.distance_switch),
+            ];
+            for (split, switch) in sides {
+                assert_eq!(switch.is_some(), split.num_types >= 2, "seed {seed}");
+                if let Some(sw) = switch {
+                    with_switch += 1;
+                    assert!(alphabet_of(&sw.types) <= usize::from(split.num_types) + 2);
+                    assert!(alphabet_of(&sw.counts) <= 26);
+                }
+            }
+        }
+    }
+    assert!(with_switch > 5, "{with_switch}");
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// `(seed, FNV-1a digest of the strongest serialization)`. Equal-size plans can differ in their
+/// bytes, so this pins which of them wins a tie.
+const DIGESTS: [(u64, u64); 10] = [
+    (2, 0xb2b0_3187_3586_f853),
+    (6, 0xdd2d_a5a8_ac14_33aa),
+    (8, 0xbbcf_0442_0aee_36f0),
+    (16, 0xedd2_ee8e_ed5c_a549),
+    (26, 0xe586_da91_eafb_1219),
+    (34, 0x1e05_1c44_fa24_e995),
+    (38, 0x44a7_47c4_d839_849d),
+    (40, 0x3ee6_7e38_a48f_66a8),
+    (56, 0x7699_245c_0d04_207e),
+    (58, 0xee12_48df_f89c_b1b6),
+];
+
+#[test]
+fn strongest_output_is_pinned_and_decodes() {
+    for (seed, digest) in DIGESTS {
+        let (stream, data) = ir_gen::stream(seed);
+        let bytes = krapfli::serialize_with(&stream, &SerializeOptions::strongest()).unwrap();
+        assert_eq!(fnv(&bytes), digest, "seed {seed}");
+        assert_eq!(krapfli::decode(&bytes, &Limits::default()).unwrap(), data);
     }
 }
