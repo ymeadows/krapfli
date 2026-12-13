@@ -74,7 +74,7 @@ impl RunSummary<'_> {
         Json::Arr(names)
     }
 
-    /// Size of the baseline stream (see [`Self::baseline`]), if produced.
+    /// Size of the baseline stream (see `baseline`), if produced.
     #[must_use]
     pub fn baseline_bytes(&self) -> Option<usize> {
         self.baseline().and_then(|r| r.seed_bytes)
