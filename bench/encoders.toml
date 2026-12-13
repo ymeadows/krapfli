@@ -102,3 +102,15 @@ description = "krapfli snapshot 6, effort 5"
 [encoders.krapfli6-e10]
 cmd = "{root}/third_party/build/krapfli-snap6/krapfli --effort 10 --threads 1 --force -o {out} {in}"
 description = "krapfli snapshot 6, effort 10"
+
+[encoders.krapfli7-e1]
+cmd = "{root}/third_party/build/krapfli-snap7/krapfli --quiet --effort 1 --threads 1 --force -o {out} {in}"
+description = "krapfli snapshot 7 (merge of performance round 2, same output bytes as snapshot 6), effort 1"
+
+[encoders.krapfli7-e5]
+cmd = "{root}/third_party/build/krapfli-snap7/krapfli --quiet --effort 5 --threads 1 --force -o {out} {in}"
+description = "krapfli snapshot 7, effort 5"
+
+[encoders.krapfli7-e10]
+cmd = "{root}/third_party/build/krapfli-snap7/krapfli --quiet --effort 10 --threads 1 --force -o {out} {in}"
+description = "krapfli snapshot 7, effort 10"

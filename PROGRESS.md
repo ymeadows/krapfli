@@ -82,25 +82,33 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 - `a044eb3` profile-driven speed-ups with byte-identical output (about 3.5%, 5%, and 15% less CPU at
   efforts 1, 5, and 10 on a small file set); `aea09e6` full link-time optimization.
 
-## In flight (as of 12:10 am, December 13, 2026)
+## In flight (as of 4:20 am, December 13, 2026)
 
 Note: this file is a working log for the development session. Remove it, or move it to
 `docs/development/`, before the repository is published.
 
+- Incident at 4:01 am: merging the `mutcli` test branch replaced the untracked `third_party` and
+  `corpus/data` directories with symlinks the branch had committed, and git deleted their ignored
+  contents. Repaired in `d37c82c` (symlinks removed, paths ignored in both forms). Restored: the
+  reference encoder (`scripts/fetch_upstream.sh`), snapshot 6 and 7 binaries (from scratchpad copies),
+  and the corpus (web split 1,986 of 1,986 verified; dev and heldout 174 of 177, because three
+  Wikipedia pages no longer match their pinned hashes). Lost for good: snapshot 3 to 5 binaries
+  (their encoder entries in `bench/encoders.toml` no longer run) and the three Wikipedia files.
+- The `krapfli-opt` mutation run was stopped after about 9.5 hours with partial results (18 missed,
+  about 400 timeouts caused by machine load). It needs a rerun on a quiet machine or in `extended.yml`.
+- Running: web benchmark with snapshot 7 (`krapfli7-e1`, `krapfli7-e5`, both baselines, 6 jobs),
+  log `scratchpad/web-e1e5.log`, results `bench/results/web-e1e5.json`.
+- CLI mutant tests merged (`477a50f`); its baseline was partial and used a reduced test set.
 - Merged on main: open source files and split workflows, default effort 5, integrations and guides,
   tests for the core mutation survivors, the web corpus split (1,986 files, 385 MB), the CLI overhaul
   (`docs/CLI.md`, `--json`, batches, `--skip-existing`, signal handling through `signal-hook`), and
   performance round 2 (no unsafe code was added; nothing cleared the 5% bar for SIMD).
 - Internal working documents moved from the repository root to `docs/development/`. Rust comments
   still mention some of them by bare file name.
-- Running: verification of merged main (fmt, clippy, workspace tests, `scratchpad/same136.sh` against
-  snapshot 6); the web benchmark (`bench/results/web-e1e5.json`, snapshot 6 binary, efforts 1 and 5);
-  the `krapfli-opt` mutation run (many timeouts from machine load, so rerun the timed-out mutants on a
-  quiet machine before trusting the score).
-- To do: report the web benchmark (per category and per size band), effort 10 on a sample, re-time
-  after the performance merge, CLI mutation survivors (56), record mutation scores in
-  `docs/QUALITY_BASELINE.md`, rerun `scripts/check.sh` in full, prune and rerun the `ir_build` fuzz
-  corpus, update README Limitations (temp file cleanup is fixed; shared match table memory).
+- To do: report the web benchmark (per category and per size band), effort 10 on a sample, CPU
+  re-timing after the performance merge, record mutation scores in `docs/QUALITY_BASELINE.md`, rerun
+  `scripts/check.sh` in full, prune and rerun the `ir_build` fuzz corpus, note the shared match table
+  memory in the README.
 
 ## Next
 
