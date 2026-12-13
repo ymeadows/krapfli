@@ -7,8 +7,8 @@ krapfli is an ultra-high-effort Brotli encoder written in Rust. It spends far mo
 than `brotli -q 11` to produce a smaller file, and its output is a standard RFC 7932 stream
 that every existing Brotli decoder (browsers, `brotli -d`, Node, CDNs) reads unchanged. The
 idea is the one behind Zopfli for Deflate, although the gain here is smaller because Brotli's
-own top quality level is already strong: expect files about 1.5% to 2% smaller at the median,
-for 4 to 12 times the compression CPU. Decompression speed does not change.
+own top quality level is already strong: expect web assets about 2% to 2.5% smaller at the
+median, for roughly 4 to 10 times the compression CPU. Decompression speed does not change.
 
 It is meant for assets that are compressed once and served many times: fonts, JavaScript and
 CSS bundles, WebAssembly, static JSON.
@@ -129,6 +129,26 @@ As printed by `krapfli --help`:
 - An interrupted run never leaves a partial output file.
 
 ## Results
+
+### Real web assets
+
+The most relevant measurement is on 1,986 files that sites actually serve (385 MB of JavaScript,
+CSS, JSON, HTML, SVG, WebAssembly, source maps, and fonts from 414 npm packages and documentation
+archives), against stock `brotli -q 11`:
+
+| Effort | Aggregate saving | Median saving | CPU cost (sum) | CPU cost (geometric mean) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2.22% | 2.03% | 3.5x | 5.2x |
+| 5 (default) | 2.86% | 2.47% | 9.3x | 11.4x |
+| 10 | 3.38% | 2.68% | 41.7x | 35.7x |
+
+Every file was strictly smaller than stock, and none failed. Savings come from all 1,982 compared
+files at efforts 1 and 5; CPU cost and the effort 10 row come from a 302-file random sample timed
+on a quiet machine. By type at effort 5, the median saving is 5.4% for SVG, 3.5% for WebAssembly,
+3.3% for JSON, 2.5% for CSS, 2.0% for JavaScript, and 1.9% for HTML. Files under 4 KB gain 4.1%.
+Details are in [`bench/reports/WEB.md`](bench/reports/WEB.md).
+
+### Classic compression corpora
 
 Measured against stock `brotli -q 11` (v1.2.1) on an Apple Silicon laptop. "Dev" is a
 105-file development corpus (the 100 MB `enwik8` is excluded). "Held-out" is a separate set
