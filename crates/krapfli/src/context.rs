@@ -45,7 +45,7 @@ impl ContextMode {
 /// Context id (0..=63) of a literal given the previous two output bytes.
 ///
 /// Computed by [`krapfli_verified::context::literal_context_id`] (Lean model
-/// proof, see `VERIFICATION.md`).
+/// proof, see `docs/development/VERIFICATION.md`).
 #[must_use]
 pub fn literal_context(mode: ContextMode, p1: u8, p2: u8) -> u8 {
     krapfli_verified::context::literal_context_id(mode.to_bits(), p1, p2)

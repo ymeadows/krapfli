@@ -43,7 +43,7 @@ impl<'a> BitReader<'a> {
     /// does not call it: that function re-checks the precondition
     /// `acc < 2^nbits` for every byte, and on the decode path the check cost
     /// about 12% of decode speed (measured December 12, 2026; see
-    /// `VERIFICATION.md` section 13).
+    /// `docs/development/VERIFICATION.md` section 13).
     fn refill(&mut self) {
         while self.nbits <= 56 {
             let Some(&byte) = self.data.get(self.next_byte) else {

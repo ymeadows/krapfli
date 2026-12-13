@@ -4,7 +4,7 @@
 //! (google/anneal) can capture: no dependencies, no generics, no iterators or
 //! closures, no trait-operator calls, no floating point, `while` loops with
 //! explicit indexes, and errors returned as values instead of panics. See
-//! `VERIFICATION.md` at the repository root for what is proven about each
+//! `docs/development/VERIFICATION.md` at the repository root for what is proven about each
 //! function (Anneal against the compiled Rust, a Lean model only, or tests
 //! only) and `README.md` in this crate for the lint deviations this requires.
 //!
