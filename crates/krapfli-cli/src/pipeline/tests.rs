@@ -405,3 +405,145 @@ fn a_run_publishes_its_progress_and_stops_at_optimizing() {
         Stage::Optimizing
     );
 }
+
+fn word_text(len: usize) -> Vec<u8> {
+    let words: [&[u8]; 12] = [
+        b"the ",
+        b"window ",
+        b"stream ",
+        b"brotli ",
+        b"of ",
+        b"and ",
+        b"{\"id\": 42, ",
+        b"\"name\": ",
+        b"\"value\"}\n",
+        b"encoder ",
+        b"a ",
+        b"literal ",
+    ];
+    let mut state = 5u64;
+    let mut out = Vec::new();
+    while out.len() < len {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        out.extend_from_slice(words[usize::try_from(state % 12).unwrap()]);
+    }
+    out.truncate(len);
+    out
+}
+
+fn pipeline_result(data: &[u8], level: u32, iterations: u32) -> PipelineResult {
+    let plan = seeds::plan(data.len(), level, 24, None);
+    let mut cfg = config(data, &plan);
+    cfg.effort = Effort { level, seed: 0 };
+    cfg.iterations = iterations;
+    cfg.threads = 2;
+    run(&cfg).unwrap()
+}
+
+#[test]
+fn extra_passes_of_the_top_tier_shrink_the_result_and_never_grow_it() {
+    let data = word_text(30_000);
+    let one = pipeline_result(&data, 5, 1).best.len();
+    let eight = pipeline_result(&data, 5, 8).best.len();
+    assert!(eight < one, "{eight} should be below {one}");
+    assert!(one < data.len() / 5);
+}
+
+#[test]
+fn only_runs_above_effort_one_optimize_finalists() {
+    let data = word_text(3000);
+    let low = pipeline_result(&data, 1, 1);
+    assert!(low.reports.iter().all(|r| !r.finalist));
+    let mid = pipeline_result(&data, 2, 1);
+    let finalists: Vec<_> = mid.reports.iter().filter(|r| r.finalist).collect();
+    assert!(!finalists.is_empty());
+    for f in &finalists {
+        assert!(f.screened_bytes.is_some());
+        assert!(f.best_bytes <= f.screened_bytes);
+    }
+    // A higher effort never loses to a lower one.
+    assert!(mid.best.len() <= low.best.len());
+}
+
+fn derivable_seed(lgwin: u8, role: Role, encode: bool) -> Seed {
+    Seed {
+        derive: crate::seeds::Derive::Window { encode },
+        ..manual_seed(SeedKind::Builtin { lgwin }, role)
+    }
+}
+
+/// `produce_all` over `list` for `data`: the status, derived flag, and stream
+/// size of each seed.
+fn produced(data: &[u8], list: &[Seed]) -> Vec<(Status, bool, Option<usize>)> {
+    let cfg = config(data, list);
+    let run = fresh(&cfg);
+    let mut slots: Vec<Slot> = list
+        .iter()
+        .enumerate()
+        .map(|(i, s)| Slot::new(i, s))
+        .collect();
+    produce::produce_all(&run, &mut slots).unwrap();
+    slots
+        .iter()
+        .map(|s| {
+            (
+                s.report.status.clone(),
+                s.report.derived,
+                s.report.seed_bytes,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_derivable_seed_is_rewritten_from_the_stock_stream_without_the_encoder() {
+    let data = b"abcabcabc".repeat(100);
+    let list = [
+        manual_seed(SeedKind::Builtin { lgwin: 16 }, Role::StockCli),
+        derivable_seed(22, Role::LibraryDefault, false),
+    ];
+    let got = produced(&data, &list);
+    assert_eq!(
+        got[0],
+        (
+            Status::Verified,
+            false,
+            Some(builtin_bytes(&data, 16).len())
+        )
+    );
+    assert_eq!(got[1].0, Status::Verified);
+    assert!(got[1].1, "derived");
+    assert!(got[1].2.is_some());
+}
+
+#[test]
+fn an_underivable_seed_runs_the_encoder_only_when_allowed() {
+    // Window 10 reaches back 1008 bytes: it cannot be derived for this input.
+    let data = b"abcabcabc".repeat(300);
+    let stock = || manual_seed(SeedKind::Builtin { lgwin: 16 }, Role::StockCli);
+    let skipped = produced(&data, &[stock(), derivable_seed(10, Role::Extra, false)]);
+    assert_eq!(
+        skipped[1],
+        (
+            Status::Skipped(
+                "not derivable from the stock seed; effort 1 does not run the encoder twice"
+            ),
+            false,
+            None
+        )
+    );
+    let encoded = produced(&data, &[stock(), derivable_seed(10, Role::Extra, true)]);
+    assert_eq!(encoded[1].0, Status::Verified);
+    assert!(!encoded[1].1, "encoded, not derived");
+    assert!(encoded[1].2.is_some());
+    // Without any stock seed nothing can be derived.
+    let orphan = produced(&data, &[derivable_seed(22, Role::Extra, false)]);
+    assert!(matches!(orphan[0].0, Status::Skipped(_)));
+    let orphan = produced(&data, &[derivable_seed(22, Role::Extra, true)]);
+    assert_eq!(
+        (orphan[0].0.clone(), orphan[0].1),
+        (Status::Verified, false)
+    );
+}
