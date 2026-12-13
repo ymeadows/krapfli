@@ -74,4 +74,12 @@ mod tests {
         assert_eq!(nearest_option("--"), None);
         assert_eq!(nearest_option("-z"), None);
     }
+
+    #[test]
+    fn longer_names_tolerate_more_edits() {
+        // Three edits: allowed from nine letters on, not below six.
+        assert_eq!(nearest_option("--recursixxx"), Some("--recursive"));
+        assert_eq!(nearest_option("--effxxx"), None);
+        assert_eq!(nearest_option("--effxrt"), Some("--effort"));
+    }
 }

@@ -53,6 +53,11 @@ mod tests {
     }
 
     #[test]
+    fn quotes_and_spaces_are_kept_as_typed() {
+        assert_eq!(escape_str("it's a \"name\""), "it's a \"name\"");
+    }
+
+    #[test]
     fn non_ascii_is_escaped() {
         assert_eq!(escape_str("caf\u{e9}"), "caf\\u{e9}");
     }
