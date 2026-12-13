@@ -51,24 +51,54 @@ pub(super) fn log2(x: u64) -> f64 {
 
 /// `x * log2(x)` (0 for 0).
 pub(super) fn xlog(x: u64) -> f64 {
-    if let Some(&v) = usize::try_from(x).ok().and_then(|i| xlog_table().get(i)) {
+    xlog_in(xlog_table(), x)
+}
+
+/// [`xlog`] with its table already fetched.
+#[inline]
+fn xlog_in(table: &[f64], x: u64) -> f64 {
+    if let Some(&v) = usize::try_from(x).ok().and_then(|i| table.get(i)) {
         return v;
     }
     let f = f64_of(x);
     f * f.log2()
 }
 
+/// The lookup tables of [`xlog`] and the zero-run costs, fetched once for a
+/// loop: each fetch is an atomic load that the compiler cannot hoist.
+#[derive(Clone, Copy)]
+pub(super) struct Tables {
+    xlog: &'static [f64],
+    runs: &'static [f64],
+}
+
+impl Tables {
+    pub(super) fn get() -> Self {
+        Self {
+            xlog: xlog_table(),
+            runs: run_table(),
+        }
+    }
+
+    /// [`xlog`].
+    #[inline]
+    pub(super) fn xlog(self, x: u64) -> f64 {
+        xlog_in(self.xlog, x)
+    }
+
+    /// Estimated bits of a zero run of `run` code lengths (as [`zero_run_bits`]).
+    #[inline]
+    fn zero_run(self, run: usize) -> f64 {
+        self.runs
+            .get(run)
+            .copied()
+            .unwrap_or_else(|| zero_run_bits(run))
+    }
+}
+
 /// `x * log2(x)` of a count (0 for 0).
 pub(super) fn xlog32(x: u32) -> f64 {
     xlog(u64::from(x))
-}
-
-/// Estimated bits of a zero run of `run` code lengths (as [`zero_run_bits`]).
-fn zero_run(run: usize) -> f64 {
-    run_table()
-        .get(run)
-        .copied()
-        .unwrap_or_else(|| zero_run_bits(run))
 }
 
 /// Sparse rows: the used symbols and counts of each row of a dense matrix.
@@ -133,6 +163,88 @@ pub(super) fn dot_below(syms: &[u32], counts: &[u32], table: &[f64], limit: f64)
     Some(sum)
 }
 
+/// True when [`dot_below`] keeps a sum: it never reached `limit`.
+fn below(sum: f64, limit: f64) -> bool {
+    !matches!(
+        sum.partial_cmp(&limit),
+        Some(core::cmp::Ordering::Greater | core::cmp::Ordering::Equal)
+    )
+}
+
+/// [`dot_below`] of `N` tables at once: the sums are independent, so their
+/// additions overlap. Each result is what [`dot_below`] returns for that
+/// table. The terms are not negative, so a sum that reached `limit` at some
+/// chunk end ends at or above it, and checking the final sum is the same as
+/// checking every chunk end; the loop ends early once every sum reached it.
+fn dot_n_below<const N: usize>(
+    syms: &[u32],
+    counts: &[u32],
+    tables: [&[f64]; N],
+    limit: f64,
+) -> [Option<f64>; N] {
+    let mut acc = [0.0f64; N];
+    let pairs = checked::chunks(syms, 8).zip(checked::chunks(counts, 8));
+    for (s8, c8) in pairs {
+        for (&s, &c) in s8.iter().zip(c8) {
+            let s = usize::try_from(s).ok();
+            let c = f64::from(c);
+            for (sum, table) in acc.iter_mut().zip(&tables) {
+                *sum += c * s.and_then(|s| table.get(s)).copied().unwrap_or(0.0);
+            }
+        }
+        if acc.iter().all(|&x| !below(x, limit)) {
+            return [None; N];
+        }
+    }
+    acc.map(|x| below(x, limit).then_some(x))
+}
+
+/// Candidates [`best_below`] evaluates together.
+const LANES: usize = 4;
+
+/// The cheapest candidate (tree and cost table) for a sparse row: exactly
+/// the result of
+///
+/// ```text
+/// for (t, table) in candidates {
+///     if let Some(c) = dot_below(syms, counts, table, best.1 - margin) {
+///         best = (t, c);
+///     }
+/// }
+/// ```
+///
+/// for table entries that are finite and not negative and `margin >= 0`,
+/// but evaluating [`LANES`] candidates at a time with [`dot_n_below`] (a
+/// later candidate's limit can only be lower once the earlier ones are known).
+pub(super) fn best_below<'t>(
+    syms: &[u32],
+    counts: &[u32],
+    mut candidates: impl Iterator<Item = (usize, &'t [f64])>,
+    mut best: (usize, f64),
+    margin: f64,
+) -> (usize, f64) {
+    loop {
+        let group: [Option<(usize, &[f64])>; LANES] = core::array::from_fn(|_| candidates.next());
+        if !group.iter().all(Option::is_some) {
+            // Fewer than LANES left: one at a time.
+            return group.into_iter().flatten().fold(best, |best, (t, table)| {
+                dot_below(syms, counts, table, best.1 - margin).map_or(best, |c| (t, c))
+            });
+        }
+        let tables = group.map(|g| g.map_or(&[][..], |(_, t)| t));
+        let found = dot_n_below(syms, counts, tables, best.1 - margin);
+        for (t, c) in group
+            .into_iter()
+            .zip(found)
+            .filter_map(|(g, c)| g.map(|(t, _)| (t, c)))
+        {
+            if let Some(c) = c.filter(|&c| below(c, best.1 - margin)) {
+                best = (t, c);
+            }
+        }
+    }
+}
+
 /// Occupancy mask of `hist`: bit `s` is set when `hist[s] != 0`.
 pub(super) fn mask_of(hist: &[u32]) -> Result<Vec<u64>, Error> {
     let mut out = checked::filled(checked::div_ceil(hist.len(), 64), 0u64)?;
@@ -155,6 +267,7 @@ pub(super) fn or_into(dst: &mut [u64], src: &[u64]) {
 
 /// Running sums of a tree estimate.
 struct Acc {
+    tables: Tables,
     used: usize,
     total: u64,
     slog: f64,
@@ -163,8 +276,9 @@ struct Acc {
 }
 
 impl Acc {
-    const fn new() -> Self {
+    fn new() -> Self {
         Self {
+            tables: Tables::get(),
             used: 0,
             total: 0,
             slog: 0.0,
@@ -179,8 +293,8 @@ impl Acc {
         }
         self.used = self.used.saturating_add(1);
         self.total = self.total.saturating_add(u64::from(c));
-        self.slog += xlog32(c);
-        self.header += zero_run(s.saturating_sub(self.next)) + 3.0;
+        self.slog += self.tables.xlog(u64::from(c));
+        self.header += self.tables.zero_run(s.saturating_sub(self.next)) + 3.0;
         self.next = s.saturating_add(1);
     }
 
@@ -190,7 +304,7 @@ impl Acc {
         if self.used == 0 {
             return 0.0;
         }
-        let data = (xlog(self.total) - self.slog).max(0.0);
+        let data = (self.tables.xlog(self.total) - self.slog).max(0.0);
         let header = if self.used <= 4 {
             let width = f64::from(alphabet_bits(u32::try_from(len).unwrap_or(u32::MAX)));
             4.0 + f64_of_usize(self.used.max(1)) * width + if self.used == 4 { 1.0 } else { 0.0 }
@@ -267,6 +381,39 @@ mod tests {
     }
 
     #[test]
+    fn best_below_matches_sequential_search() {
+        let mut seed = 7u64;
+        for round in 0..300 {
+            let alphabet = 1 + usize::try_from(lcg(&mut seed) % 40).unwrap();
+            let trees = usize::try_from(lcg(&mut seed) % 11).unwrap();
+            let table: Vec<f64> = (0..alphabet * trees)
+                .map(|_| f64::from(lcg(&mut seed) % 1000) / 37.0)
+                .collect();
+            let used = usize::try_from(lcg(&mut seed) % 30).unwrap();
+            let width = u32::try_from(alphabet).unwrap();
+            let syms: Vec<u32> = (0..used).map(|_| lcg(&mut seed) % width).collect();
+            let counts: Vec<u32> = (0..used).map(|_| lcg(&mut seed) % 50).collect();
+            let skip = usize::try_from(lcg(&mut seed) % 12).unwrap();
+            for (start, margin) in [(f64::INFINITY, 0.0), (40.0, 1e-9), (5.0, 0.5)] {
+                let candidates = || {
+                    checked::chunks_exact(&table, alphabet)
+                        .enumerate()
+                        .filter(move |&(t, _)| t != skip)
+                };
+                let mut want = (99, start);
+                for (t, tab) in candidates() {
+                    if let Some(c) = dot_below(&syms, &counts, tab, want.1 - margin) {
+                        want = (t, c);
+                    }
+                }
+                let got = best_below(&syms, &counts, candidates(), (99, start), margin);
+                assert_eq!(got.0, want.0, "round {round}");
+                assert_eq!(got.1.to_bits(), want.1.to_bits(), "round {round}");
+            }
+        }
+    }
+
+    #[test]
     fn matches_plain_estimate() {
         let mut seed = 7u64;
         for len in [4usize, 26, 64, 256, 704, 1000] {
@@ -312,7 +459,7 @@ mod tests {
             RUN_TABLE + 1,
             5000,
         ] {
-            assert_eq!(zero_run(run), zero_run_bits(run), "run {run}");
+            assert_eq!(Tables::get().zero_run(run), zero_run_bits(run), "run {run}");
         }
     }
 }

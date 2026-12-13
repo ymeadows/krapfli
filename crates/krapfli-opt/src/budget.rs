@@ -69,6 +69,13 @@ impl Budget {
             .map_or(DEFAULT_LABEL_MEMORY, |m| (m / 2).min(DEFAULT_LABEL_MEMORY))
     }
 
+    /// Whether a meta-block of `len` bytes keeps the dictionary references
+    /// of all its positions: within the match table's size limit and without
+    /// a memory budget (the references are not counted against one).
+    pub(crate) fn keeps_dict_table(&self, len: usize) -> bool {
+        len <= TABLE_LIMIT && self.memory.is_none()
+    }
+
     /// Whether a meta-block of `len` bytes keeps a match table: within the
     /// default size limit and, with a budget, within half of it.
     pub(crate) fn keeps_table(&self, len: usize) -> bool {

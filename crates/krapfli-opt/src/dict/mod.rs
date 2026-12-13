@@ -34,7 +34,10 @@
 
 mod adapter;
 mod shape;
+mod table;
 mod trie;
+
+pub(crate) use table::DictTable;
 
 use std::sync::OnceLock;
 

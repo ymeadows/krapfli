@@ -652,7 +652,7 @@ Lean model only (the model is proven; the Rust is linked to it only by tests):
 | `context::literal_context_id` | `literal_context`, `src/context.rs:51` | decode `parse/body.rs:194`, serializer `encode/walk.rs:122` |
 | `tables::insert_length_decode`, `tables::copy_length_decode` | `parse/body.rs:135-146` through `read_coded_value`, `src/parse/header.rs:117` | decode, every command |
 | `tables::block_count_decode` | `read_block_length`, `src/parse/header.rs:101-109` | decode, every block switch and first block count |
-| `tables::insert_length_encode`, `tables::copy_length_encode` | `length_codes`, `src/interpret/validate.rs:14` and `:21` | IR validation (`interpret/validate.rs:75`) and the serializer (`encode/symbols.rs:43`, `encode/histogram.rs:125`, `encode/plan.rs:247`) |
+| `tables::insert_length_encode`, `tables::copy_length_encode` | `length_codes`, `src/interpret/validate.rs:17` and `:24`; lengths below 1024 are served from a table (`code_table`, `:39`) that these same functions fill once, and a test compares the table with them | IR validation (`check_command` in `interpret/validate.rs`) and the serializer (`encode/symbols.rs:43`, `encode/histogram.rs:125`, `encode/plan.rs:247`) |
 | `tables::block_count_encode` | `exact_count`, `src/encode/symbols.rs:162` | serializer block counts |
 | `kraft::is_complete_code` | `is_valid_code`, `src/prefix/mod.rs:66` (the `PrefixCode::Lengths` arm) | serializer: `encode/plan.rs` (reusing kept codes) and `prefix/optimize.rs` |
 

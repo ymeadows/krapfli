@@ -4,16 +4,6 @@
 use crate::checked;
 use crate::ir::PrefixCode;
 
-/// A node of the package-merge forest: a leaf or a package of two items.
-#[derive(Debug, Clone, Copy)]
-struct Node {
-    weight: u64,
-    /// Leaf symbol, or `None` for a package.
-    leaf: Option<u16>,
-    /// Children of a package (indexes into the arena).
-    children: (u32, u32),
-}
-
 /// Builds an optimal prefix code for `histogram` with code lengths at most `max_len`.
 ///
 /// - No used symbol: `Single(0)` (any one-symbol code is equally valid).
@@ -52,80 +42,86 @@ pub fn optimal_code(histogram: &[u32], max_len: u8) -> Option<PrefixCode> {
 }
 
 /// Runs package-merge over sorted leaves; returns the code length of each leaf.
+///
+/// The lists are kept as weights only. Leaves and packages enter every merged
+/// list in their own order, so the first `t` items of a list are the first `c`
+/// leaves (each one level deeper) and the first `t - c` packages, which are the
+/// first `2 * (t - c)` items of the list below. Walking the levels down from
+/// the final selection of `2n - 2` items therefore gives every leaf's depth
+/// without building the package forest.
 fn package_merge(leaves: &[(u64, u16)], max_len: u8) -> Option<Vec<u8>> {
-    let mut arena: Vec<Node> = leaves
-        .iter()
-        .map(|&(weight, sym)| Node {
-            weight,
-            leaf: Some(sym),
-            children: (0, 0),
-        })
-        .collect();
-    let leaf_ids: Vec<u32> = (0..u32::try_from(leaves.len()).ok()?).collect();
-    let mut list = leaf_ids.clone();
-    for _ in 1..max_len {
-        let packages = make_packages(&mut arena, &list)?;
-        list = merge(&arena, &leaf_ids, &packages)?;
-    }
-    let take = leaves.len().checked_mul(2)?.checked_sub(2)?;
-    let mut depth = checked::filled(leaves.len(), 0u8)?;
-    let mut stack: Vec<u32> = list.get(..take)?.to_vec();
-    while let Some(id) = stack.pop() {
-        let node = arena.get(usize::try_from(id).ok()?)?;
-        if node.leaf.is_some() {
-            let d = depth.get_mut(usize::try_from(id).ok()?)?;
-            *d = d.checked_add(1)?;
-        } else {
-            stack.push(node.children.0);
-            stack.push(node.children.1);
+    let leaf_w: Vec<u64> = leaves.iter().map(|&(w, _)| w).collect();
+    let levels = usize::from(max_len.saturating_sub(1));
+    let width = leaves.len().checked_mul(2)?;
+    // `is_leaf[k * width..]` flags the items of the merged list of level `k + 2`.
+    let mut is_leaf: Vec<bool> = checked::with_capacity(levels.checked_mul(width)?);
+    let mut lens: Vec<usize> = checked::with_capacity(levels);
+    let mut list = leaf_w.clone();
+    let mut packages: Vec<u64> = checked::with_capacity(leaves.len());
+    let mut next: Vec<u64> = checked::with_capacity(width);
+    for _ in 0..levels {
+        packages.clear();
+        for &[a, b] in list.as_chunks::<2>().0 {
+            packages.push(a.checked_add(b)?);
         }
+        next.clear();
+        merge_weights(&leaf_w, &packages, &mut next, &mut is_leaf);
+        lens.push(next.len());
+        core::mem::swap(&mut list, &mut next);
     }
+    let mut take = leaves.len().checked_mul(2)?.checked_sub(2)?;
+    if take > list.len() {
+        return None;
+    }
+    let mut depth = checked::filled(leaves.len(), 0u8)?;
+    let mut end = is_leaf.len();
+    for &len in lens.iter().rev() {
+        let level = is_leaf.get(end.checked_sub(len)?..end)?;
+        end = end.checked_sub(len)?;
+        let c = level.get(..take)?.iter().filter(|&&x| x).count();
+        deepen(depth.get_mut(..c)?)?;
+        take = take.checked_sub(c)?.checked_mul(2)?;
+    }
+    deepen(depth.get_mut(..take)?)?;
     Some(depth)
 }
 
-/// Pairs consecutive items of `list` into new package nodes.
-fn make_packages(arena: &mut Vec<Node>, list: &[u32]) -> Option<Vec<u32>> {
-    let mut out = checked::with_capacity(list.len() / 2);
-    let (pairs, _) = list.as_chunks::<2>();
-    for &[a, b] in pairs {
-        let wa = arena.get(usize::try_from(a).ok()?)?.weight;
-        let wb = arena.get(usize::try_from(b).ok()?)?.weight;
-        let id = u32::try_from(arena.len()).ok()?;
-        arena.push(Node {
-            weight: wa.checked_add(wb)?,
-            leaf: None,
-            children: (a, b),
-        });
-        out.push(id);
+/// Adds one to every depth.
+fn deepen(depth: &mut [u8]) -> Option<()> {
+    for d in depth {
+        *d = d.checked_add(1)?;
     }
-    Some(out)
+    Some(())
 }
 
-/// Merges leaves and packages by weight, leaves first on ties.
-fn merge(arena: &[Node], leaves: &[u32], packages: &[u32]) -> Option<Vec<u32>> {
-    let weight = |id: u32| -> Option<u64> { Some(arena.get(usize::try_from(id).ok()?)?.weight) };
-    let mut out = checked::with_capacity(leaves.len().saturating_add(packages.len()));
+/// Merges leaf and package weights into `out`, leaves first on ties, and
+/// appends to `is_leaf` which items are leaves.
+fn merge_weights(leaves: &[u64], packages: &[u64], out: &mut Vec<u64>, is_leaf: &mut Vec<bool>) {
     let (mut i, mut j) = (0usize, 0usize);
     loop {
         match (leaves.get(i), packages.get(j)) {
             (Some(&a), Some(&b)) => {
-                if weight(a)? <= weight(b)? {
+                if a <= b {
                     out.push(a);
+                    is_leaf.push(true);
                     i = i.saturating_add(1);
                 } else {
                     out.push(b);
+                    is_leaf.push(false);
                     j = j.saturating_add(1);
                 }
             }
             (Some(&a), None) => {
                 out.push(a);
+                is_leaf.push(true);
                 i = i.saturating_add(1);
             }
             (None, Some(&b)) => {
                 out.push(b);
+                is_leaf.push(false);
                 j = j.saturating_add(1);
             }
-            (None, None) => return Some(out),
+            (None, None) => return,
         }
     }
 }
@@ -198,6 +194,85 @@ mod tests {
             let l = lengths(&optimal_code(&hist, max).unwrap());
             assert!(l.iter().all(|&x| x >= 1 && x <= max));
             assert_eq!(kraft_sum(&l), Some(1 << 15));
+        }
+    }
+
+    /// Merges leaf and package ids by weight, leaves first on ties.
+    fn merge_ids(
+        arena: &[(u64, Option<(usize, usize)>)],
+        leaves: &[usize],
+        packages: &[usize],
+    ) -> Vec<usize> {
+        let (mut i, mut j, mut out) = (0, 0, Vec::new());
+        while i < leaves.len() || j < packages.len() {
+            let leaf_first = j == packages.len()
+                || (i < leaves.len() && arena[leaves[i]].0 <= arena[packages[j]].0);
+            if leaf_first {
+                out.push(leaves[i]);
+                i += 1;
+            } else {
+                out.push(packages[j]);
+                j += 1;
+            }
+        }
+        out
+    }
+
+    /// The package-merge forest the fast version replaces: the reference.
+    fn forest_depths(leaves: &[(u64, u16)], max_len: u8) -> Option<Vec<u8>> {
+        // (weight, children or None for a leaf)
+        let mut arena: Vec<(u64, Option<(usize, usize)>)> =
+            leaves.iter().map(|&(w, _)| (w, None)).collect();
+        let leaf_ids: Vec<usize> = (0..leaves.len()).collect();
+        let mut list = leaf_ids.clone();
+        for _ in 1..max_len {
+            let mut packages = Vec::new();
+            for pair in list.as_chunks::<2>().0 {
+                arena.push((
+                    arena[pair[0]].0 + arena[pair[1]].0,
+                    Some((pair[0], pair[1])),
+                ));
+                packages.push(arena.len() - 1);
+            }
+            list = merge_ids(&arena, &leaf_ids, &packages);
+        }
+        let mut depth = vec![0u8; leaves.len()];
+        let mut stack = list.get(..leaves.len() * 2 - 2)?.to_vec();
+        while let Some(id) = stack.pop() {
+            match arena[id].1 {
+                None => depth[id] += 1,
+                Some((a, b)) => stack.extend([a, b]),
+            }
+        }
+        Some(depth)
+    }
+
+    #[test]
+    fn matches_package_merge_forest() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for round in 0..400 {
+            let n = 2 + (next() % 300) as usize;
+            let spread = 1 + (next() % 20);
+            let mut leaves: Vec<(u64, u16)> = (0..n)
+                .map(|s| (1 + (next() % (1 << spread)) * ((next() % 3) + 1), s as u16))
+                .collect();
+            leaves.sort_unstable();
+            for max_len in [1u8, 2, 5, 7, 9, 11, 15]
+                .into_iter()
+                .filter(|&m| n <= 1 << m)
+            {
+                assert_eq!(
+                    package_merge(&leaves, max_len),
+                    forest_depths(&leaves, max_len),
+                    "round {round} n {n} max {max_len}"
+                );
+            }
         }
     }
 

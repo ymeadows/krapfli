@@ -11,6 +11,9 @@ use krapfli_verified::tables as verified;
 ///
 /// The codes come from the `krapfli_verified::tables` encoders.
 pub(crate) fn length_codes(cmd: &Command) -> Result<(u32, u32), Error> {
+    if let Some(codes) = small_length_codes(cmd) {
+        return Ok(codes);
+    }
     let (ins, _, _) = verified::insert_length_encode(cmd.insert_len);
     if ins == verified::CODE_INVALID {
         return Err(Error::InvalidIr("insert length"));
@@ -25,6 +28,37 @@ pub(crate) fn length_codes(cmd: &Command) -> Result<(u32, u32), Error> {
         copy
     };
     Ok((ins, copy))
+}
+
+/// Lengths below this have their codes in [`code_table`].
+const TABLE_LEN: usize = 1024;
+
+/// Insert codes and copy codes of every length below [`TABLE_LEN`], each
+/// computed once by the same verified encoders (`u8::MAX` where a length has
+/// no code). The serializer looks up the codes of every command many times.
+fn code_table() -> &'static [[u8; TABLE_LEN]; 2] {
+    static TABLE: std::sync::OnceLock<[[u8; TABLE_LEN]; 2]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let code = |c: u32| u8::try_from(c).unwrap_or(u8::MAX);
+        let len = |v: usize| u32::try_from(v).unwrap_or(u32::MAX);
+        [
+            core::array::from_fn(|v| code(verified::insert_length_encode(len(v)).0)),
+            core::array::from_fn(|v| code(verified::copy_length_encode(len(v)).0)),
+        ]
+    })
+}
+
+/// [`length_codes`] from [`code_table`], or `None` when a length is not in
+/// the table or has no code.
+fn small_length_codes(cmd: &Command) -> Option<(u32, u32)> {
+    let [insert, copy] = code_table();
+    let ins = *insert.get(usize::try_from(cmd.insert_len).ok()?)?;
+    let copy = if cmd.copy_len == 0 {
+        0
+    } else {
+        *copy.get(usize::try_from(cmd.copy_len).ok()?)?
+    };
+    (ins != u8::MAX && copy != u8::MAX).then_some((u32::from(ins), u32::from(copy)))
 }
 
 /// True when the command reads a distance symbol from the stream.
@@ -153,6 +187,29 @@ mod tests {
     use super::*;
     use crate::context::ContextMode;
     use crate::distance::DistanceParams;
+
+    #[test]
+    fn length_code_table_matches_encoders() {
+        for insert_len in (0..TABLE_LEN as u32 + 4).chain([22_593, 22_594, u32::MAX]) {
+            for copy_len in (0..TABLE_LEN as u32 + 4).chain([2_118, 2_119, u32::MAX]) {
+                let cmd = Command {
+                    insert_len,
+                    copy_len,
+                    distance: 1,
+                    dist_symbol: DistSymbol::Explicit,
+                };
+                let (ins, _, _) = verified::insert_length_encode(insert_len);
+                let (copy, _, _) = verified::copy_length_encode(copy_len);
+                let expected = match (ins, copy_len, copy) {
+                    (verified::CODE_INVALID, _, _) => None,
+                    (_, 0, _) => Some((ins, 0)),
+                    (_, _, verified::CODE_INVALID) => None,
+                    _ => Some((ins, copy)),
+                };
+                assert_eq!(length_codes(&cmd).ok(), expected, "{insert_len} {copy_len}");
+            }
+        }
+    }
 
     fn split(num_types: u16, types: Vec<u8>, lengths: Vec<u32>) -> BlockSplit {
         BlockSplit {
