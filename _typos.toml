@@ -34,6 +34,8 @@ extend-ignore-re = [
 Brotli = "Brotli"
 # Domain identifiers and abbreviations used in code, docs, and math notation.
 lits = "lits"
+# krapfli-seed test input: "download" with its last byte omitted.
+downloa = "downloa"
 nd = "nd"
 ECT = "ECT"
 hge = "hge"
