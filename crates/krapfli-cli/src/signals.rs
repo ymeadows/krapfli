@@ -2,7 +2,7 @@
 //!
 //! The signal handlers (registered through `signal-hook`, since the
 //! workspace forbids `unsafe`) only store the signal number. A watcher
-//! thread notices it within [`POLL`], removes every temporary file in
+//! thread notices it within `POLL`, removes every temporary file in
 //! progress (holding the registry so no worker can create or commit one),
 //! prints one line, and exits with 128 plus the signal number. A second
 //! signal exits at once from the handler itself, without any cleanup.
