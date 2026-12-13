@@ -438,3 +438,84 @@ fn dir_of_and_canonical_dest_handle_bare_names() {
     assert_eq!(canonical_dest(&dir.join("missing").join("x.br")), None);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn commit_without_force_reports_the_step_that_failed() {
+    let dir = scratch();
+    // The hard link cannot be made because the temporary file is gone. With no
+    // destination the rename fallback runs, and its failure is what is reported.
+    let (file, mut temp) = create_temp(&dir, "x").unwrap();
+    drop(file);
+    fs::remove_file(&temp.path).unwrap();
+    let (text, kind) = io_failure(commit(&dir.join("fresh.br"), &mut temp, false, "fresh.br"));
+    assert!(text.starts_with("cannot replace 'fresh.br': "), "{text}");
+    assert_eq!(kind, io::ErrorKind::NotFound);
+    assert!(temp.armed);
+    // With a destination that exists the failure is not an existing-output
+    // error, there is no fallback, and the destination is left alone.
+    let existing = dir.join("there.br");
+    fs::write(&existing, b"keep").unwrap();
+    let (text, kind) = io_failure(commit(&existing, &mut temp, false, "there.br"));
+    assert!(text.starts_with("cannot create 'there.br': "), "{text}");
+    assert_eq!(kind, io::ErrorKind::NotFound);
+    assert_eq!(fs::read(&existing).unwrap(), b"keep");
+    drop(temp);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn commit_does_not_follow_a_symbolic_link_at_the_destination() {
+    let dir = scratch();
+    let target = dir.join("target.txt");
+    fs::write(&target, b"precious").unwrap();
+    let link = dir.join("out.br");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let (mut file, mut temp) = create_temp(&dir, "out.br").unwrap();
+    file.write_all(b"new").unwrap();
+    drop(file);
+    assert!(matches!(
+        commit(&link, &mut temp, false, "out.br"),
+        Err(RunError::OutputExists { .. })
+    ));
+    assert_eq!(fs::read(&target).unwrap(), b"precious");
+    drop(temp);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_successful_write_leaves_only_the_destination() {
+    let dir = scratch();
+    let input = dir.join("in.txt");
+    fs::write(&input, b"data").unwrap();
+    let output = dir.join("out.br");
+    write_atomic(&output, b"packed", &guard_for(&input, false)).unwrap();
+    assert_eq!(fs::read(&output).unwrap(), b"packed");
+    let mut names: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["in.txt", "out.br"]);
+    assert_eq!(fs::read(&input).unwrap(), b"data");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn live_temp_files_are_registered_for_interrupt_cleanup_until_dropped() {
+    let dir = scratch();
+    let (file_a, a) = create_temp(&dir, "a").unwrap();
+    let (file_b, b) = create_temp(&dir, "b").unwrap();
+    drop((file_a, file_b));
+    let registered = |path: &Path| temps().paths.iter().any(|p| p == path);
+    assert!(registered(&a.path));
+    assert!(registered(&b.path));
+    let (path_a, path_b) = (a.path.clone(), b.path.clone());
+    // Dropping one temporary file leaves the other one registered.
+    drop(a);
+    assert!(!registered(&path_a));
+    assert!(registered(&path_b));
+    drop(b);
+    assert!(!registered(&path_b));
+    fs::remove_dir_all(dir).unwrap();
+}
