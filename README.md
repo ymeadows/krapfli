@@ -1,9 +1,14 @@
 # krapfli
 
+[![ci](https://github.com/ymeadows/krapfli/actions/workflows/ci.yml/badge.svg)](https://github.com/ymeadows/krapfli/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 krapfli is an ultra-high-effort Brotli encoder written in Rust. It spends far more CPU time
 than `brotli -q 11` to produce a smaller file, and its output is a standard RFC 7932 stream
-that every existing Brotli decoder (browsers, `brotli -d`, Node, CDNs) reads unchanged. It is
-to Brotli what Zopfli is to Deflate.
+that every existing Brotli decoder (browsers, `brotli -d`, Node, CDNs) reads unchanged. The
+idea is the one behind Zopfli for Deflate, although the gain here is smaller because Brotli's
+own top quality level is already strong: expect files about 1.5% to 2% smaller at the median,
+for 4 to 12 times the compression CPU. Decompression speed does not change.
 
 It is meant for assets that are compressed once and served many times: fonts, JavaScript and
 CSS bundles, WebAssembly, static JSON.
@@ -33,22 +38,33 @@ and [Limitations](#limitations) for what is not done.
 
 The design decision and the experiments behind it are recorded in `EXPERIMENTS.md`.
 
-## Build
+## Install
 
-Requires the Rust toolchain pinned in `rust-toolchain.toml` and a C compiler (for the
-vendored reference encoder).
+Prebuilt binaries for Linux (x86-64, arm64) and macOS (arm64) are attached to each
+[GitHub release](https://github.com/ymeadows/krapfli/releases) once the first release is
+published. Until then, or on other platforms, build from source. You need Rust 1.95 or later
+and a C compiler for the vendored reference encoder.
+
+```sh
+cargo install --locked --git https://github.com/ymeadows/krapfli krapfli-cli
+krapfli --version
+```
+
+Or from a checkout:
 
 ```sh
 cargo build --release -p krapfli-cli
 ./target/release/krapfli --help
 ```
 
+Linux and macOS are tested. Windows is untested.
+
 ## Usage
 
 ```sh
-krapfli app.js                      # writes app.js.br at the default effort (10)
+krapfli app.js                      # writes app.js.br at the default effort (5)
 krapfli --effort 1 -o out.br app.js # fastest preset
-krapfli --effort 100 app.js         # slower, slightly smaller
+krapfli --effort 10 app.js          # about 3x slower, slightly smaller
 krapfli --recompress old.br -o new.br   # shrink an existing Brotli stream
 krapfli -c app.js > app.js.br       # write to standard output
 ```
@@ -65,7 +81,27 @@ Useful options:
 | `--seed N` | Seed for randomized decisions. Output is deterministic for a given seed. |
 | `--stats-json PATH` | Machine-readable statistics, including which baselines were candidates. |
 
-Guarantees, as printed by `krapfli --help`:
+## Use it in a build
+
+krapfli compresses one file per run, so build tools drive it through small wrappers that add
+caching and parallelism. They live in [`integrations/`](integrations/) and are documented in
+[`docs/integrations/`](docs/integrations/README.md):
+
+| Tool | How |
+| --- | --- |
+| Vite, and frameworks built on it (Astro, SvelteKit, and others) | `vite-plugin-krapfli` |
+| Rollup | the same plugin |
+| webpack, Next.js static export | `krapfli-webpack-plugin` |
+| esbuild, shell scripts, Makefiles, CI | the `krapfli-dir` command, or `find` with `xargs` |
+| Node.js scripts | the `krapfli` npm package |
+
+The npm packages are not published to the npm registry yet; the guides explain how to use
+them from a checkout. [`docs/integrations/serving.md`](docs/integrations/serving.md) covers
+how to serve the `.br` files from nginx, Caddy, Apache, and object storage.
+
+## Guarantees
+
+As printed by `krapfli --help`:
 
 - The output decodes to the input.
 - The output is never larger than stock `brotli -q 11`. With `--recompress`, it is never
@@ -176,13 +212,20 @@ and `docs/QUALITY_BASELINE.md`.
   during that final write, the temporary file is left behind in the output directory.
 - Without `--memory-limit` there is no overall memory cap. A tiny Brotli stream can expand to
   gigabytes, so always pass `--memory-limit` when using `--recompress` on untrusted input.
-- The default effort is 10, which costs about 40 times stock quality 11. Effort 5 is the
+- Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
   better trade for most uses.
 - Mutation testing has been run on only part of the code. See `docs/QUALITY_BASELINE.md`.
-- The CI workflow in `.github/workflows/ci.yml` has not yet been run on a hosted runner.
+- The workflows in `.github/workflows/` have been linted but have not yet run on a hosted runner.
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the quality gate,
+and the coding rules, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for how we work together.
+Report security problems privately as described in [SECURITY.md](SECURITY.md). Changes are
+listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-MIT, as declared in `Cargo.toml`. A top-level `LICENSE` file has not been added yet because
-it needs a copyright holder name. Third-party code and data are listed in
-`THIRD_PARTY_NOTICES.md`.
+MIT. Copyright (c) 2026 Y Meadows. See [LICENSE](LICENSE). Third-party code and data,
+including the vendored Google Brotli encoder, are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

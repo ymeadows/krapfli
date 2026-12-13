@@ -8,13 +8,7 @@ The background research behind these rules, with sources, is in [SECURITY_ANALYS
 
 Please do not open a public issue for a suspected vulnerability.
 
-Preferred channel:
-
-1. Use GitHub private vulnerability reporting for this repository: `<REPOSITORY_URL>/security/advisories/new` (placeholder, to be set when the repository is public).
-
-Alternative channel:
-
-2. Email `<SECURITY_CONTACT_PLACEHOLDER>` (placeholder, to be replaced by a project-controlled role address before the first release). If you want to encrypt the report, request the public key at that address or use the key published at `<PGP_KEY_URL_PLACEHOLDER>`.
+Report it privately through GitHub: open https://github.com/ymeadows/krapfli/security/advisories/new (the "Report a vulnerability" button on the repository's Security tab). The report is visible only to the maintainers and to you.
 
 Please include:
 
