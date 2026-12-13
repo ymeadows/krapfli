@@ -10,7 +10,6 @@ rust-version = "1.95"
 license = "MIT"
 authors = ["Y Meadows"]
 repository = "https://github.com/ymeadows/krapfli"
-homepage = "https://github.com/ymeadows/krapfli"
 readme = "README.md"
 description = "Ultra-high-effort Brotli encoder that emits standard RFC 7932 streams"
 keywords = ["brotli", "compression", "zopfli", "encoder"]

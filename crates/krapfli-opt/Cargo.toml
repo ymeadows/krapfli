@@ -6,7 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 description = "IR-to-IR optimizers for the krapfli Brotli encoder"
 keywords.workspace = true
