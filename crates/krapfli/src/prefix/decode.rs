@@ -215,4 +215,33 @@ mod tests {
         let mut tiny = Budget::new(10);
         assert!(Decoder::new(&PrefixCode::Lengths(vec![1, 1]), &mut tiny).is_err());
     }
+
+    #[test]
+    fn root_table_is_built_and_charged() {
+        let mut budget = Budget::new(usize::MAX);
+        let before = budget.used();
+        let d = Decoder::new(&PrefixCode::Lengths(vec![1, 1]), &mut budget).unwrap();
+        assert!(budget.used() - before >= ROOT_SIZE * std::mem::size_of::<Entry>());
+        assert_eq!(d.root.len(), ROOT_SIZE);
+        // Code 0 is symbol 0 and code 1 is symbol 1, one bit each, replicated through the table.
+        for (i, e) in d.root.iter().enumerate() {
+            assert_eq!((e.len, usize::from(e.symbol)), (1, i & 1), "slot {i}");
+        }
+    }
+
+    #[test]
+    fn root_table_covers_exactly_root_bits() {
+        // One code of every length 1..=9 plus a second of length 9: complete and maximally skewed.
+        let mut lengths: Vec<u8> = (1..=9).collect();
+        lengths.push(9);
+        let mut budget = Budget::new(usize::MAX);
+        let d = Decoder::new(&PrefixCode::Lengths(lengths), &mut budget).unwrap();
+        let by_len = |len: u8| d.root.iter().filter(|e| e.len == len).count();
+        // A code of length L fills 2^(8-L) slots; the ROOT_BITS-long code owns one slot.
+        assert_eq!(by_len(8), 1);
+        assert_eq!(by_len(1), 128);
+        // The two 9-bit codes share the one remaining slot and stay on the slow path.
+        assert_eq!(by_len(0), 1);
+        assert_eq!(by_len(9), 0);
+    }
 }

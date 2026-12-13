@@ -283,4 +283,29 @@ mod tests {
         assert_eq!(data_cost(&[0, 0, 1, 1], &code), None);
         assert_eq!(data_cost(&[4], &PrefixCode::Single(0)), Some(0));
     }
+
+    #[test]
+    fn alphabet_size_limit() {
+        let hist = |n: usize| {
+            let mut h = vec![0u32; n];
+            h[0] = 3;
+            h[n - 1] = 5;
+            h
+        };
+        assert!(optimal_code(&hist(usize::from(u16::MAX)), 15).is_some());
+        assert_eq!(optimal_code(&hist(usize::from(u16::MAX) + 1), 15), None);
+        assert_eq!(optimal_code(&hist(usize::from(u16::MAX) + 2), 15), None);
+    }
+
+    #[test]
+    fn leaf_count_limit_is_two_to_the_max_len() {
+        // Exactly 2^max_len symbols fit as a flat code; one more does not.
+        let flat = optimal_code(&[7, 3, 9, 1], 2).unwrap();
+        assert_eq!(lengths(&flat), vec![2, 2, 2, 2]);
+        assert_eq!(optimal_code(&[7, 3, 9, 1, 4], 2), None);
+        let flat = optimal_code(&[1; 8], 3).unwrap();
+        assert_eq!(lengths(&flat), vec![3; 8]);
+        assert_eq!(optimal_code(&[1; 9], 3), None);
+        assert_eq!(optimal_code(&[1; 9], 4).map(|c| lengths(&c).len()), Some(9));
+    }
 }
