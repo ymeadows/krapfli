@@ -1,0 +1,39 @@
+{
+  "name": "krapfli-webpack-plugin",
+  "version": "0.1.0",
+  "description": "webpack 5 plugin that precompresses emitted assets to .br files with the krapfli Brotli encoder.",
+  "keywords": ["webpack", "webpack-plugin", "brotli", "compression", "krapfli", "precompress"],
+  "license": "MIT",
+  "author": "Y Meadows",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ymeadows/krapfli.git",
+    "directory": "integrations/webpack"
+  },
+  "homepage": "https://github.com/ymeadows/krapfli/tree/main/integrations/webpack#readme",
+  "main": "./index.cjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["index.cjs", "index.d.ts", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "krapfli": "^0.1.0"
+  },
+  "peerDependencies": {
+    "webpack": "^5.0.0"
+  },
+  "devDependencies": {
+    "webpack": "^5.0.0"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+  }
+}

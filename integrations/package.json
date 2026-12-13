@@ -1,0 +1,18 @@
+{
+  "name": "krapfli-integrations",
+  "private": true,
+  "description": "Workspace for the krapfli build-tool integrations. Not published.",
+  "license": "MIT",
+  "author": "Y Meadows",
+  "workspaces": [
+    "node",
+    "vite",
+    "webpack"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "npm test --workspaces"
+  }
+}
