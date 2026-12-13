@@ -227,7 +227,12 @@ mod tests {
             return None;
         }
         let nonzeros = counts[..length].iter().filter(|&&c| c != 0).count();
-        let smallest = counts[..length].iter().copied().filter(|&c| c != 0).min().unwrap();
+        let smallest = counts[..length]
+            .iter()
+            .copied()
+            .filter(|&c| c != 0)
+            .min()
+            .unwrap();
         if smallest < 4 && length - nonzeros < 6 {
             for i in 1..length - 1 {
                 if counts[i - 1] != 0 && counts[i] == 0 && counts[i + 1] != 0 {
@@ -284,8 +289,8 @@ mod tests {
                 stride = 0;
                 sum = 0;
                 if i + 2 < length {
-                    limit = 256 * (at(&counts, i) + at(&counts, i + 1) + at(&counts, i + 2)) / 3
-                        + 420;
+                    limit =
+                        256 * (at(&counts, i) + at(&counts, i + 1) + at(&counts, i + 2)) / 3 + 420;
                 } else if i < length {
                     limit = 256 * at(&counts, i);
                 } else {
