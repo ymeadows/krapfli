@@ -15,7 +15,7 @@
 
 use krapfli::dictionary::{self, MAX_WORD_LEN, MIN_WORD_LEN};
 
-use super::shape::{MAX_BODY_LEN, NUM_OPS, Tables, try_reserve};
+use super::shape::{HEAD_LEN, MAX_BODY_LEN, NUM_OPS, Tables, try_reserve};
 use crate::Error;
 use crate::checked;
 
@@ -84,7 +84,9 @@ fn common_prefix(a: &[u8], b: &[u8]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
 }
 
-/// Which bodies an index keeps.
+/// Which bodies an index keeps. A body is first offered by its first
+/// [`HEAD_LEN`] bytes (all of it if shorter) and, if accepted, in full; a
+/// filter that rejects a head must reject every body starting with it.
 pub(super) type Keep<'a> = Option<&'a dyn Fn(&[u8]) -> bool>;
 
 /// Generates every useful body of every dictionary word (that `keep` accepts).
@@ -124,27 +126,40 @@ fn add_word_bodies(
     (arena, bodies): (&mut Vec<u8>, &mut Vec<Body>),
 ) -> Result<(), Error> {
     for op in (0u8..).take(NUM_OPS) {
-        let Some((buf, len)) = tables.body(word, op) else {
-            continue;
-        };
+        // The length and head of a body are cheap to compute: reject before
+        // transforming the word. `keep` reads only the head.
+        let (head, len) = Tables::head(word, op).ok_or(Error::InvariantViolated("op"))?;
         let len32 = u32::try_from(len).map_err(|_| Error::InvariantViolated("body"))?;
         // Empty bodies cannot be found by a trie walk; no RFC 7932 transform
         // turns an empty body into a match of `min_len` bytes or more.
         if len == 0 || len32.saturating_add(tables.max_affix(op)) < min_len {
             continue;
         }
-        let bytes = buf.get(..len).unwrap_or(&[]);
+        let head = head.get(..len.min(HEAD_LEN)).unwrap_or(&[]);
+        if keep.is_some_and(|k| !k(head)) {
+            continue;
+        }
+        let upper: [u8; MAX_BODY_LEN];
+        let bytes = if let Some(plain) = Tables::plain_body(word, op) {
+            plain
+        } else if let Some((buf, n)) = tables.body(word, op) {
+            upper = buf;
+            upper.get(..n).unwrap_or(&[])
+        } else {
+            continue;
+        };
         if keep.is_some_and(|k| !k(bytes)) {
             continue;
         }
+        let body_len = bytes.len();
         let start = u32::try_from(arena.len()).map_err(|_| Error::AllocationFailed)?;
-        try_reserve(arena, len)?;
+        try_reserve(arena, body_len)?;
         arena.extend_from_slice(bytes);
         try_reserve(bodies, 1)?;
         bodies.push(Body {
             key: sort_key(bytes),
             start,
-            len: u8::try_from(len).map_err(|_| Error::InvariantViolated("body"))?,
+            len: u8::try_from(body_len).map_err(|_| Error::InvariantViolated("body"))?,
             op,
             index,
         });

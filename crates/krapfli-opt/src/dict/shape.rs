@@ -136,6 +136,23 @@ fn derive(id: u32) -> Option<Shape> {
 }
 
 /// Bit of transform `id` in a transform mask.
+/// The reference uppercasing of the character at `at` (RFC 7932 section
+/// 8, as in `krapfli::transform`); returns its length in bytes.
+fn uppercase_at(buf: &mut [u8], at: usize) -> usize {
+    let first = buf.get(at).copied().unwrap_or(0);
+    let (step, offset, flip) = if first < 0xC0 {
+        (1, 0, if first.is_ascii_lowercase() { 32 } else { 0 })
+    } else if first < 0xE0 {
+        (2, 1, 32)
+    } else {
+        (3, 2, 5)
+    };
+    if let Some(b) = buf.get_mut(at.saturating_add(offset)) {
+        *b ^= flip;
+    }
+    step
+}
+
 fn bit(id: u32) -> u128 {
     1u128.checked_shl(id).unwrap_or(0)
 }
@@ -316,6 +333,55 @@ impl Tables {
     }
 
     /// Longest `prefix + suffix` among transforms using `op`.
+    /// The first `HEAD_LEN` bytes of the body of `word` under `op` (all of
+    /// it if shorter) and the body length, without transforming the word:
+    /// the identity and omit operations take a slice of the word, and the
+    /// uppercase ones keep its length and change a character's bytes only
+    /// (so the head depends only on the first `HEAD_LEN` bytes). Equal to
+    /// [`Self::body`] where that is defined (checked by
+    /// `heads_match_transformed_bodies`).
+    pub(super) fn head(word: &[u8], op: u8) -> Option<([u8; HEAD_LEN], usize)> {
+        let body = match op {
+            OP_UPPER_FIRST | OP_UPPER_ALL => word,
+            _ => Self::plain_body(word, op)?,
+        };
+        let n = body.len().min(HEAD_LEN);
+        // Two bytes of slack, as uppercasing may write past the head.
+        let mut out = [0u8; HEAD_LEN + 2];
+        checked::copy_exact(out.get_mut(..n)?, body.get(..n)?)?;
+        if op == OP_UPPER_FIRST {
+            uppercase_at(&mut out, 0);
+        } else if op == OP_UPPER_ALL {
+            let mut at = 0usize;
+            while at < n {
+                at = at.saturating_add(uppercase_at(&mut out, at));
+            }
+        }
+        let (head, _) = out.split_first_chunk::<HEAD_LEN>()?;
+        Some((*head, body.len()))
+    }
+
+    /// The body of `word` under `op` when it is a slice of the word (the
+    /// identity and omit operations); `None` for the uppercase operations.
+    /// Equal to [`Self::body`] where that is defined (checked by
+    /// `heads_match_transformed_bodies`).
+    pub(super) fn plain_body(word: &[u8], op: u8) -> Option<&[u8]> {
+        match op {
+            OP_IDENTITY => Some(word),
+            3..=11 => Some(
+                word.get(usize::try_from(omitted(op)).ok()?..)
+                    .unwrap_or(&[]),
+            ),
+            12..=20 => {
+                let keep = word
+                    .len()
+                    .saturating_sub(usize::try_from(omitted(op)).ok()?);
+                Some(word.get(..keep).unwrap_or(&[]))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn max_affix(&self, op: u8) -> u32 {
         self.max_affix.get(usize::from(op)).copied().unwrap_or(0)
     }
@@ -342,6 +408,9 @@ impl Tables {
 /// Longest body a dictionary word can produce.
 pub(super) const MAX_BODY_LEN: usize = 24;
 
+/// Bytes of a body that a [`super::trie::Keep`] filter may look at.
+pub(super) const HEAD_LEN: usize = 3;
+
 const _: () = assert!(MAX_BODY_LEN == PROBE_LEN && MAX_WORD_LEN == 24);
 
 /// Reserves room for `n` more elements, mapping failure to [`Error::AllocationFailed`].
@@ -353,6 +422,36 @@ pub(super) fn try_reserve<T>(v: &mut Vec<T>, n: usize) -> Result<(), Error> {
 #[allow(clippy::arithmetic_side_effects, clippy::as_conversions)]
 mod tests {
     use super::*;
+
+    /// Every dictionary word.
+    fn all_words() -> impl Iterator<Item = (u32, &'static [u8])> {
+        (krapfli::dictionary::MIN_WORD_LEN..=MAX_WORD_LEN).flat_map(|len| {
+            let count = 1u32 << krapfli::dictionary::size_bits(len).unwrap();
+            (0..count).map(move |index| (index, krapfli::dictionary::word(len, index).unwrap()))
+        })
+    }
+
+    #[test]
+    fn heads_match_transformed_bodies() {
+        let t = Tables::new().unwrap();
+        let mut checked = 0;
+        for ((index, word), op) in all_words().flat_map(|w| (0..21u8).map(move |op| (w, op))) {
+            // Where there is no body the caller skips the word either way.
+            let Some((buf, n)) = t.body(word, op) else {
+                continue;
+            };
+            let at = format!("word {index} of length {}, op {op}", word.len());
+            let (head, body_len) = Tables::head(word, op).unwrap();
+            assert_eq!(body_len, n, "{at}");
+            let h = n.min(HEAD_LEN);
+            assert_eq!(&head[..h], &buf[..h], "{at}");
+            if let Some(plain) = Tables::plain_body(word, op) {
+                assert_eq!(plain, &buf[..n], "{at}");
+            }
+            checked += 1;
+        }
+        assert!(checked > 13_504 * 19);
+    }
 
     #[test]
     fn rfc_shapes() {

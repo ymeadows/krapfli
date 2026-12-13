@@ -8,6 +8,7 @@
 use crate::bit_writer::BitSink;
 use crate::ir::PrefixCode;
 use crate::prefix::cl_code::{CL_CODE_LENS, ClCode, best_cl_code};
+use crate::prefix::memo;
 use crate::prefix::read::INITIAL_REPEAT_LEN;
 use crate::prefix::rle::{
     FLAT_COSTS, RunCoster, Token, TokenCosts, costs_of, push_chain, token_histogram,
@@ -85,6 +86,11 @@ pub fn choose_encoding(code: &PrefixCode, alphabet_size: u32) -> PrefixCodeEncod
         PrefixCode::Single(s) => return simple(Vec::from([*s]), false, alphabet_size),
         PrefixCode::Lengths(l) => l,
     };
+    memo::encoding(lengths, alphabet_size, |l| fast_encoding(l, alphabet_size))
+}
+
+/// [`choose_encoding`] for a code given by its lengths.
+fn fast_encoding(lengths: &[u8], alphabet_size: u32) -> PrefixCodeEncoding {
     let mut best: Option<PrefixCodeEncoding> = simple_from_lengths(lengths, alphabet_size);
     for (rle_nonzero, rle_zero) in [(false, false), (false, true), (true, false), (true, true)] {
         let tokens = tokenize(lengths, rle_nonzero, rle_zero);
@@ -127,6 +133,10 @@ pub(crate) fn exact_complex_bits(lengths: &[u8]) -> u64 {
 /// The cheapest complex encoding found by iterating an optimal run-length
 /// parse with an exact code length code, starting from every greedy variant.
 fn exact_complex(lengths: &[u8]) -> ComplexEncoding {
+    memo::complex(lengths, exact_complex_uncached)
+}
+
+fn exact_complex_uncached(lengths: &[u8]) -> ComplexEncoding {
     let mut best = complex_exact(tokenize(lengths, false, false));
     for (rle_nonzero, rle_zero) in [(false, true), (true, false), (true, true)] {
         let candidate = complex_exact(tokenize(lengths, rle_nonzero, rle_zero));
