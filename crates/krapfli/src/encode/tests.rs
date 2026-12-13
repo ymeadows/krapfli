@@ -203,3 +203,101 @@ fn empty_stream() {
     };
     assert_eq!(cost.total(), 3);
 }
+
+/// One insert-only meta-block of `data` with a single block type and one tree per category.
+fn plain_block(data: &[u8]) -> CompressedMetaBlock {
+    let n = data.len() as u32;
+    CompressedMetaBlock {
+        commands: vec![Command {
+            insert_len: n,
+            copy_len: 0,
+            distance: 0,
+            dist_symbol: DistSymbol::Implicit,
+        }],
+        literals: data.to_vec(),
+        distance_params: DistanceParams::default(),
+        literal_split: BlockSplit::single(n),
+        command_split: BlockSplit::single(1),
+        distance_split: BlockSplit::single(0),
+        context_modes: vec![ContextMode::Lsb6],
+        literal_context_map: vec![0; 64],
+        distance_context_map: vec![0; 4],
+        codes: None,
+    }
+}
+
+#[test]
+fn a_trailing_empty_meta_block_does_not_move_the_last_flag() {
+    let data = sample();
+    let full = plain_block(&data);
+    let empty = CompressedMetaBlock {
+        commands: Vec::new(),
+        literals: Vec::new(),
+        literal_split: BlockSplit::single(0),
+        command_split: BlockSplit::single(0),
+        ..plain_block(&[])
+    };
+    let one = Stream {
+        window_bits: 16,
+        meta_blocks: vec![MetaBlock::Compressed(Box::new(full.clone()))],
+    };
+    let two = Stream {
+        window_bits: 16,
+        meta_blocks: vec![
+            MetaBlock::Compressed(Box::new(full)),
+            MetaBlock::Compressed(Box::new(empty)),
+        ],
+    };
+    let opts = SerializeOptions {
+        allow_uncompressed: false,
+        ..SerializeOptions::default()
+    };
+    let (bytes, reports) = serialize_report(&two, &opts).unwrap();
+    assert_eq!(reports[1].encoding, BlockEncoding::Omitted);
+    assert_eq!(reports[1].bits, 0);
+    assert_eq!(reports[0].encoding, BlockEncoding::Compressed);
+    // The empty block is dropped and the data block closes the stream by itself.
+    assert_eq!(bytes, serialize_with(&one, &opts).unwrap());
+    assert_eq!(crate::decode(&bytes, &Limits::default()).unwrap(), data);
+}
+
+#[test]
+fn compressed_wins_a_size_tie_against_uncompressed() {
+    let compressed_only = SerializeOptions {
+        allow_uncompressed: false,
+        ..SerializeOptions::default()
+    };
+    let either = SerializeOptions {
+        allow_uncompressed: true,
+        ..SerializeOptions::default()
+    };
+    let mut ties = 0;
+    let mut raw_wins = 0;
+    for modulus in [16u32, 64, 128, 200] {
+        for n in 1..=330u32 {
+            let data: Vec<u8> = (0..n).map(|i| (i * 37 % modulus) as u8).collect();
+            let compressed = Stream {
+                window_bits: 16,
+                meta_blocks: vec![MetaBlock::Compressed(Box::new(plain_block(&data)))],
+            };
+            let raw = Stream {
+                window_bits: 16,
+                meta_blocks: vec![MetaBlock::Uncompressed(data.clone())],
+            };
+            let c = serialize_with(&compressed, &compressed_only).unwrap().len();
+            let u = serialize_with(&raw, &either).unwrap().len();
+            let (bytes, reports) = serialize_report(&compressed, &either).unwrap();
+            let want = if u < c {
+                BlockEncoding::Uncompressed
+            } else {
+                BlockEncoding::Compressed
+            };
+            assert_eq!(reports[0].encoding, want, "modulus {modulus} length {n}");
+            assert_eq!(bytes.len(), c.min(u));
+            ties += usize::from(u == c);
+            raw_wins += usize::from(u < c);
+        }
+    }
+    assert!(ties > 0, "no tie found; widen the sweep");
+    assert!(raw_wins > 0);
+}

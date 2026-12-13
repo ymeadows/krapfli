@@ -318,6 +318,11 @@ mod tests {
             apply(&[0xE0, 1, 2, b'z'], 44).unwrap().bytes(),
             &[0xE0, 1, 7, b'Z']
         );
+        // The xor must clear set bits: 5 ^ 5 is 0, not 5.
+        assert_eq!(
+            apply(&[0xE0, 1, 5, b'z'], 44).unwrap().bytes(),
+            &[0xE0, 1, 0, b'Z']
+        );
         // A lead byte at the end touches slack only.
         assert_eq!(
             apply(&[b'a', b'b', b'c', 0xE5], 44).unwrap().bytes(),
