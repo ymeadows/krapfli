@@ -23,6 +23,8 @@ pub(crate) struct Budget {
     memory: Option<usize>,
     stopped: AtomicBool,
     pub(crate) dict: Option<std::sync::Arc<crate::dict::DictIndex>>,
+    /// Match tables shared with other runs on the same data.
+    pub(crate) tables: Option<std::sync::Arc<crate::parse::MatchTableCache>>,
 }
 
 impl Budget {
@@ -34,6 +36,7 @@ impl Budget {
             memory: options.memory_bytes,
             stopped: AtomicBool::new(false),
             dict: options.dict.clone(),
+            tables: options.match_tables.clone(),
         }
     }
 
@@ -67,6 +70,11 @@ impl Budget {
     pub(crate) fn label_memory(&self) -> usize {
         self.memory
             .map_or(DEFAULT_LABEL_MEMORY, |m| (m / 2).min(DEFAULT_LABEL_MEMORY))
+    }
+
+    /// Whether no memory budget is given.
+    pub(crate) fn memory_free(&self) -> bool {
+        self.memory.is_none()
     }
 
     /// Whether a meta-block of `len` bytes keeps the dictionary references

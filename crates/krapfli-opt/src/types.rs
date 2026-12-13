@@ -49,6 +49,11 @@ pub struct Options {
     /// of this data gives the same matches as the default (the shared full
     /// index) and is much cheaper to build for small inputs.
     pub dict: Option<Arc<crate::dict::DictIndex>>,
+    /// Match tables shared with other calls on the same data (for example the
+    /// screening and full effort runs of the command line tool): each table
+    /// is built once while the cache holds it. Ignored under a memory budget
+    /// (`memory_bytes`). The output does not depend on it.
+    pub match_tables: Option<Arc<crate::parse::MatchTableCache>>,
     /// Most worker threads one call may use (0: the available parallelism,
     /// at most 8). The output does not depend on this value.
     pub threads: u32,

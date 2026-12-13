@@ -37,6 +37,7 @@ mod layout;
 mod model;
 mod rebase;
 mod stream;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod verify;
@@ -45,6 +46,7 @@ pub use diag::{Predicted, predict};
 pub use model::CostMode;
 pub use rebase::rebase_start_cache;
 pub use stream::reparse_stream;
+pub use tables::{DEFAULT_CACHE_BYTES, MatchTableCache};
 
 use crate::types::{Effort, Error, Outcome};
 pub(crate) use codes::reproduces;
@@ -208,6 +210,33 @@ pub fn build_match_table(
     len: usize,
     config: Config,
 ) -> Result<MatchTable, Error> {
+    let (data, config) = table_inputs(env, len, config)?;
+    let end = env.start.saturating_add(len);
+    Ok(MatchTable::build(data, env.start..end, config)?)
+}
+
+/// [`build_match_table`] through `cache` (the same table, built once while
+/// the cache holds it).
+///
+/// # Errors
+/// As [`build_match_table`].
+pub fn cached_match_table(
+    cache: &MatchTableCache,
+    env: &MetaBlockEnv<'_>,
+    len: usize,
+    config: Config,
+) -> Result<std::sync::Arc<MatchTable>, Error> {
+    let (data, config) = table_inputs(env, len, config)?;
+    cache.get(data, env.start..env.start.saturating_add(len), config)
+}
+
+/// The data and the configuration [`build_match_table`] passes to
+/// [`MatchTable::build`].
+fn table_inputs<'d>(
+    env: &MetaBlockEnv<'d>,
+    len: usize,
+    config: Config,
+) -> Result<(&'d [u8], Config), Error> {
     let end = env.start.saturating_add(len);
     let data = env
         .data
@@ -218,7 +247,7 @@ pub fn build_match_table(
         max_distance: config.max_distance.min(window),
         ..config
     };
-    Ok(MatchTable::build(data, env.start..end, config)?)
+    Ok((data, config))
 }
 
 /// Checks that `mb` decodes to its bytes in `env.data` from the distance cache
