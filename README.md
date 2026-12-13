@@ -241,8 +241,9 @@ and `docs/QUALITY_BASELINE.md`.
 ## Limitations
 
 - The 3% median target is not met. See Results.
-- Function coverage and critical-module line coverage are below the 100% targets because of
-  defensive branches that cannot be reached.
+- Test coverage is 97.8% of lines and 98.0% of functions. The original goals of 100% of
+  functions and of lines in critical modules are not met, mostly because of defensive branches
+  that cannot be reached; the enforced floors are 97% and 96%.
 - Effort 1 guarantees "never larger than stock `brotli -q 11`" only. It can be a few bytes
   larger than the window 22 library default, mostly on incompressible data of any size. From
   effort 2 the output is never larger than either.
