@@ -42,6 +42,10 @@ on:
         description: Property tests with 10,000 cases each (release mode)
         type: boolean
         default: false
+      geiger:
+        description: Report of unsafe code in the dependency tree (cargo-geiger, informational)
+        type: boolean
+        default: false
       mutants:
         description: Mutation testing (most expensive)
         type: boolean
@@ -101,6 +105,30 @@ jobs:
             target/coverage/summary.json
             target/coverage/lcov.info
             target/coverage/html
+
+  # Informational: prints how much unsafe code each dependency of the CLI contains. It never
+  # fails the run, because cargo-geiger exits nonzero for files it cannot parse.
+  geiger:
+    name: unsafe code report (cargo-geiger)
+    if: inputs.geiger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
+        with:
+          toolchain: ${{ env.PINNED_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: geiger
+      - run: scripts/fetch_upstream.sh
+      - name: Install cargo-geiger
+        run: cargo install --locked cargo-geiger --version 0.14.0
+      - name: Report
+        working-directory: crates/krapfli-cli
+        run: cargo geiger --output-format Ratio | tee "$GITHUB_STEP_SUMMARY" || true
 
   proptest:
     name: proptest (10,000 cases)

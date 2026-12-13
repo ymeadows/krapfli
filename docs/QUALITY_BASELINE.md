@@ -46,8 +46,13 @@ Command: `KRAPFLI_REF_FILTER=alice scripts/check.sh` (last full run, 2.5 minutes
 | allows | PASS | 37 suppressions, 36 in test code, 1 outside tests (krapfli-cref `#[expect(unsafe_code, reason = ...)]`), 0 without a reason |
 | canary | PASS | 18 of 18 snippets trigger their lint (29 of 29 with the proposed disallowed lists) |
 
-Not in the gate and not measured: cargo-geiger (not installed; krapfli-cref necessarily contains
-unsafe FFI), cargo-vet, cargo-semver-checks, ruff and mypy for bench/, sanitizers, and browser tests.
+Added to the gate on December 13, 2026: `cargo vet` (9 crates covered by imported audits, 17
+exempted), an SPDX license line check, and in CI a gitleaks scan of the full history and ruff,
+mypy, and pytest for `bench/`. cargo-geiger is a manual job in `extended.yml`; a local run on
+December 13, 2026 reported no unsafe code in the krapfli crates other than `krapfli-cref`
+(31 unsafe expressions of 378, the FFI calls), and unsafe code in `rustix`, `libc`, `errno`,
+`signal-hook`, and `signal-hook-registry`. Still not in the gate and not measured:
+cargo-semver-checks, pyright for `bench/`, sanitizers, and browser tests.
 
 MSRV: `RUSTUP_TOOLCHAIN=1.95 cargo build --workspace --all-targets --all-features --locked`
 succeeds on rustc 1.95 (installed with `rustup toolchain install 1.95 --profile minimal`). The
