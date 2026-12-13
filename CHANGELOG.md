@@ -15,6 +15,10 @@ Security fixes are listed under a "Security" heading in plain language.
   followed; `.br` files and krapfli's temporary files are skipped), with `-j`/`--jobs` files in
   parallel. A failed file no longer stops the others; the exit status is 1 if any failed.
 - `--if-smaller`, `--min-size`, and `-n`/`--dry-run`.
+- `--skip-existing`: an input whose output file already exists is skipped before compression
+  and reported with `skip_reason` `output_exists` (exit status 0 if nothing failed). Only
+  existence is checked, as with `rsync --ignore-existing`; modification times are not
+  compared. It cannot be combined with `--force` or `-c`.
 - `--json`: newline-delimited JSON records on standard output (one per file, then a summary),
   with stable error codes. Usage errors and interrupts are also reported as JSON records. The
   schema is in `docs/krapfli-json.schema.json`.

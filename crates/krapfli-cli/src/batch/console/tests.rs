@@ -85,6 +85,16 @@ fn skipped_planned_and_failed_lines() {
             .unwrap()
             .contains("smaller than --min-size (10 bytes)")
     );
+    let r = report(
+        Outcome::Skipped(SkipReason::OutputExists),
+        Some(10),
+        None,
+        None,
+    );
+    assert_eq!(
+        file_line(PLAIN, &job(), &r, false).unwrap(),
+        "app.js: skipped, app.js.br already exists\n"
+    );
     let r = report(Outcome::Planned, Some(2048), None, None);
     assert_eq!(
         file_line(PLAIN, &job(), &r, false).unwrap(),

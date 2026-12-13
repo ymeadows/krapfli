@@ -63,6 +63,7 @@ pub const fn status_words(outcome: &Outcome) -> (&'static str, Option<&'static s
         Outcome::Written => ("written", None),
         Outcome::Skipped(SkipReason::NotSmaller) => ("skipped", Some("not_smaller")),
         Outcome::Skipped(SkipReason::BelowMinSize) => ("skipped", Some("below_min_size")),
+        Outcome::Skipped(SkipReason::OutputExists) => ("skipped", Some("output_exists")),
         Outcome::Planned => ("planned", None),
         Outcome::Failed(_) => ("failed", None),
     }

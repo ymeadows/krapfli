@@ -33,6 +33,9 @@ Show what would be done; write nothing. Checks inputs and outputs as a real run 
 .B \-\-if\-smaller
 Skip a file whose .br would not be smaller. The file is reported as skipped, and nothing is written or removed.
 .TP
+.B \-\-skip\-existing
+Skip inputs whose output file already exists. Like rsync \-\-ignore\-existing: an existing output file is kept even when it is older than its input, and the input is reported as skipped before any compression. Not with \-\-force or standard output.
+.TP
 .B \-\-min\-size SIZE
 Skip inputs smaller than SIZE, e.g. 1K.
 .SS Compression

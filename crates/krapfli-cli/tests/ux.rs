@@ -258,6 +258,12 @@ fn check_against_schema(record: &json::Value, schema: &json::Value) {
         let json::Value::Object(spec) = prop else {
             panic!()
         };
+        if let Some((_, json::Value::Array(choices))) = spec.iter().find(|(k, _)| k == "enum") {
+            assert!(
+                choices.contains(value),
+                "{kind}.{key}: {value:?} not in {choices:?}"
+            );
+        }
         let Some((_, types)) = spec.iter().find(|(k, _)| k == "type") else {
             continue;
         };
@@ -319,6 +325,56 @@ fn json_output_matches_the_committed_schema() {
         kinds.insert(record.get("type").as_str().to_string());
     }
     assert_eq!(kinds.len(), 4, "{kinds:?}");
+}
+
+/// Runs `--json --skip-existing -r site` (plus `extra`): `site/a.txt` is skipped as
+/// `output_exists` and `site/sub/b.js` gets `other`.
+fn check_skip_existing_records(dir: &Scratch, schema: &json::Value, extra: &[&str], other: &str) {
+    let mut argv = Vec::from(["--json", "--skip-existing", "--effort", "1", "-r", "site"]);
+    argv.extend_from_slice(extra);
+    let out = kr_in(dir, &argv);
+    assert_eq!(code(&out), 0, "{extra:?}: {}", stderr(&out));
+    let recs = records(&out);
+    assert_eq!(recs[0].get("input").as_str(), "site/a.txt");
+    assert_eq!(recs[0].get("status").as_str(), "skipped");
+    assert_eq!(recs[0].get("skip_reason").as_str(), "output_exists");
+    assert_eq!(recs[1].get("status").as_str(), other);
+    for record in &recs {
+        check_against_schema(record, schema);
+    }
+}
+
+#[test]
+fn skip_existing_keeps_outputs_and_reports_them() {
+    let schema = json::parse(
+        &fs::read_to_string(repo_root().join("docs/krapfli-json.schema.json")).unwrap(),
+    );
+    let dir = Scratch::new();
+    dir.copy_in("alice29.txt", "site/a.txt");
+    dir.copy_in("64x", "site/sub/b.js");
+    fs::write(dir.path("site/a.txt.br"), b"kept").unwrap();
+    // Without the flag (or -f), an existing output is still a failure.
+    let out = kr_in(&dir, &["--effort", "1", "-r", "site"]);
+    assert_eq!(code(&out), 1, "{}", stderr(&out));
+    fs::remove_file(dir.path("site/sub/b.js.br")).unwrap();
+    check_skip_existing_records(&dir, &schema, &["-n"], "planned");
+    check_skip_existing_records(&dir, &schema, &[], "written");
+    assert_eq!(fs::read(dir.path("site/a.txt.br")).unwrap(), b"kept");
+    assert_eq!(
+        decode(&dir.path("site/sub/b.js.br")),
+        fs::read(corpus("64x")).unwrap()
+    );
+    // Human output names the kept file; a single file works the same way.
+    let out = kr_in(&dir, &["--skip-existing", "site/a.txt"]);
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("site/a.txt: skipped, site/a.txt.br already exists"),
+        "{}",
+        stderr(&out)
+    );
+    let out = kr_in(&dir, &["--skip-existing", "-f", "site/a.txt"]);
+    assert_eq!(code(&out), 2);
+    assert!(stderr(&out).contains("pick one"), "{}", stderr(&out));
 }
 
 #[test]

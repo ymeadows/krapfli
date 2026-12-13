@@ -33,7 +33,7 @@
         "input": { "type": "string", "description": "Input path as given or found by -r; '-' for standard input." },
         "output": { "type": "string", "description": "Output path; '-' for standard output." },
         "status": { "enum": ["written", "skipped", "failed", "planned"] },
-        "skip_reason": { "type": ["string", "null"], "enum": ["not_smaller", "below_min_size", null] },
+        "skip_reason": { "type": ["string", "null"], "enum": ["not_smaller", "below_min_size", "output_exists", null] },
         "input_bytes": { "type": ["integer", "null"], "minimum": 0 },
         "output_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Size of the best verified stream (also when skipped as not_smaller)." },
         "baseline_bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Stock brotli -q 11 size, or the input stream size with --recompress." },

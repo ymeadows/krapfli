@@ -150,6 +150,11 @@ pub fn file_line(style: Style, job: &Job, report: &Report, recompress: bool) -> 
             style.paint(YELLOW, "skipped"),
             sizes(report)
         ),
+        Outcome::Skipped(SkipReason::OutputExists) => format!(
+            "{input}: {}, {} already exists\n",
+            style.paint(YELLOW, "skipped"),
+            job.shown_output()
+        ),
         Outcome::Skipped(SkipReason::BelowMinSize) => format!(
             "{input}: {}, smaller than --min-size ({})\n",
             style.paint(YELLOW, "skipped"),

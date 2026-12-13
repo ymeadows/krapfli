@@ -36,7 +36,27 @@ krapfli -r --if-smaller --min-size 1K --force dist
 ```
 
 It compresses every file under `dist` (except existing `.br` files; symbolic links are not
-followed). Add `--json --quiet` for one JSON object per file on standard output; see
+followed).
+
+Which flag to use on repeat builds:
+
+- `--force` (above) is the correct default. It recompresses every file and replaces each
+  existing `.br`, so no `.br` is ever left stale after its input changed. Use it whenever an
+  input can change while keeping its name (`dist/app.js`, `dist/index.html`).
+- `--skip-existing` keeps every `.br` that already exists and compresses only the files that
+  have none, so a repeat run is fast. It checks only that the `.br` exists, not that it is
+  newer than its input, so it is correct only when an existing `.br` cannot be stale: when
+  every file name contains a content hash (`app.3f9a2c.js`, so changed content means a new
+  name), or to resume a run that was interrupted or partly failed with the inputs unchanged:
+
+  ```sh
+  krapfli -r --if-smaller --min-size 1K --skip-existing dist
+  ```
+
+- Neither flag removes a `.br` whose input was deleted. Clean the output directory before the
+  build (esbuild, Vite, and webpack can do this) if that matters.
+- For a per-file freshness check, use the Makefile recipe below (Make compares modification
+  times) or `krapfli-dir`, which caches by content. Add `--json --quiet` for one JSON object per file on standard output; see
 [docs/CLI.md](../CLI.md). To choose files by extension, let `find` pick them. These recipes use `-print0` and `xargs -0` so file names
 with spaces, quotes, or newlines are handled safely. `find` prints paths that start with the directory
 you gave it (for example `dist/-x.js`), and the recipes also pass `--` before the input, so a name
@@ -67,7 +87,8 @@ Notes on these recipes:
 - They write `.br` even when it would not be smaller than the original. krapfli never exceeds
   `brotli -q 11`, but a tiny or already-compressed file can still end up larger than its input.
   Add `--if-smaller` to skip those files, or use `krapfli-dir`.
-- `-f` replaces an existing `.br`. krapfli never replaces its input.
+- `-f` replaces an existing `.br`. krapfli never replaces its input. Use `--skip-existing`
+  instead of `-f` only under the conditions above.
 
 ## Makefile
 

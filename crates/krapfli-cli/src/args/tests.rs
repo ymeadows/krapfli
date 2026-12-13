@@ -249,6 +249,8 @@ fn new_options() {
     assert_eq!(o.jobs, Some(3));
     assert_eq!(o.min_size, Some(1024));
     assert!(o.if_smaller && o.json && o.dry_run && o.recursive);
+    assert!(!o.skip_existing);
+    assert!(opts(&["--skip-existing", "-r", "in"]).skip_existing);
     assert_eq!(o.color, ColorChoice::Always);
     assert_eq!(opts(&["--no-color", "in"]).color, ColorChoice::Never);
     assert_eq!(opts(&["--color=never", "in"]).color, ColorChoice::Never);
@@ -274,6 +276,10 @@ fn conflicts_explain_the_way_out() {
         &["--json", "--stats-json", "-", "-o", "o.br", "a"],
         &["-q", "-v", "a"],
         &["--if-smaller", "-c", "a"],
+        &["--skip-existing", "-f", "a"],
+        &["--force", "--skip-existing", "a", "b"],
+        &["--skip-existing", "-c", "a"],
+        &["--skip-existing", "-"],
         &["-", "a"],
         &["-", "-"],
     ];
@@ -284,6 +290,7 @@ fn conflicts_explain_the_way_out() {
         }
     }
     assert!(opts(&["--json", "-o", "o.br", "-"]).json);
+    assert!(opts(&["--skip-existing", "-o", "o.br", "-"]).skip_existing);
 }
 
 #[test]
