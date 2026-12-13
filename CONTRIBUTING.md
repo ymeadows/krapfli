@@ -82,6 +82,19 @@ These are enforced by lints, so the compiler will tell you when one is broken.
   experiments in `EXPERIMENTS.md`, including ones that did not work.
 - **Speed changes must not change output**, unless the pull request says so and shows the size
   effect.
+- **Output changes bump the fingerprint.** Any change that can alter the compressed bytes for
+  some input and options (seed plans, optimizer tiers, tie-breaking, defaults that reach the
+  encoder, or a new vendored reference encoder) must increment `OUTPUT_EPOCH` in
+  `crates/krapfli-cli/src/version.rs` in the same pull request. `krapfli --version --json`
+  reports it inside `encoder_fingerprint`, and integrations use that string as a cache key, so a
+  missed bump serves stale compressed files. A release that changes the crate version changes
+  the fingerprint too; the epoch covers changes between releases.
+- **The command line is an interface.** Options, exit codes, environment variables, and the
+  `--json` fields are stable (see `docs/CLI.md`, "Stability"). Add options to the table in
+  `crates/krapfli-cli/src/args/spec.rs`; `--help`, the completions, `docs/krapfli.1`, and the
+  options section of `docs/CLI.md` are generated from it. Regenerate the docs with
+  `KRAPFLI_BLESS=1 cargo test -p krapfli-cli docgen`. Human-readable text on standard error is
+  not an interface and may change.
 
 ## Tests
 

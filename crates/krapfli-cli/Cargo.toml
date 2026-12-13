@@ -35,3 +35,6 @@ cref = ["dep:krapfli-cref"]
 krapfli = { path = "../krapfli", version = "0.1.0" }
 krapfli-opt = { path = "../krapfli-opt", version = "0.1.0" }
 krapfli-cref = { path = "../krapfli-cref", version = "0.1.0", optional = true }
+# Signal handling without `unsafe` in this crate (see src/signals.rs). Only the
+# `flag` module is used, so the default `iterator` feature stays off.
+signal-hook = { version = "0.4.6", default-features = false }

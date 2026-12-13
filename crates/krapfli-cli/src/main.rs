@@ -7,17 +7,20 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let mut stdin = std::io::stdin().lock();
-    let stdout_handle = std::io::stdout();
-    let stdout_is_terminal = stdout_handle.is_terminal();
-    let mut stdout = stdout_handle.lock();
-    let mut stderr = std::io::stderr().lock();
+    // Unlocked handles: the interrupt watcher may write while a run is in progress.
+    let mut stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    let mut stderr = std::io::stderr();
+    let env = |name: &str| std::env::var_os(name);
     let mut io = Io {
+        stdout_is_terminal: stdout.is_terminal(),
+        stderr_is_terminal: stderr.is_terminal(),
         stdin: &mut stdin,
         stdout: &mut stdout,
         stderr: &mut stderr,
-        stdout_is_terminal,
         stdin_id: krapfli_cli::fsio::stdin_id(),
+        env: &env,
+        signals: krapfli_cli::signals::install(),
     };
     ExitCode::from(krapfli_cli::run(&args, &mut io))
 }
