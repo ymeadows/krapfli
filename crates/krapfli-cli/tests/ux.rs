@@ -529,6 +529,8 @@ fn snapshot() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+// The earlier build used the reference seeds, so this holds only with the `seed` feature.
+#[cfg(feature = "seed")]
 #[test]
 fn output_is_byte_identical_to_the_earlier_build() {
     let Some(snap) = snapshot() else {
