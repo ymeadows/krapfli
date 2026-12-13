@@ -51,7 +51,7 @@ is the sum of `compress_cpu_s` over files).
 | held-out, up to 4 MB | 10 (5) | 62 | 4,915,497 | 5,372,398 | **8.5046%** | 1.981% | 42.0x | **8.51%**, 1.98%, 42.0x |
 
 Every number reproduces except the held-out effort 10 aggregate: 456,901 / 5,372,398 = 8.5046%,
-which rounds to 8.50%. EXPERIMENTS.md prints 8.505% and the README rounded that again to 8.51%.
+which rounds to 8.50%. docs/development/EXPERIMENTS.md prints 8.505% and the README rounded that again to 8.51%.
 Trivial in size, but it is a double-rounding error.
 
 Other CPU summaries I computed for context (all from the same CSVs): median per-file CPU ratio is
@@ -111,7 +111,7 @@ inflated in krapfli's favor.
    `draco-decoder-0.160.0.wasm`. The "web-small" aggregate improved from 280,679 to 280,434 bytes
    across these runs. Commit `e96d202` "Add header-aware prefix code search" lands at 10:47 pm on
    December 11, after `final.txt` (10:38 pm).
-4. **A held-out result drove a design change.** EXPERIMENTS.md E-001 reports a defect found on
+4. **A held-out result drove a design change.** docs/development/EXPERIMENTS.md E-001 reports a defect found on
    held-out `synthetic/counter-u32-1m` (effort 10 larger than effort 1) and the fix ("higher
    effort levels must start from, or at least compare against, the lower-effort result").
 5. `bench/src/krapfli_bench/cli_study.py` default sample includes held-out `calgary/obj2` (a study
@@ -138,10 +138,10 @@ to 0.06 points. The claim as written is false; the numbers survive roughly intac
   `from_cache=True`. The cached timings come from `baseline-*-cli.json` (December 12, 2:19 am UTC,
   3 parallel jobs), while krapfli ran about 20 hours later with 6 jobs. My same-conditions check
   (1a) suggests this does not flatter krapfli, but it is not an apples-to-apples measurement.
-- **Thread leak.** EXPERIMENTS.md itself notes the snapshot 4 and 5 entropy stage ignored
+- **Thread leak.** docs/development/EXPERIMENTS.md itself notes the snapshot 4 and 5 entropy stage ignored
   `--threads 1`. In the CSVs krapfli's summed CPU exceeds its wall time (effort 1 dev: 4.8x CPU,
   3.7x wall), which confirms extra threads. This raises krapfli's CPU, so it is conservative.
-- The effort 10 rows use snapshot 5 while the effort 1 and 5 rows use snapshot 4. EXPERIMENTS.md
+- The effort 10 rows use snapshot 5 while the effort 1 and 5 rows use snapshot 4. docs/development/EXPERIMENTS.md
   says they differ only from effort 6, and in my runs of snapshot 5 effort 1 and 5 results are
   self-consistent, so this is acceptable.
 
@@ -172,7 +172,7 @@ No file was larger at a higher effort for any pair among 1, 2, 5, 6, 10. Efforts
 byte-identical on all 81 inputs, and 6 and 10 on all 71 small inputs, as `--help` says. In the
 CSVs, no file grew from effort 1 to 5, 5 to 10, or 1 to 10 on either split. The snapshot 4 to 5
 change made three effort 10 files larger (`pillow-hopper.tif` +147, `ghostscript-tiger.svg` +9,
-`world-map-low-res.svg` +3 bytes), which EXPERIMENTS.md discloses; that is across versions, not
+`world-map-low-res.svg` +3 bytes), which docs/development/EXPERIMENTS.md discloses; that is across versions, not
 efforts.
 
 ### 2c. Determinism and threads [ran]

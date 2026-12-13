@@ -47,7 +47,7 @@ Security is a first-class design goal, not a later hardening pass. Every input, 
 
 ### Learn from Brotli's security history
 
-Study these in Phase 1 and write a SECURITY_ANALYSIS.md that covers root cause, bug class, the fixing commits, and how krapfli makes each class impossible:
+Study these in Phase 1 and write a docs/development/SECURITY_ANALYSIS.md that covers root cause, bug class, the fixing commits, and how krapfli makes each class impossible:
 
 - CVE-2026-111497 ("Node2Shell" / "Broccoli2Shell", GHSA-9v8h-qqgm-4m35, October 2026): out-of-bounds write in the C decoder (c/dec/decode.c) affecting Brotli 1.0.3 through 1.2.0, classified CWE-252 (unchecked return value), leading to memory corruption and remote code execution. Fixed in 1.0.10, 1.1.1, and 1.2.1. Read the four fixing commits linked from the advisory.
 - CVE-2025-6176 (2025): decompression-bomb denial of service through unbounded Brotli output.
@@ -113,19 +113,19 @@ Candidate areas include:
 - Machine-discovered algorithms and heuristics (for example from evolutionary or LLM-driven program search).
 - Newly formalized mathematics in Lean and Mathlib that would make krapfli's proofs easier.
 
-For each candidate, record what the result says, why it might apply, the expected benefit, and a verdict (adopt, experiment, or reject with reason). Write this up in MATH_SURVEY.md. Reporting that nothing applies is an acceptable outcome. Do not invent or overstate applicability.
+For each candidate, record what the result says, why it might apply, the expected benefit, and a verdict (adopt, experiment, or reject with reason). Write this up in docs/development/MATH_SURVEY.md. Reporting that nothing applies is an acceptable outcome. Do not invent or overstate applicability.
 
 Look for implementations of optimal parsing, iterative entropy-cost optimization, exhaustive LZ77 match finding, suffix-array match finders, beam search, and high-effort entropy coding in other lossless compression projects as well.
 
 Determine whether anyone has already implemented functionality substantially equivalent to this proposal. Reuse or port suitable existing work when licensing permits, following the reuse rule under Hard requirements.
 
-Produce a PRIOR_ART.md document summarizing findings, relevant algorithms, links, and opportunities for improvement.
+Produce a docs/development/PRIOR_ART.md document summarizing findings, relevant algorithms, links, and opportunities for improvement.
 
 ## Phase 2: Understand the reference encoder
 
 Start by examining the current Google Brotli C implementation. Pin a specific upstream commit so that all benchmarks and experiments are reproducible.
 
-The C implementation is the reference for behavior and the baseline for benchmarks, and krapfli may call it for the baseline encoding, but krapfli's own algorithms must be Rust. A faithful Rust port of the reference pipeline is not required. Evaluate the possible foundations and choose one based on evidence, for example: a Rust intermediate representation of a Brotli stream (commands, block splits, context maps, prefix codes) that can be parsed from any valid stream, optimized, and re-serialized, seeded from the C encoder's output; an extension of dropbox/rust-brotli or google/rbrotli-enc; or a full Rust port. Weigh achievable compression, license, code quality, amount of unsafe code, and how well the code lends itself to Anneal verification. Record the decision and its rationale in ENCODER_ANALYSIS.md.
+The C implementation is the reference for behavior and the baseline for benchmarks, and krapfli may call it for the baseline encoding, but krapfli's own algorithms must be Rust. A faithful Rust port of the reference pipeline is not required. Evaluate the possible foundations and choose one based on evidence, for example: a Rust intermediate representation of a Brotli stream (commands, block splits, context maps, prefix codes) that can be parsed from any valid stream, optimized, and re-serialized, seeded from the C encoder's output; an extension of dropbox/rust-brotli or google/rbrotli-enc; or a full Rust port. Weigh achievable compression, license, code quality, amount of unsafe code, and how well the code lends itself to Anneal verification. Record the decision and its rationale in docs/development/ENCODER_ANALYSIS.md.
 
 Study the entire high-quality compression pipeline, especially:
 
@@ -162,7 +162,7 @@ Pay particular attention to:
 
 Do not assume that increasing a constant is safe. Investigate associated data structures, integer widths, format constraints, memory allocations, and invariants.
 
-Document the architecture and optimization opportunities in ENCODER_ANALYSIS.md.
+Document the architecture and optimization opportunities in docs/development/ENCODER_ANALYSIS.md.
 
 ## Phase 3: Build a reproducible benchmark framework
 
@@ -398,11 +398,11 @@ After demonstrating meaningful compression gains, expose a stable library API an
 
 ## Phase 8: Correctness, verification, and quality gates
 
-All gates in this phase run in CI and block merging. A gate may be changed only by a documented decision in EXPERIMENTS.md, never by silently lowering a threshold or adding an unexplained exemption.
+All gates in this phase run in CI and block merging. A gate may be changed only by a documented decision in docs/development/EXPERIMENTS.md, never by silently lowering a threshold or adding an unexplained exemption.
 
 ### 8.1 Formal verification with Anneal and Lean 4
 
-Use https://github.com/google/anneal to prove correctness properties in Lean 4, focused on the highest-value and highest-risk code rather than the whole encoder. Anneal is alpha software, so pin its version, track what it can and cannot handle, and treat its receipts as evidence rather than absolute truth. See VERIFICATION.md for the measured capabilities and limits.
+Use https://github.com/google/anneal to prove correctness properties in Lean 4, focused on the highest-value and highest-risk code rather than the whole encoder. Anneal is alpha software, so pin its version, track what it can and cannot handle, and treat its receipts as evidence rather than absolute truth. See docs/development/VERIFICATION.md for the measured capabilities and limits.
 
 Scope decision (December 11, 2026, after the feasibility spike):
 
@@ -421,7 +421,7 @@ Proof targets, in priority order:
 
 Stretch targets, attempted only after the above and only where the cost is reasonable: prefix-code construction, per-element serialization round trips, and LZ77 command replay. The end-to-end theorem decode(encode(x)) = x is out of scope for Anneal today and is covered by round-trip verification of every output, property tests, differential tests, and fuzzing. Reuse existing Lean developments where licenses permit (Mathlib Kraft and prefix-code results, cslib Huffman optimality, lean-zip).
 
-Document the verification status in VERIFICATION.md: what is proven by Anneal against the Rust code, what is proven only in a Lean model, what is assumed, what is only tested, and why.
+Document the verification status in docs/development/VERIFICATION.md: what is proven by Anneal against the Rust code, what is proven only in a Lean model, what is assumed, what is only tested, and why.
 
 ### 8.2 Testing requirements
 
@@ -527,7 +527,7 @@ For each experiment:
 6. Analyze the results.
 7. Retain, revise, or reject the change based on evidence.
 
-Maintain an EXPERIMENTS.md research log, including unsuccessful experiments.
+Maintain an docs/development/EXPERIMENTS.md research log, including unsuccessful experiments.
 
 Use version control commits that isolate independent changes and make results reproducible.
 
@@ -544,9 +544,9 @@ Avoid prematurely building elaborate packaging or user interfaces. First demonst
 - Benchmark reports.
 - README explaining the project's purpose, limitations, installation, and usage.
 - Clear documentation of what was ported, reused, or changed relative to upstream Brotli and other projects (THIRD_PARTY_NOTICES.md).
-- Security analysis and threat model (SECURITY_ANALYSIS.md, SECURITY.md).
-- Lean 4 specifications and proofs checked by Anneal, with VERIFICATION.md and the committed receipt.
-- Survey of recent mathematical and algorithmic advances (MATH_SURVEY.md).
+- Security analysis and threat model (docs/development/SECURITY_ANALYSIS.md, SECURITY.md).
+- Lean 4 specifications and proofs checked by Anneal, with docs/development/VERIFICATION.md and the committed receipt.
+- Survey of recent mathematical and algorithmic advances (docs/development/MATH_SURVEY.md).
 - CI configuration that enforces every gate in Phase 8.
 
 Begin by investigating prior art (including the security history, Anneal, and the mathematical survey), building the reference encoder, establishing the benchmark framework, and identifying promising optimization opportunities.

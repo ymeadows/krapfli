@@ -79,7 +79,7 @@ These are enforced by lints, so the compiler will tell you when one is broken.
   depend on thread count, timing (except under `--time-limit`), or platform.
 - **Compression changes need numbers.** Run the benchmark harness in `bench/` on both splits
   and include the before and after figures (sizes and CPU time) in the pull request. Record
-  experiments in `EXPERIMENTS.md`, including ones that did not work.
+  experiments in `docs/development/EXPERIMENTS.md`, including ones that did not work.
 - **Speed changes must not change output**, unless the pull request says so and shows the size
   effect.
 - **Output changes bump the fingerprint.** Any change that can alter the compressed bytes for

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lint canary (SECURITY_ANALYSIS.md, section 4.2).
+"""Lint canary (docs/development/SECURITY_ANALYSIS.md, section 4.2).
 
 Compiles intentionally bad snippets from scripts/lint_canary/ under the workspace lint table and
 the repo clippy.toml, and fails if any snippet does not trigger the lint named on its first line

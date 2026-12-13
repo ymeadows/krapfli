@@ -1,7 +1,7 @@
 # krapfli-bench
 
 Reproducible benchmark framework for the krapfli Brotli encoder research project
-(Phase 3 of `PROJECT_REQUIREMENTS.md`) and the parameter-search baseline (Phase 4).
+(Phase 3 of `docs/development/PROJECT_REQUIREMENTS.md`) and the parameter-search baseline (Phase 4).
 Python orchestration with uv; the compressors under test are external programs. The pinned C
 reference encoder and decoder (google/brotli v1.2.1, commit `db24a98a`) are built only as
 benchmark tooling.

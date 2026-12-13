@@ -16,9 +16,9 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 
 ## Done and committed
 
-- PROJECT_REQUIREMENTS.md (with all user changes), EXPERIMENTS.md (D-001 architecture).
-- Research: PRIOR_ART.md, SECURITY_ANALYSIS.md, SECURITY.md, MATH_SURVEY.md,
-  ENCODER_ANALYSIS.md, VERIFICATION.md (+ verification/ spike, Anneal runs only in a Linux
+- docs/development/PROJECT_REQUIREMENTS.md (with all user changes), docs/development/EXPERIMENTS.md (D-001 architecture).
+- Research: docs/development/PRIOR_ART.md, docs/development/SECURITY_ANALYSIS.md, SECURITY.md, docs/development/MATH_SURVEY.md,
+  docs/development/ENCODER_ANALYSIS.md, docs/development/VERIFICATION.md (+ verification/ spike, Anneal runs only in a Linux
   container).
 - crates/krapfli (core: IR, parser, interpreter, serializer, exact cost).
 - crates/krapfli-lz (exact Pareto-frontier match finder).
@@ -28,7 +28,7 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
   dev ref-q11 44,765,713; ref-q11-w24 44,372,067; ref-best 44,194,536.
   heldout ref-q11 35,722,764; ref-q11-w24 35,196,002; ref-best 35,044,201.
 
-## Results so far (see EXPERIMENTS.md E-001, docs/AUDIT_E001.md)
+## Results so far (see docs/development/EXPERIMENTS.md E-001, docs/AUDIT_E001.md)
 
 - Dev split, files up to 4 MB: krapfli effort 1 is 1.41% smaller than ref q11, effort 10
   2.17% smaller. Held-out (excluding synthetic): 1.11% and 1.80%. Zero files worse.
@@ -82,25 +82,25 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 - `a044eb3` profile-driven speed-ups with byte-identical output (about 3.5%, 5%, and 15% less CPU at
   efforts 1, 5, and 10 on a small file set); `aea09e6` full link-time optimization.
 
-## In flight (as of 8:20 pm, December 12, 2026)
+## In flight (as of 12:10 am, December 13, 2026)
 
-- Mutation run (`scratchpad/mut/run.sh`, outputs in `scratchpad/mut/out-*`). Done: `krapfli-lz`
-  (4 missed, 151 caught, 8 timeouts), `krapfli` (299 missed, 1,105 caught, 11 timeouts), `krapfli-cli`
-  (56 missed, 379 caught, 6 timeouts). `krapfli-opt` (2,252 mutants) started at 6:41 pm and is running.
-- Tests killing 274 of the 299 core survivors are merged (`f178998`); the other 25 are judged equivalent
-  in the sub-agent's report. A fresh full mutation pass on the core crate has not been run. The CLI
-  survivors (56) have no new tests yet.
-- Performance round 2: sub-agent in worktree `scratchpad/perf2`, branch `perf2`. Output must stay
-  byte-identical. The owner now permits unsafe SIMD in one isolated crate when a case gains about 5% or
-  more; anything added needs an independent adversarial review before merge, then README, SECURITY.md
-  and CONTRIBUTING.md wording about unsafe must be updated.
-- Web corpus: sub-agent adding a `web` split (1,500 to 2,500 real web assets) to `corpus/manifest.toml`.
-  The benchmark on it (efforts 1 and 5, effort 10 on a sample) is still to be run and reported.
-- Done this evening: open source files and split workflows (`3a73ea3`), default effort 5, integrations
-  and guides (`171f820`), final benchmark summary (`bench/reports/FINAL.md`).
-- To do after the sub-agents finish: merge and review, move internal working documents from the
-  repository root into `docs/`, rerun `scripts/check.sh`, re-benchmark, record mutation scores in
-  `docs/QUALITY_BASELINE.md`, prune and rerun the `ir_build` fuzz corpus.
+Note: this file is a working log for the development session. Remove it, or move it to
+`docs/development/`, before the repository is published.
+
+- Merged on main: open source files and split workflows, default effort 5, integrations and guides,
+  tests for the core mutation survivors, the web corpus split (1,986 files, 385 MB), the CLI overhaul
+  (`docs/CLI.md`, `--json`, batches, `--skip-existing`, signal handling through `signal-hook`), and
+  performance round 2 (no unsafe code was added; nothing cleared the 5% bar for SIMD).
+- Internal working documents moved from the repository root to `docs/development/`. Rust comments
+  still mention some of them by bare file name.
+- Running: verification of merged main (fmt, clippy, workspace tests, `scratchpad/same136.sh` against
+  snapshot 6); the web benchmark (`bench/results/web-e1e5.json`, snapshot 6 binary, efforts 1 and 5);
+  the `krapfli-opt` mutation run (many timeouts from machine load, so rerun the timed-out mutants on a
+  quiet machine before trusting the score).
+- To do: report the web benchmark (per category and per size band), effort 10 on a sample, re-time
+  after the performance merge, CLI mutation survivors (56), record mutation scores in
+  `docs/QUALITY_BASELINE.md`, rerun `scripts/check.sh` in full, prune and rerun the `ir_build` fuzz
+  corpus, update README Limitations (temp file cleanup is fixed; shared match table memory).
 
 ## Next
 

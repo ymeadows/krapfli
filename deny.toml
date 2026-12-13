@@ -1,5 +1,5 @@
-# cargo-deny policy for krapfli. See PROJECT_REQUIREMENTS.md, "Supply chain and process".
-# A gate may be changed only by a documented decision in EXPERIMENTS.md.
+# cargo-deny policy for krapfli. See docs/development/PROJECT_REQUIREMENTS.md, "Supply chain and process".
+# A gate may be changed only by a documented decision in docs/development/EXPERIMENTS.md.
 
 [graph]
 # Check every target the project supports, so platform-specific dependencies are covered.
@@ -18,7 +18,7 @@ feature-depth = 1
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
 unmaintained = "all"
-# No advisory is ignored. Any future entry needs a reason and a decision recorded in EXPERIMENTS.md.
+# No advisory is ignored. Any future entry needs a reason and a decision recorded in docs/development/EXPERIMENTS.md.
 ignore = []
 
 [licenses]
