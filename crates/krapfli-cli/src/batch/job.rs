@@ -14,7 +14,7 @@ use std::sync::atomic::AtomicU8;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Estimated working-set bytes per input byte for each worker thread.
+/// Largest decoded size of a recompressed stream per byte of the limit.
 const WORKING_SET_FACTOR: u64 = 64;
 
 /// Resource budgets of one job, derived from `--memory-limit` and `--jobs`.
@@ -49,39 +49,20 @@ impl Budget {
         }
     }
 
-    /// Memory budget of one optimizer run: an equal share of the limit per
-    /// worker thread.
-    #[must_use]
-    pub fn optimizer_memory(&self, threads: usize) -> Option<usize> {
-        let share = self
-            .memory_limit?
-            .checked_div(u64::try_from(threads.max(1)).ok()?)?;
-        Some(usize::try_from(share).unwrap_or(usize::MAX))
-    }
-
-    /// Estimated working set for one worker.
-    fn per_worker(data_len: usize) -> u64 {
-        u64::try_from(data_len)
-            .unwrap_or(u64::MAX)
-            .saturating_mul(WORKING_SET_FACTOR)
-            .max(1)
-    }
-
-    /// Thread count that fits the budget, refusing inputs that do not fit at all.
+    /// Worker threads and optimizer budget for `data_len` bytes of data
+    /// (plus `original_len` bytes of a recompressed stream) at `effort`; see
+    /// [`super::memory`].
     ///
     /// # Errors
     ///
-    /// Returns [`RunError::MemoryLimit`] when even one thread does not fit.
-    pub fn threads(&self, wanted: usize, data_len: usize) -> Result<usize, RunError> {
-        let Some(limit) = self.memory_limit else {
-            return Ok(wanted);
-        };
-        let needed = Self::per_worker(data_len);
-        let fit = limit.checked_div(needed).unwrap_or(0);
-        if fit == 0 {
-            return Err(RunError::MemoryLimit { needed, limit });
-        }
-        Ok(wanted.min(usize::try_from(fit).unwrap_or(usize::MAX)))
+    /// Returns [`RunError::MemoryLimit`] when not even the stock seed fits.
+    pub fn plan(
+        &self,
+        wanted: usize,
+        (data_len, original_len): (usize, usize),
+        effort: u32,
+    ) -> Result<super::memory::Plan, RunError> {
+        super::memory::plan(self.memory_limit, wanted, (data_len, original_len), effort)
     }
 }
 
@@ -271,8 +252,13 @@ fn attempt(
         _ => None,
     };
     let loaded = load(opts, input, &shared.budget)?;
-    let threads = shared.budget.threads(shared.threads, loaded.data.len())?;
-    let result = compress(shared, &loaded, threads, started, stage)?;
+    let sizes = (
+        loaded.data.len(),
+        loaded.original.as_ref().map_or(0, Vec::len),
+    );
+    let plan = shared.budget.plan(shared.threads, sizes, opts.effort)?;
+    let threads = plan.threads;
+    let result = compress(shared, &loaded, plan, started, stage)?;
     let summary = RunSummary {
         recompress: opts.recompress,
         input_bytes: input_len,
@@ -381,7 +367,7 @@ pub fn iterations(opts: &Options) -> u32 {
 fn compress(
     shared: &Shared,
     loaded: &Loaded,
-    threads: usize,
+    plan: super::memory::Plan,
     started: Instant,
     stage: &AtomicU8,
 ) -> Result<PipelineResult, RunError> {
@@ -397,11 +383,11 @@ fn compress(
             seed: opts.seed,
         },
         iterations: iterations(opts),
-        threads,
+        threads: plan.threads,
         deadline: opts.time_limit.and_then(|d| started.checked_add(d)),
         cancel: None,
         max_memory_bytes: shared.budget.max_memory_bytes,
-        optimizer_memory: shared.budget.optimizer_memory(threads),
+        optimizer_memory: plan.optimizer,
         stage: Some(stage),
     };
     pipeline::run(&cfg)

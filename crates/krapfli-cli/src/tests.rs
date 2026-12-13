@@ -216,13 +216,31 @@ fn memory_limit_refuses_large_working_set() {
 }
 
 #[test]
+fn a_limit_too_small_for_the_stock_seed_is_refused_cleanly() {
+    // 1 MiB of zeros holds 44 MiB and needs one 16 MiB encoder slot.
+    let data = vec![0u8; 1 << 20];
+    let r = run_with(&["--memory-limit", "59M", "-c", "-"], &data, false);
+    assert_eq!(r.code, 1);
+    assert_eq!(r.stdout.len(), 0);
+    assert!(r.stderr.contains("exceeds --memory-limit"), "{}", r.stderr);
+    let ok = run_with(
+        &["--memory-limit", "60M", "--effort", "1", "-c", "-"],
+        &data,
+        false,
+    );
+    assert_eq!(ok.code, 0, "{}", ok.stderr);
+    assert_eq!(decode_all(&ok.stdout, data.len()), data);
+}
+
+#[test]
 fn budget_math() {
-    let b = Budget::new(Some(6400));
-    assert_eq!(b.read_cap, 6400);
-    assert_eq!(b.threads(8, 100).unwrap(), 1);
-    assert!(b.threads(8, 101).is_err());
+    let b = Budget::new(Some(64 << 20));
+    assert_eq!(b.read_cap, 64 << 20);
+    assert!(b.plan(8, (100, 0), 5).unwrap().optimizer.is_some());
+    assert!(b.plan(8, (4 << 20, 0), 5).is_err());
     let b = Budget::new(None);
-    assert_eq!(b.threads(5, 1 << 20).unwrap(), 5);
+    let free = b.plan(5, (1 << 20, 0), 5).unwrap();
+    assert_eq!((free.threads, free.optimizer), (5, None));
 }
 
 #[test]
@@ -238,14 +256,4 @@ fn iteration_defaults_scale_with_effort() {
     assert_eq!(iterations(&o), 4);
     o.iterations = Some(9);
     assert_eq!(iterations(&o), 9);
-}
-
-#[test]
-fn optimizer_memory_is_an_equal_share_per_thread() {
-    assert_eq!(Budget::new(None).optimizer_memory(4), None);
-    let b = Budget::new(Some(6400));
-    assert_eq!(b.optimizer_memory(4), Some(1600));
-    assert_eq!(b.optimizer_memory(1), Some(6400));
-    // Zero threads count as one.
-    assert_eq!(b.optimizer_memory(0), Some(6400));
 }

@@ -28,13 +28,9 @@ fn iteration_defaults_scale_with_effort() {
 }
 
 #[test]
-fn optimizer_memory_is_an_equal_share_per_thread() {
-    assert_eq!(Budget::new(None).optimizer_memory(4), None);
+fn the_decoded_size_cap_is_a_share_of_the_limit() {
+    assert!(Budget::new(Some(6400)).plan(4, (1, 0), 5).is_err());
     let b = Budget::new(Some(6400));
-    assert_eq!(b.optimizer_memory(4), Some(1600));
-    assert_eq!(b.optimizer_memory(1), Some(6400));
-    // Zero threads count as one.
-    assert_eq!(b.optimizer_memory(0), Some(6400));
     assert_eq!(b.output_cap, 100);
 }
 
