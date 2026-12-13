@@ -15,6 +15,7 @@
 #   machete      cargo machete (unused dependencies)
 #   file-length  no .rs file over MAX_RS_LINES (default 600) under crates/*/src
 #   allows       #[allow]/#[expect] outside test code must carry a reason
+#   vet          every dependency has an audit or exemption in supply-chain/
 #   spdx         every tracked source file carries an SPDX license line
 #   canary       scripts/lint_canary.py: intentionally bad snippets must still be rejected
 #
@@ -117,6 +118,7 @@ step_test() {
 
 step_deny() { cargo deny check; }
 
+step_vet() { cargo vet --locked; }
 step_audit() {
   cargo audit
   # The fuzz crate has its own lockfile (it is not a workspace member).
@@ -172,6 +174,7 @@ run_step doc cargo step_doc
 run_step test cargo step_test
 run_step deny cargo-deny step_deny
 run_step audit cargo-audit step_audit
+run_step vet cargo-vet step_vet
 run_step typos typos step_typos
 run_step machete cargo-machete step_machete
 run_step file-length "" step_file_length
