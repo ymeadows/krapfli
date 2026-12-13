@@ -5,6 +5,8 @@ The baseline is `ref-q11-cli`: the unmodified Google Brotli 1.2.1 command-line t
 with its default window. Both stock baselines were timed in the same batch as krapfli, on an
 Apple M5 with six concurrent jobs. Effort 10 was measured only on files up to 4 MiB.
 
+The larger benchmark on real web assets is in [`WEB.md`](WEB.md).
+
 Full per-file tables:
 
 - [`final-dev-e1e5.md`](final-dev-e1e5.md) and [`final-dev-e10.md`](final-dev-e10.md)

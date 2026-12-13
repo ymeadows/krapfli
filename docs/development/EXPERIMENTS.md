@@ -375,3 +375,33 @@ split. Peak memory was 1.16 GB.
 The summed CPU ratio at effort 10 went from 46.4x to 42.6x on dev and from 42.0x to 40.7x on
 held-out; the ratios are not directly comparable with E-006 because the baseline timings are
 new.
+
+## E-008: web asset benchmark and performance round 2 (December 13, 2026)
+
+**Question.** Do the savings measured on classic corpora hold on files that sites actually serve,
+and what did the second performance round change?
+
+**Setup.** New `web` split: 1,986 files, 385 MB, from 414 pinned npm packages and versioned
+documentation archives. Snapshot 7 is main after the performance merge. Its output is byte-identical
+to snapshot 6 on the 136-run comparison set. Baseline `ref-q11-cli`.
+
+**Result.** Full split, 1,982 files compared: aggregate 2.22% and median 2.03% at effort 1, aggregate
+2.86% and median 2.47% at effort 5. Zero failures, zero files equal to or larger than stock, no file
+larger at effort 5 than at effort 1. A 302-file random sample timed on a quiet machine: CPU cost
+3.5x, 9.3x, and 41.7x by sum (5.2x, 11.4x, 35.7x by geometric mean) at efforts 1, 5, and 10, with
+effort 10 at aggregate 3.38% and median 2.68%. Per-type and per-size tables are in
+`bench/reports/WEB.md`.
+
+**Performance round 2** (measured by the sub-agent on three files, not re-measured on a corpus):
+about 12% less user CPU at effort 5 and 10% at effort 10, flat at effort 1. The gains come from
+sharing one match table across optimizer calls, passing known exact costs between steps, tighter
+candidate loops in the parser, and a division-free slot computation in the match finder. No unsafe
+code was added: the match finder is limited by memory latency, and no other hot spot exceeded
+about 5% of the profile.
+
+**Caveats.** The full-split timings were taken on an overloaded machine and are not used. Four web
+files duplicate files of the older corpus. The corpus is library distribution files, not the output
+of real application builds.
+
+**Decision.** Effort 5 is the default. The 3% median target is met on SVG, WebAssembly, JSON, and
+files under 4 KB, and not on the corpus as a whole.
