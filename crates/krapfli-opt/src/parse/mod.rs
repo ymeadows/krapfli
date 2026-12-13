@@ -320,6 +320,22 @@ pub fn reparse_sourced(
         ..SerializeOptions::default()
     };
     let before = meta_block_cost(mb, env, &opts)?.total();
+    reparse_from(mb, env, cfg, extra, before)
+}
+
+/// [`reparse_sourced`] given `before`, the exact cost of `mb` with
+/// `keep_codes: false` (what [`reparse_sourced`] would compute first). The
+/// returned `bits_after` is the same cost of `mb` on return.
+///
+/// # Errors
+/// As [`reparse_sourced`].
+pub(crate) fn reparse_from(
+    mb: &mut CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    cfg: &ParseConfig,
+    extra: &SourcedInputs<'_>,
+    before: u64,
+) -> Result<Outcome, Error> {
     let unchanged = Outcome {
         bits_before: before,
         bits_after: before,

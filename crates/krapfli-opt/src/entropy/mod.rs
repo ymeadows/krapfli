@@ -129,9 +129,26 @@ pub fn optimize_entropy_opts(
     effort: &Effort,
     options: EntropyOptions,
 ) -> Result<Outcome, Error> {
+    let before = exact_bits(mb, env)?;
+    optimize_entropy_from(mb, env, effort, options, before)
+}
+
+/// [`optimize_entropy_opts`] given `before`, the [`exact_bits`] of `mb`
+/// (what it would compute first). The returned `bits_after` is the
+/// [`exact_bits`] of `mb` on return.
+///
+/// # Errors
+/// As [`optimize_entropy`].
+pub(crate) fn optimize_entropy_from(
+    mb: &mut CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    effort: &Effort,
+    options: EntropyOptions,
+    before: u64,
+) -> Result<Outcome, Error> {
     let threads = pool::resolve(options.threads);
     let plan = Plan::new(effort, options.passes, threads);
-    let mut session = Session::new(mb, env, effort, plan)?;
+    let mut session = Session::new(mb, env, (effort, before), plan)?;
     let bits_before = session.best_bits;
     if effort.level > 0 {
         session.run(options.passes)?;
@@ -143,6 +160,24 @@ pub fn optimize_entropy_opts(
         bits_before,
         bits_after: session.best_bits.min(bits_before),
     })
+}
+
+/// [`optimize_entropy`] given `before`, the [`exact_bits`] of `mb`; returns
+/// the [`exact_bits`] of `mb` on return.
+///
+/// # Errors
+/// As [`optimize_entropy`].
+pub(crate) fn polish_from(
+    mb: &mut CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    effort: &Effort,
+    before: u64,
+) -> Result<u64, Error> {
+    let options = EntropyOptions {
+        passes: Passes::all(),
+        ..EntropyOptions::default()
+    };
+    Ok(optimize_entropy_from(mb, env, effort, options, before)?.bits_after)
 }
 
 /// Optimizes only the literal block split, context modes, and context map.
@@ -245,10 +280,9 @@ impl<'a, 'e> Session<'a, 'e> {
     fn new(
         mb: &CompressedMetaBlock,
         env: &'a MetaBlockEnv<'e>,
-        effort: &Effort,
+        (effort, best_bits): (&Effort, u64),
         plan: Plan,
     ) -> Result<Self, Error> {
-        let best_bits = exact_bits(mb, env)?;
         let streams = Streams::extract(mb, env)?;
         Ok(Self {
             env,
