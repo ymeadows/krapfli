@@ -6,6 +6,7 @@
 //! input. `-h`/`--help` anywhere on the line prints help. Environment
 //! variables supply defaults for a few options; flags always win.
 
+mod conflicts;
 mod env;
 pub mod spec;
 pub mod suggest;
@@ -115,6 +116,8 @@ pub struct Options {
     pub dry_run: bool,
     /// Skip files whose output would not be smaller.
     pub if_smaller: bool,
+    /// Skip inputs whose output file already exists.
+    pub skip_existing: bool,
     /// Skip inputs smaller than this many bytes.
     pub min_size: Option<u64>,
     /// Color choice for standard error.
@@ -186,6 +189,7 @@ struct Draft {
     recursive: bool,
     dry_run: bool,
     if_smaller: bool,
+    skip_existing: bool,
     min_size: Option<u64>,
     color: ColorChoice,
     version: bool,
@@ -402,6 +406,7 @@ impl Draft {
             "--recursive" => self.recursive = true,
             "--dry-run" => self.dry_run = true,
             "--if-smaller" => self.if_smaller = true,
+            "--skip-existing" => self.skip_existing = true,
             "--recompress" => self.recompress = true,
             "--quiet" => self.quiet = true,
             "--verbose" => self.verbose = true,
@@ -473,67 +478,13 @@ impl Draft {
             recursive: self.recursive,
             dry_run: self.dry_run,
             if_smaller: self.if_smaller,
+            skip_existing: self.skip_existing,
             min_size: self.min_size,
             color: self.color,
         };
-        check_conflicts(&opts)?;
+        conflicts::check(&opts)?;
         Ok(opts)
     }
-}
-
-/// Combinations that cannot work, each with the way out in its message.
-fn check_conflicts(o: &Options) -> Result<(), UsageError> {
-    let stdin_count = o.inputs.iter().filter(|i| **i == InputSpec::Stdin).count();
-    let rules: [(bool, &'static str); 10] = [
-        (
-            stdin_count > 0 && o.inputs.len() > 1,
-            "'-' (standard input) must be the only input",
-        ),
-        (
-            o.is_batch() && matches!(o.output, OutputSpec::Path(_)),
-            "-o names one output file, so it needs exactly one input file; drop -o to write INPUT.br next to each input",
-        ),
-        (
-            o.is_batch() && o.output == OutputSpec::Stdout,
-            "-c writes one stream to standard output, so it needs exactly one input file",
-        ),
-        (
-            o.is_batch() && o.stats_json.is_some(),
-            "--stats-json describes one file, so it needs exactly one input; use --json for several files",
-        ),
-        (
-            o.json && o.writes_to_stdout(),
-            "--json writes records to standard output, which would also carry the compressed data; use -o FILE or drop --json",
-        ),
-        (
-            o.json && o.stats_json == Some(StatsTarget::Stdout),
-            "--json and --stats-json - both write to standard output; give --stats-json a file name",
-        ),
-        (
-            o.stats_json == Some(StatsTarget::Stdout) && o.writes_to_stdout(),
-            "--stats-json - cannot be used while compressed data goes to standard output",
-        ),
-        (
-            o.quiet && o.verbose,
-            "-q and -v cannot be combined; pick one",
-        ),
-        (
-            o.if_smaller && o.writes_to_stdout(),
-            "--if-smaller needs an output file; it cannot skip writing to standard output",
-        ),
-        (
-            same_stats_and_output(o),
-            "--stats-json and -o name the same file",
-        ),
-    ];
-    match rules.iter().find(|(bad, _)| *bad) {
-        Some((_, why)) => Err(UsageError::Conflict(why)),
-        None => Ok(()),
-    }
-}
-
-fn same_stats_and_output(o: &Options) -> bool {
-    matches!((&o.stats_json, &o.output), (Some(StatsTarget::Path(s)), OutputSpec::Path(p)) if s == p)
 }
 
 fn positive(text: &str) -> Result<u32, &'static str> {

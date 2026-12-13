@@ -45,14 +45,22 @@ exits with status 2 (a usage error), so a script that forgets its arguments fail
   path order. It never follows symbolic links (to files or directories), and it skips files
   whose names end in `.br` and its own temporary files (`.krapfli-*.tmp`). Hidden files are
   compressed like any other file.
+- `--skip-existing` skips an input whose output file already exists, reporting it as
+  `skipped` with `skip_reason` `output_exists` (exit status 0 if nothing failed). The rule is
+  existence only, as with `rsync --ignore-existing` and `cp -n`: modification times are not
+  compared, so an output older than a changed input is kept as it is. File inputs are skipped
+  before their contents are read; standard input with `-o` is read but never compressed. The
+  usual safety checks still apply, so an output path that is the input itself, a symbolic
+  link, or not a regular file is still an error. `--skip-existing` cannot be combined with
+  `--force` or with output to standard output (usage errors).
 - `--min-size SIZE` skips smaller inputs without reading them. `--if-smaller` compresses, then
   skips writing when the `.br` would not be smaller than the input; nothing is written or
   removed in that case. Skipped files count as success.
 - Outputs are written to a temporary file in the destination directory, synced, and then
   renamed or linked into place, so a crash or interrupt never leaves a partial output.
 - `-n` / `--dry-run` checks every input and output as a real run would (missing files, existing
-  outputs without `--force`, unsafe paths) and reports what would happen, but reads no file
-  contents and writes nothing.
+  outputs without `--force`, unsafe paths) and reports what would happen, including inputs
+  `--skip-existing` would skip, but reads no file contents and writes nothing.
 
 ## Options
 
@@ -79,6 +87,7 @@ configuration file.
 | `-j, --jobs N` | Files compressed at once (default: see below). Defaults to the number of cores, at most the number of files. Jobs share the cores: each job gets cores/N threads unless --threads is given. Default from KRAPFLI_JOBS. |
 | `-n, --dry-run` | Show what would be done; write nothing. Checks inputs and outputs as a real run would, but compresses nothing. |
 | `--if-smaller` | Skip a file whose .br would not be smaller. The file is reported as skipped, and nothing is written or removed. |
+| `--skip-existing` | Skip inputs whose output file already exists. Like rsync --ignore-existing: an existing output file is kept even when it is older than its input, and the input is reported as skipped before any compression. Not with --force or standard output. |
 | `--min-size SIZE` | Skip inputs smaller than SIZE, e.g. 1K. |
 
 ### Compression
@@ -196,7 +205,7 @@ as found by `-r`); bytes that are not valid UTF-8 become U+FFFD.
 | `input` | string | Input path; `-` for standard input. |
 | `output` | string | Output path; `-` for standard output. Present even if nothing was written. |
 | `status` | string | `written`, `skipped`, `failed`, or `planned` (dry run). |
-| `skip_reason` | string or null | `not_smaller` (`--if-smaller`) or `below_min_size`. |
+| `skip_reason` | string or null | `not_smaller` (`--if-smaller`), `below_min_size` (`--min-size`), or `output_exists` (`--skip-existing`). |
 | `input_bytes` | integer or null | Input size. |
 | `output_bytes` | integer or null | Size of the best verified stream (also for `not_smaller`). |
 | `baseline_bytes` | integer or null | Stock `brotli -q 11` size, or the input stream with `--recompress`. |
@@ -251,7 +260,7 @@ $ krapfli --json --quiet --effort 1 app.js missing.js
 | `not_regular_file` | file | The input is a device, socket, or similar. |
 | `is_directory` | file | A directory was given without `-r`. |
 | `same_file` | file | The output would replace the input. |
-| `output_exists` | file | The output exists; pass `--force` to replace it. |
+| `output_exists` | file | The output exists; pass `--force` to replace it, or `--skip-existing` to keep it. |
 | `output_unsafe` | file | The output is a symbolic link or not a regular file. |
 | `input_too_large` | file | The input exceeds the size limit. |
 | `memory_limit` | file | The estimated working set exceeds `--memory-limit`. |
@@ -283,8 +292,12 @@ krapfli --json --quiet -r DIR
 - With `--quiet`, standard error holds only error lines, which repeat the `error.message` of
   failed records for a human reader.
 - krapfli never prompts, so it is safe to run without a terminal. It never overwrites without
-  `--force`; re-running a batch without `--force` reports `output_exists` for files already
-  done, which is a safe, idempotent outcome to check for.
+  `--force`; re-running a batch without `--force` reports `output_exists` failures for files
+  already done, which is a safe outcome to check for.
+- To resume an interrupted or partly failed batch, add `--skip-existing`: files already done
+  are `skipped` with `skip_reason` `output_exists` and the exit status stays 0. It checks only
+  that the output exists, not that it is current, so after changing inputs use `--force`
+  instead (it recompresses everything).
 - Use `--dry-run --json` first to see exactly which files would be touched.
 - Use `krapfli --version --json` to discover the version and the `encoder_fingerprint` for
   caching. Use `krapfli --help` for the option list; it is short and stable in shape.

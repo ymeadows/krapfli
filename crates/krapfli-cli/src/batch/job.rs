@@ -107,6 +107,8 @@ pub enum SkipReason {
     NotSmaller,
     /// The input is smaller than `--min-size`.
     BelowMinSize,
+    /// The output file already exists (`--skip-existing`).
+    OutputExists,
 }
 
 /// What happened to one file.
@@ -180,13 +182,16 @@ fn precheck(opts: &Options, job: &Job, report: &mut Report) -> Result<Option<Out
     let InputSpec::Path(path) = &job.input else {
         return Ok(opts.dry_run.then_some(Outcome::Planned));
     };
-    if opts.min_size.is_none() && !opts.dry_run {
+    if opts.min_size.is_none() && !opts.dry_run && !opts.skip_existing {
         return Ok(None);
     }
     let (len, guard) = fsio::inspect_input(path)?;
     report.input_bytes = Some(len);
     if opts.min_size.is_some_and(|min| len < min) {
         return Ok(Some(Outcome::Skipped(SkipReason::BelowMinSize)));
+    }
+    if keep_existing(opts, &job.target, &guard)? {
+        return Ok(Some(Outcome::Skipped(SkipReason::OutputExists)));
     }
     if !opts.dry_run {
         return Ok(None);
@@ -198,6 +203,24 @@ fn precheck(opts: &Options, job: &Job, report: &mut Report) -> Result<Option<Out
         fsio::check_output(Path::new(p), &guard_with(guard, opts.force))?;
     }
     Ok(Some(Outcome::Planned))
+}
+
+/// `--skip-existing`: whether the output file already exists and is kept.
+/// The checks of `--force` still apply, so an output that is the input
+/// itself, a symbolic link, or not a regular file is an error, never a skip.
+fn keep_existing(opts: &Options, target: &Target, guard: &OutputGuard) -> Result<bool, RunError> {
+    let Target::File(dest) = target else {
+        return Ok(false);
+    };
+    if !opts.skip_existing {
+        return Ok(false);
+    }
+    let Ok(meta) = std::fs::symlink_metadata(dest) else {
+        // Missing (or not inspectable): compress, and let the usual checks report problems.
+        return Ok(false);
+    };
+    fsio::check_output(dest, &guard_with(guard.clone(), true))?;
+    Ok(meta.is_file())
 }
 
 fn read(shared: &Shared, job: &Job) -> Result<InputData, RunError> {
@@ -233,6 +256,9 @@ fn attempt(
     let input_len = input.bytes.len();
     report.input_bytes = Some(size(input_len));
     let guard = OutputGuard::new(&input, opts.force);
+    if keep_existing(opts, &job.target, &guard)? {
+        return Ok(Outcome::Skipped(SkipReason::OutputExists));
+    }
     if let Target::File(dest) = &job.target {
         fsio::check_output(dest, &guard)?;
     }

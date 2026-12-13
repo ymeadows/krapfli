@@ -13,7 +13,7 @@
     reason = "test code may use panicking and unbounded-allocation std APIs"
 )]
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum Value {
     Null,
     Bool(bool),

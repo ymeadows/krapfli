@@ -96,3 +96,62 @@ fn if_smaller_skips_incompressible_input_without_writing() {
     let r = run(&s, &job, &cell);
     assert!(matches!(r.outcome, Outcome::Failed(_)));
 }
+
+#[test]
+fn skip_existing_decides_before_compressing() {
+    let dir = std::env::temp_dir().join(format!("krapfli-skip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("in.txt");
+    std::fs::write(&input, b"0123456789").unwrap();
+    let out = dir.join("in.txt.br");
+    let job = Job {
+        input: InputSpec::Path(input.clone().into_os_string()),
+        target: Target::File(out.clone()),
+    };
+    let cell = AtomicU8::new(0);
+    let skip = shared(&["--skip-existing", "x"], None);
+    // No output yet: compressed as usual.
+    let r = run(&skip, &job, &cell);
+    assert!(matches!(r.outcome, Outcome::Written), "{:?}", r.outcome);
+    // The output exists, even if older than the input: kept, reported as skipped.
+    std::fs::write(&out, b"old").unwrap();
+    std::fs::write(&input, b"changed input").unwrap();
+    for args in [
+        &["--skip-existing", "x"][..],
+        &["--skip-existing", "-n", "x"][..],
+    ] {
+        let r = run(&shared(args, None), &job, &cell);
+        assert!(
+            matches!(r.outcome, Outcome::Skipped(SkipReason::OutputExists)),
+            "{args:?}: {:?}",
+            r.outcome
+        );
+        assert_eq!(r.input_bytes, Some(13));
+    }
+    assert_eq!(std::fs::read(&out).unwrap(), b"old");
+    // Without the flag, an existing output is still a failure.
+    let r = run(&shared(&["x"], None), &job, &cell);
+    assert!(matches!(r.outcome, Outcome::Failed(_)));
+    // Standard input with -o is decided before compressing too.
+    let stdin_job = Job {
+        input: InputSpec::Stdin,
+        target: Target::File(out.clone()),
+    };
+    let r = run(
+        &shared(&["--skip-existing", "-o", "y", "-"], Some(b"abc".to_vec())),
+        &stdin_job,
+        &cell,
+    );
+    assert!(matches!(
+        r.outcome,
+        Outcome::Skipped(SkipReason::OutputExists)
+    ));
+    // An output that is the input itself is never silently skipped.
+    let same = Job {
+        input: InputSpec::Path(input.clone().into_os_string()),
+        target: Target::File(input.clone()),
+    };
+    let r = run(&skip, &same, &cell);
+    assert!(matches!(r.outcome, Outcome::Failed(_)), "{:?}", r.outcome);
+    std::fs::remove_dir_all(dir).unwrap();
+}

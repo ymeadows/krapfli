@@ -155,6 +155,12 @@ pub const OPTIONS: &[OptSpec] = &[
         .detail("Checks inputs and outputs as a real run would, but compresses nothing."),
     flag("--if-smaller", None, Group::Files, "skip a file whose .br would not be smaller")
         .detail("The file is reported as skipped, and nothing is written or removed."),
+    flag("--skip-existing", None, Group::Files, "skip inputs whose output file already exists")
+        .detail(
+            "Like rsync --ignore-existing: an existing output file is kept even when it is \
+             older than its input, and the input is reported as skipped before any \
+             compression. Not with --force or standard output.",
+        ),
     valued("--min-size", None, "SIZE", Group::Files, "skip inputs smaller than SIZE, e.g. 1K"),
     valued("--effort", None, "N", Group::Compression, "effort: 1, 5 (default), 10, 100, or 1000")
         .detail(
