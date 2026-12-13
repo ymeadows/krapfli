@@ -12,6 +12,8 @@ from . import manifest as manifest_mod
 from ._types import SubParsers
 from .paths import corpus_data_dir, manifest_path
 
+SPLIT_CHOICES = ["dev", "heldout", "web", "all", "every"]
+
 
 def add_parser(sub: SubParsers) -> None:
     p = sub.add_parser("corpus", help="fetch, pin, verify and summarize the benchmark corpus")
@@ -19,7 +21,13 @@ def add_parser(sub: SubParsers) -> None:
 
     f = cs.add_parser("fetch", help="download files into corpus/data and verify checksums")
     f.add_argument("--include-large", action="store_true", help="also fetch files marked large")
-    f.add_argument("--split", choices=["dev", "heldout", "all"], default="all")
+    f.add_argument(
+        "--split",
+        choices=SPLIT_CHOICES,
+        default="all",
+        help="all = dev + heldout (the classic corpus); web must be requested by name; "
+        "every = all three",
+    )
     f.add_argument("--workers", type=int, default=6)
 
     pin = cs.add_parser("pin", help="download entries lacking a checksum and record sha256/size")
@@ -28,6 +36,7 @@ def add_parser(sub: SubParsers) -> None:
 
     v = cs.add_parser("verify", help="verify checksums of files already on disk")
     v.add_argument("--include-large", action="store_true")
+    v.add_argument("--split", choices=SPLIT_CHOICES, default="all")
 
     cs.add_parser("summary", help="print file counts and bytes per split and category")
     cs.add_parser("doc", help="regenerate corpus/README.md from the manifest")

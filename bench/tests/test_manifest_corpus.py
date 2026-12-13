@@ -58,6 +58,18 @@ def test_select_filters() -> None:
     assert [e.id for e in m.select(categories=["js"])] == ["d"]
 
 
+def test_select_web_split_is_opt_in() -> None:
+    def mk(i: str, split: str) -> manifest.FileEntry:
+        return manifest.FileEntry(i, "js", split, "c", "l", sha256="0" * 64, size=1000)
+
+    m = manifest.Manifest((mk("a", "dev"), mk("b", "heldout"), mk("w", "web")))
+    assert [e.id for e in m.select(split="web")] == ["w"]
+    assert [e.id for e in m.select(split="all")] == ["a", "b"]
+    assert [e.id for e in m.select(split="every")] == ["a", "b", "w"]
+    assert [e.id for e in m.select()] == ["a", "b", "w"]
+    assert manifest.loads(manifest.dumps(m)).entries == m.entries
+
+
 def test_synthetic_is_deterministic_and_sized() -> None:
     for name in synthetic.GENERATORS:
         assert synthetic.generate(name) == synthetic.generate(name)
@@ -89,9 +101,12 @@ def test_manifest_synthetic_checksums_match_generators() -> None:
 def test_real_manifest_invariants() -> None:
     man = manifest.load(manifest_path())
     assert all(e.pinned for e in man.entries)
-    dev = [e for e in man.entries if e.split == "dev"]
-    held = [e for e in man.entries if e.split == "heldout"]
-    assert 0.55 <= len(dev) / len(man.entries) <= 0.65
+    # The `web` split is a separate, much larger corpus; the dev/heldout ratio is about the
+    # classic corpus only.
+    classic = [e for e in man.entries if e.split in ("dev", "heldout")]
+    dev = [e for e in classic if e.split == "dev"]
+    held = [e for e in classic if e.split == "heldout"]
+    assert 0.55 <= len(dev) / len(classic) <= 0.65
     assert {e.category for e in held} <= {e.category for e in dev} | {"synthetic"}
 
     def lib(e: manifest.FileEntry) -> str | None:
@@ -121,9 +136,65 @@ def test_extract_member_zip_and_tar(tmp_path: Path) -> None:
         corpus.extract_member(t, "tar", "missing")
 
 
+def _tar(path: Path, mode: str, members: list[tarfile.TarInfo], payloads: list[bytes]) -> None:
+    with tarfile.open(path, mode) as tf:  # type: ignore[call-overload]
+        for info, data in zip(members, payloads, strict=True):
+            tf.addfile(info, io.BytesIO(data) if info.isreg() else None)
+
+
+def _reg(name: str, size: int) -> tarfile.TarInfo:
+    info = tarfile.TarInfo(name)
+    info.size = size
+    return info
+
+
+def test_extract_member_tgz_ignores_links_and_enforces_caps(tmp_path: Path) -> None:
+    link = tarfile.TarInfo("package/link.js")
+    link.type = tarfile.SYMTYPE
+    link.linkname = "/etc/passwd"
+    hard = tarfile.TarInfo("package/hard.js")
+    hard.type = tarfile.LNKTYPE
+    hard.linkname = "package/dist/a.js"
+    dev = tarfile.TarInfo("package/dev.js")
+    dev.type = tarfile.CHRTYPE
+    t = tmp_path / "pkg.tgz"
+    _tar(
+        t,
+        "w:gz",
+        [
+            _reg("package/dist/a.js", 5),
+            link,
+            hard,
+            dev,
+            _reg("../../escape.js", 3),
+            _reg("package/big.js", 50),
+        ],
+        [b"hello", b"", b"", b"", b"abc", b"x" * 50],
+    )
+    assert corpus.archive_kind("https://registry.npmjs.org/p/-/p-1.0.0.tgz") == "tar"
+    assert corpus.extract_member(t, "tar", "package/dist/a.js") == b"hello"
+    for name in ("package/link.js", "package/hard.js", "package/dev.js", "package/nope.js"):
+        with pytest.raises(KeyError):
+            corpus.extract_member(t, "tar", name)
+    with pytest.raises(ValueError, match="cap"):
+        corpus.extract_member(t, "tar", "package/big.js", max_size=10)
+    # Nothing was written next to the archive or outside it.
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["pkg.tgz"]
+    assert not (tmp_path.parent / "escape.js").exists()
+
+
+def test_extract_member_bz2_and_xz(tmp_path: Path) -> None:
+    for mode, ext in (("w:bz2", "tar.bz2"), ("w:xz", "tar.xz")):
+        t = tmp_path / f"a.{ext}"
+        _tar(t, mode, [_reg("d/x.html", 4)], [b"<hi>"])
+        assert corpus.archive_kind(f"https://x/a.{ext}") == "tar"
+        assert corpus.extract_member(t, "tar", "d/x.html") == b"<hi>"
+
+
 def test_archive_kind() -> None:
     assert corpus.archive_kind("https://x/y.zip") == "zip"
     assert corpus.archive_kind("https://x/y.tar.gz") == "tar"
+    assert corpus.archive_kind("https://x/y.tgz") == "tar"
     with pytest.raises(ValueError, match="unsupported"):
         corpus.archive_kind("https://x/y.rar")
 

@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-SPLITS = ("dev", "heldout")
+SPLITS = ("dev", "heldout", "web")
 
 
 @dataclass(frozen=True)
@@ -59,7 +59,11 @@ class Manifest:
         cors = set(corpora) if corpora is not None else None
         out: list[FileEntry] = []
         for e in self.entries:
-            if split not in (None, "all") and e.split != split:
+            if split == "all":
+                # "all" is the classic corpus; the large `web` split must be requested by name.
+                if e.split == "web":
+                    continue
+            elif split not in (None, "every") and e.split != split:
                 continue
             if e.large and not include_large:
                 continue
