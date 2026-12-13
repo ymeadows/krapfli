@@ -18,7 +18,8 @@ pub fn optimal_code(histogram: &[u32], max_len: u8) -> Option<PrefixCode> {
     if max_len > 15 || histogram.len() > usize::from(u16::MAX) {
         return None;
     }
-    let mut leaves: Vec<(u64, u16)> = Vec::new();
+    let used = histogram.iter().filter(|&&c| c != 0).count();
+    let mut leaves: Vec<(u64, u16)> = checked::with_capacity(used);
     for (sym, &count) in histogram.iter().enumerate() {
         if count != 0 {
             leaves.push((u64::from(count), u16::try_from(sym).ok()?));
@@ -59,7 +60,10 @@ fn package_merge(leaves: &[(u64, u16)], max_len: u8) -> Option<Vec<u8>> {
     let mut list = leaf_w.clone();
     let mut packages: Vec<u64> = checked::with_capacity(leaves.len());
     let mut next: Vec<u64> = checked::with_capacity(width);
-    for _ in 0..levels {
+    // Levels left when the merged list stopped changing: each level is a
+    // function of the list below it, so every later level repeats the last.
+    let mut repeats = 0usize;
+    for level in 0..levels {
         packages.clear();
         for &[a, b] in list.as_chunks::<2>().0 {
             packages.push(a.checked_add(b)?);
@@ -68,12 +72,36 @@ fn package_merge(leaves: &[(u64, u16)], max_len: u8) -> Option<Vec<u8>> {
         merge_weights(&leaf_w, &packages, &mut next, &mut is_leaf);
         lens.push(next.len());
         core::mem::swap(&mut list, &mut next);
+        if level > 0 && list == next {
+            repeats = levels.checked_sub(level)?.checked_sub(1)?;
+            break;
+        }
     }
-    let mut take = leaves.len().checked_mul(2)?.checked_sub(2)?;
+    let take = leaves.len().checked_mul(2)?.checked_sub(2)?;
     if take > list.len() {
         return None;
     }
-    let mut depth = checked::filled(leaves.len(), 0u8)?;
+    walk_levels(&is_leaf, &lens, repeats, take, leaves.len())
+}
+
+/// The depth of every leaf from the merged lists' leaf flags (`lens` gives
+/// each level's length, and the last level repeats `repeats` more times
+/// above the stored ones), starting from a selection of `take` items.
+fn walk_levels(
+    is_leaf: &[bool],
+    lens: &[usize],
+    repeats: usize,
+    mut take: usize,
+    n: usize,
+) -> Option<Vec<u8>> {
+    let mut depth = checked::filled(n, 0u8)?;
+    let top = lens.last().copied().unwrap_or(0);
+    let top_level = is_leaf.get(is_leaf.len().checked_sub(top)?..)?;
+    for _ in 0..repeats {
+        let c = top_level.get(..take)?.iter().filter(|&&x| x).count();
+        deepen(depth.get_mut(..c)?)?;
+        take = take.checked_sub(c)?.checked_mul(2)?;
+    }
     let mut end = is_leaf.len();
     for &len in lens.iter().rev() {
         let level = is_leaf.get(end.checked_sub(len)?..end)?;

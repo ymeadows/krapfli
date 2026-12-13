@@ -3,6 +3,7 @@
 pub(crate) mod build;
 pub(crate) mod cl_code;
 pub(crate) mod decode;
+mod memo;
 pub(crate) mod optimize;
 pub(crate) mod read;
 pub(crate) mod rle;

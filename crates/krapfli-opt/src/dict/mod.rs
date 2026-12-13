@@ -121,8 +121,9 @@ impl DictIndex {
 
     /// An index with only the bodies that can match somewhere in `data`:
     /// [`Self::matches_at`] on `data` gives exactly the matches of the full
-    /// index. A body of 3 bytes or more is kept only if its first 3 bytes
-    /// occur in `data`, so for small inputs the build is much cheaper.
+    /// index. A body is kept only if each of its 3-byte substrings occurs in
+    /// `data` (otherwise the body cannot occur there), so for small inputs
+    /// the build is much cheaper.
     ///
     /// # Errors
     /// As [`Self::new`].
@@ -140,13 +141,15 @@ impl DictIndex {
                 *w |= 1u64 << (t & 63);
             }
         }
-        let keep = |body: &[u8]| match body {
-            [a, b, c, ..] => {
-                let t = trigram(*a, *b, *c);
-                seen.get(t >> 6)
-                    .is_some_and(|w| w & (1u64 << (t & 63)) != 0)
-            }
-            _ => true,
+        let keep = |body: &[u8]| {
+            (0..body.len()).all(|i| match body.get(i..i.saturating_add(3)) {
+                Some([a, b, c]) => {
+                    let t = trigram(*a, *b, *c);
+                    seen.get(t >> 6)
+                        .is_some_and(|w| w & (1u64 << (t & 63)) != 0)
+                }
+                _ => true,
+            })
         };
         let tables = Tables::new()?;
         let trie = BodyTrie::build(&tables, MIN_MATCH_LEN, Some(&keep))?;
