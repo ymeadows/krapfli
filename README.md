@@ -248,6 +248,8 @@ and `docs/QUALITY_BASELINE.md`.
 - The named output file is never partial, because the result is written to a hidden temporary
   file (`.krapfli-*.tmp`) and renamed. Ctrl-C and SIGTERM remove that file. A hard kill
   (SIGKILL) or a power loss during the final write can still leave it behind.
+- Peak memory is several times that of stock `brotli -q 11`. On single meta-block inputs one match
+  table (up to 256 MiB) is kept and shared between optimizer passes when the memory budget allows.
 - Without `--memory-limit` there is no overall memory cap. A tiny Brotli stream can expand to
   gigabytes, so always pass `--memory-limit` when using `--recompress` on untrusted input.
 - Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
