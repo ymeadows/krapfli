@@ -374,4 +374,27 @@ mod tests {
         let near: Vec<u32> = (0..32).map(|i| 1000 + i % 4).collect();
         assert_eq!(smooth_for_rle(&near), Some(vec![1002; 32]));
     }
+
+    #[test]
+    fn stride_average_rounds_like_the_reference() {
+        // Counts near the edge of the stride tolerance: rounding the running average by half the
+        // stride length (not its remainder) decides whether a count joins the stride.
+        let cases: [&[u32]; 3] = [
+            &[
+                78, 78, 78, 78, 78, 6, 7, 6, 8, 8, 7, 7, 6, 8, 6, 6, 7, 7, 2, 13, 3, 11, 8, 5, 10,
+                4, 2, 12, 5, 9, 11, 7, 2055, 2056, 2056, 2055, 2064, 2059, 2063, 2061,
+            ],
+            &[
+                0, 0, 0, 64, 62, 66, 64, 63, 62, 60, 64, 65, 66, 66, 62, 66, 59, 64, 64, 64, 64,
+                64, 64, 64, 64, 64, 64, 64, 64, 64, 8, 8, 8, 8, 8, 8,
+            ],
+            &[
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 7, 1, 1,
+                1, 1, 8, 9, 9, 7, 7, 7, 9, 8, 8, 7, 5, 6, 12, 3, 6, 1, 5, 10, 11, 3208,
+            ],
+        ];
+        for counts in cases {
+            assert_eq!(smooth_for_rle(counts), reference(counts), "{counts:?}");
+        }
+    }
 }
