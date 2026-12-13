@@ -211,6 +211,21 @@ mod tests {
     }
 
     #[test]
+    fn heap_bytes_counts_the_finder_offsets_and_matches() {
+        let data = sample();
+        let mut w = MatchWindow::new(&data, 0, Config::exact()).unwrap();
+        let empty = w.heap_bytes();
+        assert!(empty >= w.finder.heap_bytes());
+        w.slide(0..1500).unwrap();
+        assert!(!w.matches.is_empty());
+        let floor = w.finder.heap_bytes()
+            + w.offsets.len() * core::mem::size_of::<u32>()
+            + w.matches.len() * core::mem::size_of::<Match>();
+        assert!(w.heap_bytes() >= floor);
+        assert!(w.heap_bytes() > empty);
+    }
+
+    #[test]
     fn rejects_backward_slides() {
         let data = sample();
         let mut w = MatchWindow::new(&data, 10, Config::exact()).unwrap();
