@@ -507,3 +507,6 @@ mod tests {
         assert_eq!(longest_zero_run(&[0, 0, 1, 0]), 2);
     }
 }
+
+#[cfg(test)]
+mod pins;
