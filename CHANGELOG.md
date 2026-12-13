@@ -42,6 +42,9 @@ Security fixes are listed under a "Security" heading in plain language.
   `output 'app.js.br' already exists; pass --force to replace it`, and no longer include
   `(os error N)`.
 - A directory given without `-r` is reported as such, with a hint to pass `-r`.
+- `--effort` and `KRAPFLI_EFFORT` accept 1 to 1000; a higher value is a usage error. Every
+  effort tier already topped out at 1000, and levels above it ran fewer optimizer passes than
+  1000 itself, so they were never a stronger setting. Output for levels 1 to 1000 is unchanged.
 - Compressed output is unchanged.
 
 - The `krapfli` command: an ultra-high-effort Brotli encoder that emits standard RFC 7932

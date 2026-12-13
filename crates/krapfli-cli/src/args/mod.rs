@@ -145,6 +145,11 @@ impl Options {
 /// The effort level used when neither `--effort` nor `KRAPFLI_EFFORT` is given.
 pub const DEFAULT_EFFORT: u32 = 5;
 
+/// The highest effort level. Every effort tier, seed group, and default
+/// iteration count tops out at this level, and levels above it were not
+/// defined (they ran fewer passes than 1000), so they are refused.
+pub const MAX_EFFORT: u32 = 1000;
+
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -424,7 +429,7 @@ impl Draft {
         text: &str,
     ) -> Result<(), UsageError> {
         match long {
-            "--effort" => self.effort = Some(positive(text).map_err(|r| invalid(option, r))?),
+            "--effort" => self.effort = Some(effort_level(text).map_err(|r| invalid(option, r))?),
             "--iterations" => {
                 self.iterations = Some(positive(text).map_err(|r| invalid(option, r))?);
             }
@@ -459,7 +464,7 @@ impl Draft {
             inputs: self.inputs,
             output,
             force: self.force,
-            effort: env::or_env(self.effort, env, "KRAPFLI_EFFORT", positive)?
+            effort: env::or_env(self.effort, env, "KRAPFLI_EFFORT", effort_level)?
                 .unwrap_or(DEFAULT_EFFORT),
             iterations: self.iterations,
             threads: env::or_env(self.threads, env, "KRAPFLI_THREADS", count)?,
@@ -491,6 +496,15 @@ fn positive(text: &str) -> Result<u32, &'static str> {
     let n: u32 = text.parse().map_err(|_| "expected a positive integer")?;
     if n == 0 {
         return Err("must be at least 1");
+    }
+    Ok(n)
+}
+
+/// An effort level, 1 to [`MAX_EFFORT`].
+fn effort_level(text: &str) -> Result<u32, &'static str> {
+    let n = positive(text)?;
+    if n > MAX_EFFORT {
+        return Err("must be from 1 to 1000");
     }
     Ok(n)
 }
