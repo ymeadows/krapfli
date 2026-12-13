@@ -50,6 +50,11 @@ impl Prep<'_> {
     }
 }
 
+/// Endless infinite costs, to pad a cost row.
+fn infinite() -> core::iter::Repeat<&'static f64> {
+    core::iter::repeat(&f64::INFINITY)
+}
+
 /// Lengths a candidate of maximum length `len` is evaluated at: every length up
 /// to `cap`, then only the full length.
 fn lengths(len: u32, cap: u32) -> impl Iterator<Item = u32> {
@@ -216,8 +221,10 @@ impl<'a> Evaluator<'a> {
         let best = self.best_a.get_mut(..upto).unwrap_or(&mut []);
         best.fill((f64::INFINITY, 0));
         for (t, p) in self.prep.iter().enumerate() {
-            for (cc, slot) in best.iter_mut().enumerate() {
-                keep_first_min(slot, (p.explicit_at(cc), t));
+            // `explicit_at` without a bounds check per code: the same sums,
+            // infinite past the end of the row.
+            for (slot, &c) in best.iter_mut().zip(p.explicit.iter().chain(infinite())) {
+                keep_first_min(slot, (p.base + c, t));
             }
         }
     }
@@ -297,8 +304,8 @@ impl<'a> Evaluator<'a> {
         let trees: [usize; 4] = core::array::from_fn(|c| model.dist_tree(self.dist_type, c));
         let mut acc = [(f64::INFINITY, 0usize); 4];
         for (e, &(_, dist)) in self.front.iter().enumerate().rev() {
-            for (slot, &tree) in acc.iter_mut().zip(&trees) {
-                let cost = model.explicit_distance(tree, dist);
+            let costs = model.explicit_distances(trees, dist);
+            for (slot, &cost) in acc.iter_mut().zip(&costs) {
                 keep_min(slot, (cost, e));
             }
             if let Some(x) = self.suffix.get_mut(e) {
