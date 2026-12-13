@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Formally verified building blocks of the krapfli Brotli encoder.
 //!
 //! Every function here is written in the Rust subset that Anneal

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Corpus fetching, pinning and verification."""
 
 from __future__ import annotations

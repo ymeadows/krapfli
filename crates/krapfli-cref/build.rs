@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Build script: compiles the vendored, unmodified Google Brotli C encoder.
 //!
 //! No network access, no downloads. Only `vendor/brotli/c/common` and

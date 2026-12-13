@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 [project]
 name = "krapfli-bench"
 version = "0.1.0"

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Specification for `krapfli_verified::distance::update_cache`
 (crates/krapfli-verified/src/distance.rs).

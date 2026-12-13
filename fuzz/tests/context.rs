@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #[test]
 fn literal_context_matches_reference() {
     for mode in 0..4u32 {

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Deterministic synthetic corpus files.
 
 All randomness comes from a SHA-256 counter-mode stream, so output does not depend on

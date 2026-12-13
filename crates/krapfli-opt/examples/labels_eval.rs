@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! More distance-cache labels and starts per position in the parser.
 //!
 //! Usage: `cargo run --release -p krapfli-opt --example labels_eval INPUT STREAM.br ...`

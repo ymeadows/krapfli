@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Proof that `distance::update_cache` meets `Spec.property` (see Spec.lean).
 

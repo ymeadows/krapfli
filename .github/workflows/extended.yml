@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Slow and expensive checks for krapfli. Nothing here runs automatically: start it from the
 # Actions tab ("Run workflow") or with `gh workflow run extended.yml -f mutants=true`.
 # Run it before a release and after large changes to the decoder, serializer, or optimizers.

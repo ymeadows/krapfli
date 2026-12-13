@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Usage: run_all.sh SECONDS TARGET...
 set -uo pipefail
 export PATH=$HOME/.cargo/bin:$PATH RUSTUP_TOOLCHAIN=nightly

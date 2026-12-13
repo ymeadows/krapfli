@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Plain Lean 4 model of `context::literal_context_id`
 (crates/krapfli-verified/src/context.rs), with proofs.

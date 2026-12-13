@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! "Did you mean" suggestions for mistyped options.
 
 use super::spec::OPTIONS;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A bounded parallel map: at most `threads` scoped workers take items in
 //! order from a shared counter; results are returned in item order, so the
 //! output does not depend on the thread count or on scheduling.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Generate corpus/README.md from the manifest (the intro is hand-written here)."""
 
 from __future__ import annotations

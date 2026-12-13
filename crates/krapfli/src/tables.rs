@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Fixed format tables from RFC 7932 sections 3.5, 5, 6, and 9.2.
 
 /// A prefix code range: values `base..base + 2^extra_bits`.

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 module
 prelude
 public import Expected

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Repairing the short distance codes of a meta-block after the distance cache
 //! at its start changed (for example because the previous meta-block was
 //! re-parsed).

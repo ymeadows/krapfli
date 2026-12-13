@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The IR interpreter: executes a [`Stream`] and validates every invariant.
 //!
 //! A stream accepted here serializes to a valid RFC 7932 stream that decodes

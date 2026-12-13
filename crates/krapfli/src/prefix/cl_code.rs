@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exact choice of the code length code (RFC 7932 section 3.5): a DP over
 //! the fixed storage order with the Kraft sum as state finds the complete
 //! code (lengths at most 5) minimizing its header bits plus token bits, for

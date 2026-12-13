@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Cost models: fast entropy estimates for inner loops and near-exact costs
 //! (real optimal codes, real header encodings) for comparing candidates.
 

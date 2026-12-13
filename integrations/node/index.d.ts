@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 export interface BinaryOptions {
   /** Path to the krapfli executable. Overrides KRAPFLI_BIN and PATH. */
   binary?: string;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Forced meta-block splits with full re-optimization, in exact bits.
 //!
 //! Usage: `cargo run --release -p krapfli-opt --example split_eval INPUT STREAM.br OUTDIR`

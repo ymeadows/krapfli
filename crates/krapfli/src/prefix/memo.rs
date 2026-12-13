@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Per-thread memos of pure prefix code computations, keyed by their full
 //! inputs, so a hit returns exactly what the computation would.
 //!

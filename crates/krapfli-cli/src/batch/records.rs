@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Newline-delimited JSON records for `--json` (schema in `docs/CLI.md` and
 //! `docs/krapfli-json.schema.json`).
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Measurements of the static dictionary index (ignored by default).
 //!
 //! Run with

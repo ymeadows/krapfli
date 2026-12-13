@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Local search over code lengths (see the parent module). Moves are scored
 //! incrementally (see [`score`]).
 

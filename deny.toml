@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # cargo-deny policy for krapfli. See docs/development/PROJECT_REQUIREMENTS.md, "Supply chain and process".
 # A gate may be changed only by a documented decision in docs/development/EXPERIMENTS.md.
 

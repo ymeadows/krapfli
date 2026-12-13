@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Deterministic work accounting for the header-aware code search.
 //!
 //! The search counts abstract work units (roughly one per code length

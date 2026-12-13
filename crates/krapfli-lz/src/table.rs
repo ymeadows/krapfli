@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Precomputed match lists for a range of positions, stored in CSR form.
 
 use core::ops::Range;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Length codes, command symbols, and small helpers shared by the parser.
 
 use krapfli::dictionary;

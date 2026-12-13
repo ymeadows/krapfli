@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exact cost of a context map encoding (RFC 7932 section 7.3): the
 //! cheapest of every run-length limit, with and without the inverse
 //! move-to-front transform.

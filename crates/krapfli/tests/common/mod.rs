@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Shared helpers for integration tests: locating test data and driving the
 //! reference `brotli` command line tool.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]

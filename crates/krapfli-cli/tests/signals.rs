@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! SIGINT, SIGTERM, and SIGHUP: exit code, message, JSON error record, and no partial output.
 #![allow(
     clippy::unwrap_used,

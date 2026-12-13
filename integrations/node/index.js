@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // krapfli: Node API for precompressing build output with the krapfli Brotli encoder.
 // Zero runtime dependencies. File names are never interpolated into a shell, and file
 // contents travel over stdin/stdout, so names (including leading dashes) never reach the

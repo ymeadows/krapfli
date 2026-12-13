@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Window-header derivation: the cases where a seed must not be derived, and the
 //! boundaries where it must be.
 #![allow(

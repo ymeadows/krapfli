@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exact sizes of context map encodings on generated maps, at every effort and work limit.
 #![allow(
     clippy::disallowed_methods,

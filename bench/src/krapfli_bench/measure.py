@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Run a child process and measure wall time, CPU time and peak RSS via wait4."""
 
 from __future__ import annotations

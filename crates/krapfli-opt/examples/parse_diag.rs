@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Diagnoses where krapfli gains bits over stock `brotli -q 11`.
 //!
 //! Usage: `cargo run --release -p krapfli-opt --example parse_diag FILES...`

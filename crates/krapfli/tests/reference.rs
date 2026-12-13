@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Differential tests against the reference `brotli` 1.2.1 command line tool.
 //!
 //! For every conformance file, quality, and window size: the reference

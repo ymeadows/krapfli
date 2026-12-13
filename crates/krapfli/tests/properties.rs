@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Property tests: bit I/O, prefix code construction, IR round trips, and
 //! decoder robustness against random and mutated input.
 #![allow(

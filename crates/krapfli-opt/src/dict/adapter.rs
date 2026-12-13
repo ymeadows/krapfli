@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Connects [`DictIndex`] to the parser's [`DictMatcher`] trait.
 //!
 //! [`crate::parse::DictMatch`] and [`super::DictMatch`] have the same three

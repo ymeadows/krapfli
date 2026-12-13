@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! How the context map search behaves when its work budget runs out.
 #![allow(
     clippy::disallowed_methods,

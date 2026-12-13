@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Every input of up to 3 bytes, plus random short inputs, against the reference.
 use krapfli::Limits;
 use krapfli_fuzz::{RefResult, ref_decode};

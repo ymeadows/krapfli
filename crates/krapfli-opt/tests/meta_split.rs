@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The structure stage splits a meta-block whose halves have very different
 //! statistics when that is cheaper, and keeps the bytes and exact cost
 //! contract while doing so.

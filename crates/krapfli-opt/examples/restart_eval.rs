@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Escapes from the (model, parse) fixed point of an optimized stream.
 //!
 //! Usage: `cargo run --release -p krapfli-opt --example restart_eval INPUT STREAM.br ...`

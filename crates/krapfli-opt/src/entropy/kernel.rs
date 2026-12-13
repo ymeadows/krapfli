@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Fast kernels of the cost estimates: table-driven `n log2 n` and zero-run
 //! costs, and the tree estimate of a (sum of) histograms visiting only used
 //! symbols through occupancy bit masks.

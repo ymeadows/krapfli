@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The option table: the single source for parsing, `--help`, shell
 //! completions, and the reference documentation (`docs/krapfli.1` and
 //! `docs/CLI.md`), so they cannot drift apart.

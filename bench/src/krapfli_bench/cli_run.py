@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """``krapfli-bench run`` and ``krapfli-bench report``."""
 
 from __future__ import annotations

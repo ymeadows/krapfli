@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Measures the entropy optimizer against the reference encoder.
 //!
 //! For each file: compress with the reference C encoder at quality 11,

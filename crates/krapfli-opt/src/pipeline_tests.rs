@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Tests of the per-block pipeline.
 #![allow(clippy::unwrap_used)]
 

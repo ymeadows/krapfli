@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! SIGINT, SIGTERM, and SIGHUP handling.
 //!
 //! The signal handlers (registered through `signal-hook`, since the

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Plain Lean 4 model of the bit accumulator functions `bits::write_bits`,
 `bits::refill_byte` and `bits::consume_bits`

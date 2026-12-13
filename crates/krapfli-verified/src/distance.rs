@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The distance cache and the 16 short distance codes (RFC 7932 section 4).
 //!
 //! The cache holds the last four distances, index 0 being the most recent.

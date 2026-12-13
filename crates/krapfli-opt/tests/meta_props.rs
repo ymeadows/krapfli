@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Contract tests of the meta-block structure stage: merging and splitting
 //! preserve the decoded bytes exactly, and the stage never makes a stream
 //! larger.

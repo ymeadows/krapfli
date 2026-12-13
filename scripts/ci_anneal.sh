@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Proof gate for x86-64 Linux CI (docs/development/PROJECT_REQUIREMENTS.md 8.1,
 # docs/development/VERIFICATION.md sections 2 to 4). This script has NOT been run on a hosted
 # runner or on any machine yet; it mirrors `verification/anneal/run-in-docker.sh verify-all`.

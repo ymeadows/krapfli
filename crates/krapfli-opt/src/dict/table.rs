@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The dictionary references of every position of one meta-block, found once
 //! and reused by all of its parses (each parse would otherwise search the
 //! dictionary again at every position).

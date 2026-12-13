@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Baseline-only specification: no functional property. Anneal's always-on
 Profile v1 safety obligation (no UB, no fault, under -Coverflow-checks=no)

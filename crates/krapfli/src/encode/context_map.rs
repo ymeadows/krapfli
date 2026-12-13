@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Context map encoding (RFC 7932 section 7.3): every useful run-length
 //! limit and both move-to-front settings are tried, and the cheapest is kept.
 

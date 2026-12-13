@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Screening every distinct seed at level 1, then the full tier chain on the
 //! best seed of each seed group.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Human-readable and machine-readable statistics.
 
 use crate::json::Json;

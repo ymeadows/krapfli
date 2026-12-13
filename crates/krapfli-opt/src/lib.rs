@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! IR-to-IR optimizers for the krapfli Brotli encoder.
 //!
 //! Every optimizer takes a valid [`krapfli::ir::CompressedMetaBlock`] and

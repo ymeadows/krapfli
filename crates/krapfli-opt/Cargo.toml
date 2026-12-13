@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 [package]
 name = "krapfli-opt"
 version.workspace = true

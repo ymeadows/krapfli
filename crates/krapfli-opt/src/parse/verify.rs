@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Independent replay of a parse against the bytes it must produce.
 
 use super::codes::{dictionary_bytes, pushed, resolve};

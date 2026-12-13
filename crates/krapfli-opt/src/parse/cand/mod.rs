@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Candidate commands at one copy position: explicit matches from the match
 //! table, the 16 short distance codes of every start's cache, the implicit
 //! last distance, and static dictionary references.

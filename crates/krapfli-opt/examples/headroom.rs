@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Headroom accounting: where the bits of an optimized stream go, and
 //! optimistic lower bounds for better modeling inside the Brotli format.
 //!

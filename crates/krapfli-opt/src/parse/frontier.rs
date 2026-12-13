@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Where the parser reads match frontiers: a prebuilt table covering the
 //! meta-block, or a sliding window built segment by segment.
 

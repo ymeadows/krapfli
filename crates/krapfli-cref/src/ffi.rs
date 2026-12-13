@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The only module with `unsafe`: a thin RAII wrapper over the Brotli encoder.
 //!
 //! Every C return value is checked. No raw pointer leaves this module.

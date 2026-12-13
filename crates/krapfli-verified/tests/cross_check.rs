@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exhaustive and property tests, cross-checked against the existing
 //! implementations in the `krapfli` crate.
 

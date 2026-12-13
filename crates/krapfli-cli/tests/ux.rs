@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Integration tests for the command-line experience: batches, `--json`,
 //! dry runs, recursion, help, environment defaults, interrupts, and output
 //! stability against an earlier build.

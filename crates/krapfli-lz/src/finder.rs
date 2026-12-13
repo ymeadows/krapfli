@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The streaming match finder.
 
 use crate::search::{Index, Limits, Visit};

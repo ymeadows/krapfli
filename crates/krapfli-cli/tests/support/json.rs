@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A minimal JSON parser, enough to validate the tool's statistics output.
 #![allow(
     clippy::panic,

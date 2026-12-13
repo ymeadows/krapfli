@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! `--help` and the short usage shown when krapfli runs with no arguments,
 //! both rendered from the option table.
 

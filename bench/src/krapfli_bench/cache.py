@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """On-disk result cache keyed by (file sha256, encoder id, encoder version hash)."""
 
 from __future__ import annotations

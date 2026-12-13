@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Typed errors for the command-line tool.
 //!
 //! Every message says what failed, why, and what to do next. Messages never

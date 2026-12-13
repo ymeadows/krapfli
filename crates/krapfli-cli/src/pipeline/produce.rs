@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Producing, verifying, and deduplicating the seed streams.
 
 use super::workers::map;

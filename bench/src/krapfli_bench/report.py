@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Markdown report generation from benchmark result files."""
 
 from __future__ import annotations

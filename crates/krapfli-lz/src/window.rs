@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A sliding match table: the frontiers of a moving range of positions, built
 //! incrementally by one finder, so that memory is bounded by the range size.
 

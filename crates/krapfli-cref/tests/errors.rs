@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exact error messages and parameter validation order of the wrapper. None of this needs the
 //! reference binary.
 #![allow(

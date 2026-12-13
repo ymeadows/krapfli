@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Match tables shared by the optimizer calls of one input.
 //!
 //! A [`MatchTable`] is a pure function of the bytes it indexes (from

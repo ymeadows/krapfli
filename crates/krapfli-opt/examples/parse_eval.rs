@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Measures the optimal re-parser against Google Brotli quality 11.
 //!
 //! Usage: `cargo run --release -p krapfli-opt --example parse_eval [FILES...]`

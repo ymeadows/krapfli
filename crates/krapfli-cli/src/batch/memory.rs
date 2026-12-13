@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! How `--memory-limit` is divided within one job.
 //!
 //! The limit (each job's share of it with `--jobs`) is spent in this order,

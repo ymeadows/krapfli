@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Regenerate bench/reports/BASELINE.md (summary) plus the full per-file reports from the
 # committed baseline result files. The narrative parts live in bench/reports/baseline-intro.md
 # and bench/reports/baseline-outro.md and are hand-written.

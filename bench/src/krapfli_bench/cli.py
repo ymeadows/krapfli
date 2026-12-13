@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Command-line entry point for ``krapfli-bench``."""
 
 from __future__ import annotations

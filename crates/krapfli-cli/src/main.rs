@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The `krapfli` binary: a thin shell around [`krapfli_cli::run`].
 
 use krapfli_cli::Io;

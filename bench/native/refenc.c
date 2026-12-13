@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 /*
  * refenc: one-shot file compressor over the pinned upstream Brotli encoder
  * library that exposes every public encoder parameter on the command line.

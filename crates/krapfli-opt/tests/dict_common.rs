@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Shared helpers for the dictionary tests: a brute-force oracle built
 //! independently of the index, match verification through the core
 //! transform function, and test data access.

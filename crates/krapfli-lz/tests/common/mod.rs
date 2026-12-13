@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Shared helpers for the integration tests: a brute-force oracle, invariant checks,
 //! and input generators.
 

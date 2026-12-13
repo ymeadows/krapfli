@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Compiles the upstream C decoder (third_party/brotli-upstream v1.2.1) as a
 //! differential oracle. Fuzz-only: never linked into the shipped workspace.
 fn main() {

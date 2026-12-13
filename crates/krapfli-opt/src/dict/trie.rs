@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A trie over every distinct transformed body `op(word)`.
 //!
 //! Bodies are the transformed words without their prefix and suffix: the

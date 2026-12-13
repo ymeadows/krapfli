@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The parse graph: up to `M` labels per output position, each the cheapest
 //! known arrival with a distinct distance cache, plus the start queue.
 

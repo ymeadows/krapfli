@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Prefix (canonical Huffman) codes: validation, decoding, construction, and encoding.
 
 pub(crate) mod build;

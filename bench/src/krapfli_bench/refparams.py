@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Legal parameter configurations for the unmodified reference encoder (via refenc)."""
 
 from __future__ import annotations

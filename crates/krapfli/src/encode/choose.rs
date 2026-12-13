@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Choosing the plan the serializer writes for a compressed meta-block.
 //!
 //! The plan of [`CodeEffort::Fast`] is always computed first and kept unless

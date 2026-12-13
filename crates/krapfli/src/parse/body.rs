@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Decoding the command, literal, and distance data of a compressed meta-block
 //! (RFC 7932 sections 6 and 9.3), recording the IR as it goes.
 

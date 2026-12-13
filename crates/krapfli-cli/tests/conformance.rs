@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Cross-decoder conformance (requirement 8.3): the effort 1 output for a handful of small
 //! inputs must decode to the input with every independent decoder installed on this machine.
 //! Each external decoder is skipped with a printed note when it is not available, so the test

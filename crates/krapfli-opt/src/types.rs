@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Types shared by all optimizers.
 
 use krapfli::ir::Stream;

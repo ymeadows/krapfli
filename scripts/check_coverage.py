@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Enforce krapfli coverage thresholds from a cargo-llvm-cov JSON summary.
 
 Usage: check_coverage.py SUMMARY.json [--lines 95] [--regions 90] [--functions 100]

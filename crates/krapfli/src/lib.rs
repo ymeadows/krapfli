@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! krapfli: an ultra-high-effort Brotli encoder that emits standard RFC 7932 streams.
 //!
 //! This crate contains the correctness-critical core: bit I/O, the format

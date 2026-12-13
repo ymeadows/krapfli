@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Empirical study of which encoder parameters are honored at each quality level."""
 
 from __future__ import annotations

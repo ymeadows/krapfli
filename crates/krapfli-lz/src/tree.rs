@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Storage for the binary search tree: a cyclic array of child links plus bucket roots.
 //!
 //! Every position `p` that has at least two bytes left owns the node slot pair

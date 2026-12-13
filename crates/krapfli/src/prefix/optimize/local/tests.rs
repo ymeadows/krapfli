@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Direct tests of the move generation of the local search, on hand-built states.
 
 #![allow(

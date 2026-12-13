@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Header-aware code length search: lengths minimizing data bits plus the
 //! exact bits of the code's definition.
 //!

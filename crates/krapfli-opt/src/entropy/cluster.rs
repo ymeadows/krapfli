@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Histogram clustering: assigning units (block type and context pairs) to
 //! prefix code trees.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Insert-length, copy-length, and block-count code tables (RFC 7932
 //! sections 5 and 6).
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Escaping of untrusted text before it reaches a terminal.
 
 use std::ffi::OsStr;

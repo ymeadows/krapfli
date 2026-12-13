@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Checks a Brotli stream for distance coding choices that look wasteful, and
 //! measures two exact rewrites with the parse lengths held fixed.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Escapes from the (model, parse) fixed point by structurally different
 //! first parses: a minimum copy length for explicit matches.
 //!

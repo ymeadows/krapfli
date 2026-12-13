@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Re-parsing every compressed meta-block of a stream in order.
 
 use super::{DictMatcher, ParseConfig, ParseInputs, rebase_start_cache, reparse_with, verify};

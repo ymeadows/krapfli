@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The generic optimizer of one symbol category: a stream of symbols with
 //! per-symbol contexts, a block split, and a map from (block type, context)
 //! to prefix code trees.

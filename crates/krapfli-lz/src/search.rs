@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Simultaneous search and insert in the binary search tree (LZMA `bt` style).
 //!
 //! # The structure

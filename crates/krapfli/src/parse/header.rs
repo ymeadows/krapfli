@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Stream and meta-block header fields (RFC 7932 sections 9.1 and 9.2) and
 //! context map decoding (section 7.3).
 

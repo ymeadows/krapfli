@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Least-significant-bit-first bit reader over a byte slice (RFC 7932 section 2).
 
 use crate::error::Error;

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Corpus manifest model and a minimal TOML reader/writer for it."""
 
 from __future__ import annotations

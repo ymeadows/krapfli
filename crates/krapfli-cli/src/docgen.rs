@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Reference documentation generated from the option table: the man page
 //! `docs/krapfli.1` and the options section of `docs/CLI.md`. Tests compare
 //! both files with this output, so help, completions, and docs cannot drift

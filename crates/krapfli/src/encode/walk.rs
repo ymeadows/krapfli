@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A single traversal of a compressed meta-block in stream order, shared by
 //! histogram collection and bit emission so both see identical symbols.
 

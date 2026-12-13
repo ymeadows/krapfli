@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Re-serialization benchmark for the serializer's code search.
 //!
 //! For each input (a `.br` stream, or a raw file compressed here with the

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Proof that `kraft_contribution` meets `Spec.property`.
 Strategy: symbolic stepping (`RunsV2`) for the two comparisons on the

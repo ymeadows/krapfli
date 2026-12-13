@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Short distance code candidates: the 16 codes of every start's cache and
 //! the implicit last distance.
 

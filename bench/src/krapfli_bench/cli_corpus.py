@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """``krapfli-bench corpus`` subcommands."""
 
 from __future__ import annotations

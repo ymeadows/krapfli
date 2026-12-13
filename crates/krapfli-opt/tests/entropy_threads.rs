@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The entropy optimizer gives the same output for every thread limit.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 

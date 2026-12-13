@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Emitting meta-blocks through a [`BitSink`].
 
 use crate::bit_writer::{BitSink, Category};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Running a compression: one file or many, in parallel, with per-file
 //! results reported in input order.
 //!

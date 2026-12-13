@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Kraft sums of prefix code lengths (RFC 7932 section 3.2).
 //!
 //! A Brotli prefix code assigns each symbol a code length of 0 (unused) or

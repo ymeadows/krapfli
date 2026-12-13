@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The `krapfli` command-line tool as a library, so it can be tested with
 //! in-memory readers and writers.
 //!

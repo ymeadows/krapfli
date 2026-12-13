@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Conformance: every `X.compressed*` vector from Google Brotli's test data
 //! decodes to `X`, and parse followed by interpret reproduces it as well.
 #![allow(

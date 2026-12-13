@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Measure coverage with cargo-llvm-cov and enforce the docs/development/PROJECT_REQUIREMENTS.md 8.2 thresholds:
 # line >= 95%, region >= 90%, function = 100%, critical modules 100% lines.
 #

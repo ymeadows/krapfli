@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Best-of-many parameter search over the legal parameters of the unmodified encoder.
 
 The search is pure logic over an ``evaluate`` callback so it can be unit tested without

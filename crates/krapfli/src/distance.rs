@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Distance codes, distance parameters, and the distance cache (RFC 7932 section 4).
 
 use crate::error::Error;

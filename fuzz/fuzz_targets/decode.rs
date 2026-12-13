@@ -1,4 +1,5 @@
 #![no_main]
+// SPDX-License-Identifier: MIT
 //! Arbitrary bytes into parse and decode: no panic, bounded memory, and
 //! parse and decode agree.
 use krapfli::Limits;

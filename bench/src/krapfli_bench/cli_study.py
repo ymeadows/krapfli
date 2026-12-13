@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """``krapfli-bench params-study``: which encoder parameters are honored."""
 
 from __future__ import annotations

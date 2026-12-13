@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Shell completion scripts (`--completions bash|zsh|fish`), generated from
 //! the option table.
 

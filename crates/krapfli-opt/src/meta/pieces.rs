@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Non-greedy meta-block splits: cutting a meta-block into K pieces at once.
 //!
 //! The recursive halving of [`super::search`] takes a split only when two

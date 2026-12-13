@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The intermediate representation (IR) of an RFC 7932 stream.
 //!
 //! The IR captures every decision that affects the decoded output or the

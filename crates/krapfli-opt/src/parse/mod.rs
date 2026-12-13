@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Optimal LZ77 re-parsing of a meta-block under its own statistics.
 //!
 //! [`reparse`] replaces the commands and literals of a valid meta-block by the

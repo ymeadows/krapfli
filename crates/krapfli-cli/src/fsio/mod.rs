@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! File and stream I/O with the CLI safety rules: never overwrite or alias an
 //! input, write atomically, and refuse surprising output paths.
 //!

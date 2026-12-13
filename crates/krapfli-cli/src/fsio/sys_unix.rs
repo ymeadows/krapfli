@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Directory handles on Unix: every operation below a directory is relative
 //! to its open descriptor (`openat`, `statat`, `linkat`, `renameat`,
 //! `unlinkat`), so a path component cannot be swapped between two steps.

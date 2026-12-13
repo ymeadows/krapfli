@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Specification for `krapfli_verified::distance::resolve_short_code`
 (crates/krapfli-verified/src/distance.rs).
