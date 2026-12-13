@@ -3,6 +3,9 @@
 Two things make CI fast: not rebuilding the `krapfli` binary on every run, and keeping the
 compression cache between runs. The cache is content-addressed (SHA-256 of the file, krapfli
 version, effort), so entries stay valid across commits, and only files that changed are recompressed.
+A restored cache is not trusted: every entry is decoded and compared to its source file before it is
+used, so a tampered or corrupt cache costs a recompression, not a bad deploy. Leave `verify` at its
+default (on) in CI.
 
 ```yaml
 name: build

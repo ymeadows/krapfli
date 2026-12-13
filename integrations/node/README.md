@@ -42,6 +42,7 @@ krapfli-dir [options] DIR [DIR...]
   --include LIST     comma-separated extensions
   --cache-dir DIR    cache directory (default node_modules/.cache/krapfli)
   --no-cache         disable the cache
+  --no-verify        skip verifying each .br against its input (UNSAFE with untrusted caches)
   --binary PATH      krapfli binary
   --quiet            print nothing on success
 ```
@@ -74,6 +75,7 @@ Options:
 | `concurrency` | half the cores, at least 1 | Maximum krapfli processes at once. |
 | `threads` | `1` | `--threads` for each process, so processes do not oversubscribe the machine. |
 | `cacheDir` | `node_modules/.cache/krapfli` | Cache directory, relative to the working directory. `false` disables the cache. |
+| `verify` | `true` | Decode each `.br` and require it to equal the input before it is written. `false` is unsafe with a cache that untrusted code can write to. |
 | `binary` | none | Path to the executable. |
 
 The summary has `files` (written), `considered`, `skipped`, `bytesBefore`, `bytesAfter`
@@ -85,6 +87,23 @@ The summary has `files` (written), `considered`, `skipped`, `bytesBefore`, `byte
   `krapfli --version --json` plus the effort. The fingerprint changes whenever krapfli's output
   may change, not only on releases. Thread count is not part of the key because krapfli output does not depend on it.
   Entries are written atomically. A read-only or missing cache directory never fails a build.
+- **The cache is not trusted.** The cache directory (default `node_modules/.cache/krapfli`) can be
+  written by anything that runs in your project or restores a shared CI cache. With `verify` on
+  (the default), every `.br` is checked before it is written to your build output: it is decoded
+  with `zlib.brotliDecompressSync`, capped at the input's length so a decompression bomb cannot
+  exhaust memory, and compared byte for byte with the source. A cache entry that fails is treated
+  as a miss, recompressed, and overwritten. Entries are opened with `O_NOFOLLOW`, must be regular
+  files (checked on the opened descriptor), and are rejected if larger than the input plus 25%
+  and 4 KB. Cache files are written with exclusive temp names and renamed into place, so a planted
+  symlink is replaced and never written through. The cache directory is created with mode 0700.
+- **Binary output is verified too.** If the output of the binary fails the same check, the
+  build throws a `KrapfliError` with code `KRAPFLI_VERIFY_FAILED` and writes nothing: the
+  executable found via `binary`, `KRAPFLI_BIN`, or `PATH` is not behaving like krapfli. The binary
+  itself is still trusted to run, so keep it out of locations others can write.
+- **`verify: false` is unsafe with untrusted caches.** It skips decoding and trusts any entry
+  that passes the file-type and size checks. Use it only when the cache directory is private to
+  the build. Verification costs about 1 ms per 300 KB file on a cache hit (measured at effort 1)
+  and is under 5% of a cache miss.
 - **Only smaller.** A `.br` is written only when it is smaller than the input. If it would not be, no
   file is written and a stale `file.br` from an earlier build is removed.
 - **Atomic writes.** Output goes to a temp file in the same directory and is renamed into place, so a

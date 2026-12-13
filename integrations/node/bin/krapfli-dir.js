@@ -16,6 +16,7 @@ Options:
   --include LIST     comma-separated extensions (default: ${DEFAULT_INCLUDE.join(',')})
   --cache-dir DIR    cache directory (default: ${DEFAULT_CACHE_DIR})
   --no-cache         disable the cache
+  --no-verify        skip decoding each .br against its input (UNSAFE with untrusted caches)
   --binary PATH      krapfli binary (default: $KRAPFLI_BIN, then PATH)
   --quiet            print nothing on success
   -h, --help         show this help
@@ -33,6 +34,7 @@ try {
       include: { type: 'string' },
       'cache-dir': { type: 'string' },
       'no-cache': { type: 'boolean' },
+      'no-verify': { type: 'boolean' },
       binary: { type: 'string' },
       quiet: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
@@ -68,6 +70,7 @@ const options = {
   minSize: intOption('min-size', 0),
   concurrency: intOption('concurrency', 1),
   binary: values.binary,
+  verify: !values['no-verify'],
   cacheDir: values['no-cache'] ? false : values['cache-dir'],
   include: values.include ? values.include.split(',').map((s) => s.trim()).filter(Boolean) : undefined,
 };

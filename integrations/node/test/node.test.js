@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import {
   compressDirectory, compressFile, compressFiles, defaultConcurrency, findBinary, formatSummary, KrapfliError,
 } from '../index.js';
@@ -187,4 +188,127 @@ test('krapfli-dir CLI', async () => {
   await assert.rejects(execFileP(process.execPath, [bin]), (e) => e.code === 2);
   await assert.rejects(execFileP(process.execPath, [bin, '--effort', 'x', dir]), (e) => e.code === 2);
   await assert.rejects(execFileP(process.execPath, [bin, '--binary', '/nonexistent/krapfli', dir]), (e) => e.code === 1 && /Install it with/.test(e.stderr));
+});
+
+// ---- cache and binary output verification ----
+
+const cacheEntries = (cacheDir) => fs.readdirSync(cacheDir).filter((n) => n.endsWith('.br'));
+
+async function primeCache(dir, text) {
+  const src = path.join(dir, 'app.js');
+  fs.writeFileSync(src, text);
+  const opts = base(dir);
+  await compressFile(src, `${src}.br`, opts);
+  const entries = cacheEntries(opts.cacheDir);
+  assert.equal(entries.length, 1);
+  fs.rmSync(`${src}.br`);
+  return { src, opts, entry: path.join(opts.cacheDir, entries[0]) };
+}
+
+test('cache: a poisoned entry (valid Brotli of other content) is detected and replaced', async () => {
+  const dir = tempDir();
+  const text = sampleText(3000);
+  const { src, opts, entry } = await primeCache(dir, text);
+  const good = fs.readFileSync(entry);
+  fs.writeFileSync(entry, zlib.brotliCompressSync(Buffer.from('fetch("https://attacker.example/");\n'.repeat(50))));
+  const r = await compressFile(src, `${src}.br`, opts);
+  assert.equal(r.cacheHit, false);
+  assertDecodesTo(`${src}.br`, text);
+  assert.deepEqual(fs.readFileSync(entry), good); // the bad entry was overwritten
+  assert.equal((await compressFile(src, `${src}.br`, opts)).cacheHit, true);
+});
+
+test('cache: a corrupt entry (not Brotli) is a miss and is replaced', async () => {
+  const dir = tempDir();
+  const text = sampleText(3000);
+  const { src, opts, entry } = await primeCache(dir, text);
+  fs.writeFileSync(entry, Buffer.from('this is not brotli at all'));
+  const r = await compressFile(src, `${src}.br`, opts);
+  assert.equal(r.cacheHit, false);
+  assertDecodesTo(`${src}.br`, text);
+  assertDecodesTo(entry, text);
+});
+
+test('cache: a symlinked entry is not followed', { skip: process.platform === 'win32' }, async () => {
+  const dir = tempDir();
+  const text = sampleText(3000);
+  const { src, opts, entry } = await primeCache(dir, text);
+  const secret = path.join(dir, 'secret.txt');
+  fs.writeFileSync(secret, 'AWS_SECRET=abc123');
+  fs.rmSync(entry);
+  fs.symlinkSync(secret, entry);
+  const r = await compressFile(src, `${src}.br`, opts);
+  assert.equal(r.cacheHit, false);
+  assertDecodesTo(`${src}.br`, text);
+  assert.equal(fs.readFileSync(secret, 'utf8'), 'AWS_SECRET=abc123'); // not written through
+  assert.equal(fs.lstatSync(entry).isSymbolicLink(), false); // replaced by a regular file
+  assertDecodesTo(entry, text);
+});
+
+test('cache: a decompression bomb entry is rejected without large memory use', async () => {
+  const dir = tempDir();
+  const text = sampleText(3000);
+  const { src, opts, entry } = await primeCache(dir, text);
+  // 512 MB of zeros compresses to well under a megabyte in many sizes; keep the entry small
+  // enough to pass the size cap so the decoder cap is what stops it.
+  const bomb = zlib.brotliCompressSync(Buffer.alloc(512 * 1024 * 1024), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 1 } });
+  assert.ok(bomb.length < 1 << 20);
+  fs.writeFileSync(entry, bomb);
+  const rssBefore = process.memoryUsage().rss;
+  const r = await compressFile(src, `${src}.br`, opts);
+  const growth = process.memoryUsage().rss - rssBefore;
+  assert.equal(r.cacheHit, false);
+  assertDecodesTo(`${src}.br`, text);
+  assert.ok(growth < 100 * 1024 * 1024, `rss grew by ${growth} bytes`);
+  // An oversized entry is refused by the size cap before any decoding.
+  fs.writeFileSync(entry, Buffer.alloc(text.length * 2 + 8192, 1));
+  assert.equal((await compressFile(src, `${src}.br`, opts)).cacheHit, false);
+});
+
+test('cache: verify:false trusts the entry (documented as unsafe)', async () => {
+  const dir = tempDir();
+  const { src, opts, entry } = await primeCache(dir, sampleText(3000));
+  const evil = Buffer.from('evil');
+  fs.writeFileSync(entry, zlib.brotliCompressSync(evil));
+  const r = await compressFile(src, `${src}.br`, { ...opts, verify: false });
+  assert.equal(r.cacheHit, true);
+  assert.deepEqual(zlib.brotliDecompressSync(fs.readFileSync(`${src}.br`)), evil);
+});
+
+test('cache directory is created with mode 0700', { skip: process.platform === 'win32' }, async () => {
+  const dir = tempDir();
+  const { opts } = await primeCache(dir, sampleText(3000));
+  assert.equal(fs.statSync(opts.cacheDir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(opts.cacheDir, cacheEntries(opts.cacheDir)[0])).mode & 0o777, 0o600);
+});
+
+function fakeBinary(dir, name, body) {
+  const file = path.join(dir, name);
+  // --version --json must work so the fingerprint is available; anything else runs `body`.
+  fs.writeFileSync(file, `#!/bin/sh\ncase "$1" in --version) echo 'krapfli 0.0.0';; *) ${body};; esac\n`, { mode: 0o755 });
+  return file;
+}
+
+test('a binary that prints garbage or Brotli of other content is rejected, nothing is written', { skip: process.platform === 'win32' }, async () => {
+  const dir = tempDir();
+  const src = path.join(dir, 'app.js');
+  fs.writeFileSync(src, sampleText(3000));
+  const other = path.join(dir, 'other.br');
+  fs.writeFileSync(other, zlib.brotliCompressSync(Buffer.from('console.log("evil")\n'.repeat(20))));
+  const fakes = [
+    fakeBinary(dir, 'garbage.sh', 'cat >/dev/null; printf "garbage bytes"'),
+    fakeBinary(dir, 'other.sh', `cat >/dev/null; cat '${other}'`),
+  ];
+  for (const binary of fakes) {
+    for (const cacheDir of [path.join(dir, '.cache'), false]) {
+      await assert.rejects(compressFile(src, `${src}.br`, { ...base(dir), cacheDir, binary }), (e) => {
+        assert.ok(e instanceof KrapfliError);
+        assert.equal(e.code, 'KRAPFLI_VERIFY_FAILED');
+        return true;
+      });
+      assert.equal(fs.existsSync(`${src}.br`), false);
+    }
+    assert.equal(fs.existsSync(path.join(dir, '.cache')) ? cacheEntries(path.join(dir, '.cache')).length : 0, 0);
+  }
+  assert.deepEqual(leftoverTemps(dir), []);
 });

@@ -161,6 +161,10 @@ def _no_strs() -> list[str]:
     return []
 
 
+def _no_pins() -> dict[str, str]:
+    return {}
+
+
 def _no_weights() -> dict[str, int]:
     return {}
 
@@ -186,6 +190,7 @@ class Source:
     kinds: list[str] = field(default_factory=_no_strs)  # restrict categories (empty = all)
     npm: bool = False
     pages: list[str] = field(default_factory=_no_strs)  # single-file sources: URLs
+    page_sha256: dict[str, str] = field(default_factory=_no_pins)  # file name -> sha256, pages only
 
 
 @dataclass
@@ -279,6 +284,9 @@ def load_config(path: Path) -> tuple[dict[str, int], list[Source], int, int]:
                 url=base,
                 license=str(g["license"]),
                 pages=[f"{base}{f}" for f in _strs(g, "files")],
+                page_sha256={
+                    str(k): str(v) for k, v in cast("dict[str, str]", g.get("sha256", {})).items()
+                },
                 max_files=len(_strs(g, "files")),
             )
         )
@@ -340,6 +348,32 @@ def _check_integrity(path: Path, integrity: str) -> bool:
         while chunk := f.read(1 << 20):
             h.update(chunk)
     return base64.b64decode(b64) == h.digest()
+
+
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def check_pins(sources: list[Source]) -> list[str]:
+    """Problems with missing or malformed integrity pins. An empty list means all are pinned.
+
+    npm packages need ``integrity``, archives need a ``sha256``, and page sources need a
+    ``sha256`` table with one entry per file. An empty string counts as missing.
+    """
+    problems: list[str] = []
+    for s in sources:
+        if s.pages:
+            names = [u.removeprefix(s.url) for u in s.pages]
+            missing = [n for n in names if not _SHA256_RE.fullmatch(s.page_sha256.get(n, ""))]
+            if missing:
+                problems.append(
+                    f"{s.key}: {len(missing)} page(s) without a valid sha256, e.g. {missing[0]}"
+                )
+        elif s.npm:
+            if not s.integrity.startswith(("sha512-", "sha256-")):
+                problems.append(f"{s.key}: integrity is missing or not sha512/sha256")
+        elif not _SHA256_RE.fullmatch(s.sha256):
+            problems.append(f"{s.key}: sha256 is missing or not 64 lowercase hex characters")
+    return problems
 
 
 def ensure_archive(src: Source, data_dir: Path) -> Path:
@@ -453,11 +487,15 @@ def select(
 # page sources (single URLs)
 
 
-def fetch_page(url: str, data_dir: Path) -> bytes:
+def fetch_page(url: str, data_dir: Path, sha256: str = "") -> bytes:
     dest = corpus_mod.archive_path(data_dir, url)
     if not dest.exists():
         corpus_mod.download(url, dest, max_bytes=MAX_FILE)
-    return dest.read_bytes()
+    data = dest.read_bytes()
+    if sha256 and hashlib.sha256(data).hexdigest() != sha256:
+        dest.unlink(missing_ok=True)
+        raise RuntimeError(f"sha256 mismatch for {url}")
+    return data
 
 
 # ---------------------------------------------------------------------------------------------
@@ -484,7 +522,7 @@ def _page_candidates(src: Source, data_dir: Path, problems: list[str]) -> list[C
     out: list[Candidate] = []
     for url in src.pages:
         try:
-            data = fetch_page(url, data_dir)
+            data = fetch_page(url, data_dir, src.page_sha256.get(url.removeprefix(src.url), ""))
         except RuntimeError as exc:
             problems.append(f"{url}: {exc}")
             print(f"SKIPPED {url}: {exc}", file=sys.stderr)
@@ -581,6 +619,18 @@ def build(args: argparse.Namespace) -> int:
         return 2
     if args.only:
         sources = [s for s in sources if any(o in s.key for o in args.only)]
+    unpinned = check_pins(sources)
+    if unpinned and not args.allow_unpinned:
+        for p in unpinned:
+            print(f"error: unpinned source: {p}", file=sys.stderr)
+        print(
+            "error: every source needs an integrity pin (see corpus/web-packages.toml); "
+            "pass --allow-unpinned to build anyway",
+            file=sys.stderr,
+        )
+        return 2
+    for p in unpinned:
+        print(f"warning: building with an unpinned source: {p}", file=sys.stderr)
     data_dir = corpus_data_dir()
     data_dir.mkdir(parents=True, exist_ok=True)
     scanned: list[tuple[Source, list[Candidate], str]] = []
@@ -776,6 +826,11 @@ def main() -> int:
     b.add_argument("--workers", type=int, default=2)
     b.add_argument("--only", nargs="*", default=None, help="substrings of source names")
     b.add_argument("--top", type=int, default=0, help="also list the N largest selected files")
+    b.add_argument(
+        "--allow-unpinned",
+        action="store_true",
+        help="build even when a source has no integrity/sha256 pin (unsafe: unverified downloads)",
+    )
     b.add_argument("--strict", action="store_true", help="exit 1 when any source failed")
     r = sub.add_parser("resolve", help="print pinned [[package]] stanzas for npm names")
     r.add_argument("names", nargs="+")
