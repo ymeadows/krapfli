@@ -255,3 +255,64 @@ fn decode_distance(
     let d = base.checked_add(shifted).ok_or(Error::InvalidDistance)?;
     Ok((d, DistSymbol::Explicit))
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
+#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+    use crate::parse::header::UNBOUNDED_BLOCK;
+
+    fn single_type(first_len: u32) -> SplitState {
+        SplitState::new(CategoryHeader {
+            num_types: 1,
+            codes: None,
+            decoders: None,
+            first_len,
+        })
+    }
+
+    /// Regression for CVE-2026-111497 (upstream commit b418fa8).
+    ///
+    /// A single-type category counts down from `UNBOUNDED_BLOCK` (2^24), the
+    /// largest meta-block length. Each literal, command, and explicit distance
+    /// decrements the counter, and a meta-block of at most 2^24 bytes holds at
+    /// most 2^24 literals (insert length is checked against the remaining
+    /// length before any literal is decoded, see `decode_body`), at most one
+    /// command per output byte, and at most one distance per command. So a
+    /// real stream cannot exhaust the counter and then ask for another symbol.
+    /// If it ever did, `switch` must report a permanent `BlockSwitch` format
+    /// error. It must never read from the (empty) reader, because that would
+    /// surface as `Truncated` ("need more input"), the upstream bug.
+    #[test]
+    fn exhausted_single_type_counter_is_block_switch_not_truncated() {
+        let mut budget = Budget::new(usize::MAX);
+        // An empty reader: any attempt to read would yield `Error::Truncated`.
+        let mut r = BitReader::new(&[]);
+        let mut s = single_type(UNBOUNDED_BLOCK);
+        for _ in 0..UNBOUNDED_BLOCK {
+            assert_eq!(s.next(&mut r, &mut budget), Ok(0));
+        }
+        // The 2^24 + 1st symbol would need a block switch.
+        assert_eq!(s.next(&mut r, &mut budget), Err(Error::BlockSwitch));
+        // And the error is permanent: asking again gives the same answer.
+        assert_eq!(s.next(&mut r, &mut budget), Err(Error::BlockSwitch));
+    }
+
+    /// The guard does not depend on the sentinel value: a single-type category
+    /// with a counter of 1 fails on its second symbol.
+    #[test]
+    fn single_type_switch_is_block_switch_for_any_counter() {
+        let mut budget = Budget::new(usize::MAX);
+        let mut r = BitReader::new(&[]);
+        let mut s = single_type(1);
+        assert_eq!(s.next(&mut r, &mut budget), Ok(0));
+        assert_eq!(s.next(&mut r, &mut budget), Err(Error::BlockSwitch));
+        let mut s = single_type(0);
+        assert_eq!(s.next(&mut r, &mut budget), Err(Error::BlockSwitch));
+    }
+}
