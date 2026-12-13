@@ -81,8 +81,9 @@ The summary has `files` (written), `considered`, `skipped`, `bytesBefore`, `byte
 
 ## Behavior and safety
 
-- **Cache.** The key is the SHA-256 of the input bytes plus the output of `krapfli --version`
-  plus the effort. Thread count is not part of the key because krapfli output does not depend on it.
+- **Cache.** The key is the SHA-256 of the input bytes plus the `encoder_fingerprint` reported by
+  `krapfli --version --json` plus the effort. The fingerprint changes whenever krapfli's output
+  may change, not only on releases. Thread count is not part of the key because krapfli output does not depend on it.
   Entries are written atomically. A read-only or missing cache directory never fails a build.
 - **Only smaller.** A `.br` is written only when it is smaller than the input. If it would not be, no
   file is written and a stale `file.br` from an earlier build is removed.
