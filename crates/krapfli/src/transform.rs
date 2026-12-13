@@ -324,4 +324,19 @@ mod tests {
             &[b'A', b'B', b'C', 0xE5]
         );
     }
+
+    #[test]
+    fn two_byte_lead_starts_at_0xc0() {
+        // 0xC0 is the lowest two-byte lead: it flips the continuation byte and not itself.
+        assert_eq!(
+            apply(&[0xC0, b'a'], 9).unwrap().bytes(),
+            &[0xC0, b'A']
+        );
+        assert_eq!(
+            apply(&[0xC0, b'a', b'b'], 44).unwrap().bytes(),
+            &[0xC0, b'A', b'B']
+        );
+        // 0xBF is a lone continuation byte and is stepped over without a change.
+        assert_eq!(apply(&[0xBF, b'a'], 9).unwrap().bytes(), &[0xBF, b'a']);
+    }
 }

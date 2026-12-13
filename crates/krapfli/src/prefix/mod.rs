@@ -171,6 +171,8 @@ mod tests {
         }
         assert_eq!(reverse_bits(0b1, 0), 0);
         assert_eq!(reverse_bits(0b1, 17), 0);
+        assert_eq!(reverse_bits(0b1, 16), 0x8000);
+        assert_eq!(reverse_bits(0xABCD, 16), 0xB3D5);
         assert_eq!(reverse_bits(0b001, 3), 0b100);
         assert_eq!(canonical_codes(&[0, 16]), vec![0, 0]);
     }
