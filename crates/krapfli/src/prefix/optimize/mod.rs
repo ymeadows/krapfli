@@ -319,4 +319,85 @@ mod tests {
             EXACT_UNITS_PER_LENGTH + EXACT_UNITS_FIXED
         );
     }
+
+    fn lengths_checksum(code: &PrefixCode) -> u64 {
+        match code {
+            PrefixCode::Single(s) => u64::from(*s),
+            PrefixCode::Lengths(l) => l.iter().enumerate().fold(0u64, |a, (i, &x)| {
+                a.wrapping_mul(31)
+                    .wrapping_add((i as u64 + 1) * u64::from(x))
+            }),
+        }
+    }
+
+    /// `(alphabet, case, work limit, exact total, work spent, lengths checksum)` of
+    /// [`search_code_within`] on pseudo-random histograms. The totals include the effect of every
+    /// seed, local search move, and work charge, so this pins the whole search.
+    const SEARCH_PINS: [(usize, u64, u64, u64, u64, u64); 24] = [
+        (26, 0, u64::MAX, 5024, 82416, 5868503088761134549),
+        (26, 0, 6000, 5035, 6000, 4177585723516120807),
+        (26, 0, 30000, 5024, 30000, 5868503088761134549),
+        (26, 1, u64::MAX, 4265, 95431, 18252275391994248891),
+        (26, 1, 6000, 4276, 6000, 8244636968761736530),
+        (26, 1, 30000, 4265, 30000, 18252275391994248891),
+        (64, 0, u64::MAX, 18727, 163886, 16358545530231666340),
+        (64, 0, 6000, 18727, 6000, 16358545530231666340),
+        (64, 0, 30000, 18727, 30000, 16358545530231666340),
+        (64, 1, u64::MAX, 13568, 172644, 9671301985080423595),
+        (64, 1, 6000, 13581, 6000, 10319560564501080091),
+        (64, 1, 30000, 13569, 30000, 15805754068040170463),
+        (256, 0, u64::MAX, 86493, 490421, 5385789282287780232),
+        (256, 0, 6000, 86530, 6000, 15576833998795246670),
+        (256, 0, 30000, 86493, 30000, 5385789282287780232),
+        (256, 1, u64::MAX, 78910, 907844, 5738948940083998814),
+        (256, 1, 6000, 78945, 6000, 16604524261721446712),
+        (256, 1, 30000, 78917, 30000, 8635207385615126638),
+        (704, 0, u64::MAX, 309264, 1092357, 18282731729067329295),
+        (704, 0, 6000, 309329, 6000, 4852136514881855704),
+        (704, 0, 30000, 309329, 30000, 4852136514881855704),
+        (704, 1, u64::MAX, 364178, 1888766, 3986502662159420660),
+        (704, 1, 6000, 364261, 6000, 5403146766776692426),
+        (704, 1, 30000, 364261, 30000, 5403146766776692426),
+    ];
+
+    #[test]
+    fn search_results_and_work_are_pinned() {
+        for (alphabet, case, limit, total, spent, checksum) in SEARCH_PINS {
+            let mut seed = 1000 + case * 7 + alphabet as u64;
+            let hist = random_hist(alphabet, &mut seed);
+            let a = alphabet as u32;
+            let mut work = Work::new(limit);
+            let found = search_code_within(&hist, a, &mut work).unwrap();
+            let label = format!("alphabet {alphabet} case {case} limit {limit}");
+            assert_eq!(exact_total(&hist, &found, a), Some(total), "{label}");
+            assert_eq!(work.spent(), spent, "{label}");
+            assert_eq!(lengths_checksum(&found), checksum, "{label}");
+        }
+    }
+
+    #[test]
+    fn search_beats_every_seed() {
+        // The result is no worse than the optimal code for any length limit, or the smoothed code.
+        let mut seed = 77u64;
+        for alphabet in [26usize, 64, 256] {
+            for _ in 0..12 {
+                let hist = random_hist(alphabet, &mut seed);
+                let a = alphabet as u32;
+                let Some(PrefixCode::Lengths(_)) = optimal_code(&hist, 15) else {
+                    continue;
+                };
+                let found = search_code(&hist, a).unwrap();
+                let total = exact_total(&hist, &found, a).unwrap();
+                for limit in 1..=15u8 {
+                    if let Some(code) = optimal_code(&hist, limit) {
+                        let seed_total = exact_total(&hist, &code, a).unwrap();
+                        assert!(total <= seed_total, "limit {limit}: {total} > {seed_total}");
+                    }
+                }
+                if let Some(code) = smooth_for_rle(&hist).and_then(|s| optimal_code(&s, 15)) {
+                    assert!(total <= exact_total(&hist, &code, a).unwrap());
+                }
+            }
+        }
+    }
 }
