@@ -141,6 +141,12 @@ pub enum RunError {
         /// The escaped output path.
         output: String,
     },
+    /// A file or directory found by `--recursive` was replaced or moved
+    /// after the walk.
+    Changed {
+        /// The escaped input path.
+        path: String,
+    },
     /// The output exists and `--force` was not given.
     OutputExists {
         /// The escaped output path.
@@ -200,6 +206,7 @@ impl RunError {
             Self::NotRegular { .. } => "not_regular_file",
             Self::IsDirectory { .. } => "is_directory",
             Self::SameFile { .. } => "same_file",
+            Self::Changed { .. } => "input_changed",
             Self::OutputExists { .. } => "output_exists",
             Self::OutputUnsafe { .. } => "output_unsafe",
             Self::InputTooLarge { .. } => "input_too_large",
@@ -240,6 +247,21 @@ fn io_hint(e: &io::Error) -> &'static str {
     }
 }
 
+impl RunError {
+    /// The messages of the errors that guard against swapped files and
+    /// outputs that would replace an input.
+    fn fmt_race(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Changed { path } => write!(
+                f,
+                "'{path}' was replaced or moved after krapfli found it (a file or directory on \
+                 its path changed); it was not compressed, so check the directory and retry"
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
 impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -270,6 +292,7 @@ impl fmt::Display for RunError {
                 f,
                 "output '{output}' is the same file as the input; choose another output name"
             ),
+            Self::Changed { .. } => self.fmt_race(f),
             Self::OutputExists { path } => {
                 write!(
                     f,

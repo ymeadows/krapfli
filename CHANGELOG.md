@@ -53,3 +53,14 @@ Security fixes are listed under a "Security" heading in plain language.
 - `--stats-json` for machine-readable statistics.
 - npm packages for build tools under `integrations/` (Node API, Vite plugin, webpack plugin),
   with guides in `docs/integrations/`.
+
+### Security
+
+- `-r` no longer follows a file or directory that is swapped for a symbolic link while a batch
+  runs. Before, a local user who could write to the tree could, during the seconds a batch ran,
+  make krapfli read a file outside the tree into a `.br` file inside it, or create (and with
+  `-f`, replace) `.br` files in another directory. Now each directory is opened relative to its
+  parent and each file relative to its directory, both must still be the ones the walk found,
+  and the `.br` file is created in that same directory. A file whose path changed during the
+  run fails with the new error code `input_changed`. Outputs named on the command line have
+  their directory resolved once, before compression starts.

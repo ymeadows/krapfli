@@ -45,6 +45,15 @@ exits with status 2 (a usage error), so a script that forgets its arguments fail
   path order. It never follows symbolic links (to files or directories), and it skips files
   whose names end in `.br` and its own temporary files (`.krapfli-*.tmp`). Hidden files are
   compressed like any other file.
+- Files found by `-r` stay safe while the tree changes under a running batch. Each directory
+  is opened relative to its parent, and each file relative to its directory, without following
+  symbolic links, and both must still be the ones the walk found (same device and inode) when
+  the file's turn comes. The `.br` file is created and moved into place in that same open
+  directory. A file or directory that was replaced, moved, or swapped for a symbolic link in
+  the meantime fails with `input_changed`; it is never followed. The directory named on the
+  command line, and files named on the command line, are opened by their path, so a symbolic
+  link given there is followed. On platforms other than Unix krapfli falls back to path-based
+  checks, which do not detect such a swap during the run.
 - `--skip-existing` skips an input whose output file already exists, reporting it as
   `skipped` with `skip_reason` `output_exists` (exit status 0 if nothing failed). The rule is
   existence only, as with `rsync --ignore-existing` and `cp -n`: modification times are not
@@ -262,6 +271,7 @@ $ krapfli --json --quiet --effort 1 app.js missing.js
 | `same_file` | file | The output would replace the input. |
 | `output_exists` | file | The output exists; pass `--force` to replace it, or `--skip-existing` to keep it. |
 | `output_unsafe` | file | The output is a symbolic link or not a regular file. |
+| `input_changed` | file | A file or directory found by `-r` was replaced or moved during the run; the file was not compressed. |
 | `input_too_large` | file | The input exceeds the size limit. |
 | `memory_limit` | file | The estimated working set exceeds `--memory-limit`. |
 | `invalid_stream` | file | `--recompress` input is not a valid, acceptable Brotli stream. |

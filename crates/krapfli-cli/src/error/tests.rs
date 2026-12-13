@@ -211,3 +211,17 @@ fn sources_and_codes() {
         (1, 2, 130, 143)
     );
 }
+
+#[test]
+fn race_and_alias_messages() {
+    let cases: Vec<(RunError, &str, &str)> = Vec::from([(
+        RunError::Changed { path: "p".into() },
+        "'p' was replaced or moved after krapfli found it (a file or directory on its path \
+             changed); it was not compressed, so check the directory and retry",
+        "input_changed",
+    )]);
+    for (error, text, code) in cases {
+        assert_eq!(error.to_string(), text);
+        assert_eq!(error.code(), code);
+    }
+}

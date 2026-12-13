@@ -14,6 +14,7 @@ fn job() -> Job {
     Job {
         input: InputSpec::Path("app.js".into()),
         target: Target::File(PathBuf::from("app.js.br")),
+        walked: None,
     }
 }
 
