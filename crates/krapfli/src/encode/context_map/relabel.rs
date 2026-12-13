@@ -77,4 +77,16 @@ mod tests {
             Some(Vec::<Vec<usize>>::new())
         );
     }
+
+    #[test]
+    fn both_candidate_orders_are_offered() {
+        // First appearance is 1, 0, 2; by decreasing use it is 2, 0, 1.
+        let map = [1u8, 0, 0, 2, 2, 2];
+        let orders = candidate_orders(&map, 3).unwrap();
+        assert_eq!(orders, vec![vec![1, 0, 2], vec![2, 0, 1]]);
+        assert_eq!(relabel(&map, &orders[1]).unwrap(), vec![2, 1, 1, 0, 0, 0]);
+        // Unused trees go last in both orders.
+        let orders = candidate_orders(&[2, 2, 0], 4).unwrap();
+        assert_eq!(orders, vec![vec![2, 0, 1, 3]]);
+    }
 }

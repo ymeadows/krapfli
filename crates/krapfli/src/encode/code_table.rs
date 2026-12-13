@@ -141,4 +141,28 @@ mod tests {
         assert_eq!(t.data_bits(&[0, 0, 0, 9]), Some(0));
         assert_eq!(t.code(), &PrefixCode::Single(3));
     }
+
+    #[test]
+    fn alphabet_and_symbol_costs() {
+        let t = CodeTable::new(PrefixCode::Single(3), 6);
+        assert_eq!(t.alphabet(), 6);
+        assert_eq!(t.symbol_costs(), vec![2, 2, 2, 0, 2, 2]);
+        // Unused symbols cost one more than the longest length.
+        let t = CodeTable::new(PrefixCode::Lengths(vec![1, 0, 2, 0, 2]), 5);
+        assert_eq!(t.alphabet(), 5);
+        assert_eq!(t.symbol_costs(), vec![1, 3, 2, 3, 2]);
+    }
+
+    #[test]
+    fn total_bits_adds_the_definition_to_the_data() {
+        let t = CodeTable::new(PrefixCode::Lengths(vec![1, 2, 2]), 3);
+        let hist = [5u32, 3, 1];
+        assert_eq!(t.data_bits(&hist), Some(5 + 6 + 2));
+        assert_eq!(t.total_bits(&hist), 13 + t.encoding_bits());
+        assert!(t.encoding_bits() > 0);
+        // A symbol outside the code cannot be coded at all.
+        let gap = CodeTable::new(PrefixCode::Lengths(vec![1, 0, 1]), 3);
+        assert_eq!(gap.total_bits(&[1, 1, 1]), u64::MAX);
+        assert_eq!(gap.total_bits(&[1, 0, 1]), 2 + gap.encoding_bits());
+    }
 }
