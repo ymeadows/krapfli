@@ -141,6 +141,11 @@ pub enum RunError {
         /// The escaped output path.
         output: String,
     },
+    /// The output would replace another input of the same run.
+    OtherInput {
+        /// The escaped output path.
+        output: String,
+    },
     /// A file or directory found by `--recursive` was replaced or moved
     /// after the walk.
     Changed {
@@ -205,7 +210,7 @@ impl RunError {
             },
             Self::NotRegular { .. } => "not_regular_file",
             Self::IsDirectory { .. } => "is_directory",
-            Self::SameFile { .. } => "same_file",
+            Self::SameFile { .. } | Self::OtherInput { .. } => "same_file",
             Self::Changed { .. } => "input_changed",
             Self::OutputExists { .. } => "output_exists",
             Self::OutputUnsafe { .. } => "output_unsafe",
@@ -252,6 +257,11 @@ impl RunError {
     /// outputs that would replace an input.
     fn fmt_race(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::OtherInput { output } => write!(
+                f,
+                "output '{output}' is another input of this run; krapfli never replaces an input, \
+                 so choose another output name or leave that file out"
+            ),
             Self::Changed { path } => write!(
                 f,
                 "'{path}' was replaced or moved after krapfli found it (a file or directory on \
@@ -292,7 +302,7 @@ impl fmt::Display for RunError {
                 f,
                 "output '{output}' is the same file as the input; choose another output name"
             ),
-            Self::Changed { .. } => self.fmt_race(f),
+            Self::OtherInput { .. } | Self::Changed { .. } => self.fmt_race(f),
             Self::OutputExists { path } => {
                 write!(
                     f,

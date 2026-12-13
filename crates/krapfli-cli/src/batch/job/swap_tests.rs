@@ -48,6 +48,7 @@ fn planned(root: &Path, extra: &[&str]) -> (Shared, Vec<Job>) {
     args.push(root.as_os_str());
     let opts = options(&args);
     let plan = plan::plan(&opts);
+    let inputs = plan::input_set(&plan, None);
     let jobs = plan
         .into_iter()
         .map(|p| match p {
@@ -60,6 +61,7 @@ fn planned(root: &Path, extra: &[&str]) -> (Shared, Vec<Job>) {
         threads: 1,
         budget: Budget::new(None),
         stdin_id: None,
+        inputs: Arc::new(inputs),
         stdin_data: Mutex::new(None),
     };
     (shared, jobs)

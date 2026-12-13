@@ -103,8 +103,9 @@ pub fn existing_kind(dest: &Dest) -> Result<Option<Kind>, RunError> {
 ///
 /// # Errors
 ///
-/// Returns an error if the destination is this job's input, is a symbolic
-/// link or a non-regular file, or exists without `--force`.
+/// Returns an error if the destination is this job's input or any other
+/// input of the run, is a symbolic link or a non-regular file, or exists
+/// without `--force`.
 pub fn check_output(dest: &Dest, guard: &OutputGuard) -> Result<(), RunError> {
     if let Some(info) = dest.inspect()? {
         check_existing(info, &dest.shown, guard)?;
@@ -151,6 +152,11 @@ fn check_existing(info: Info, shown: &str, guard: &OutputGuard) -> Result<(), Ru
     }
     if guard.input_id.is_some_and(|id| id.is_same_file(info.id)) {
         return Err(RunError::SameFile {
+            output: shown.to_string(),
+        });
+    }
+    if guard.inputs.contains(info.id) {
+        return Err(RunError::OtherInput {
             output: shown.to_string(),
         });
     }

@@ -118,3 +118,33 @@ fn standard_input_to_a_file_is_private() {
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert_eq!(mode(&output), 0o600);
 }
+
+#[test]
+fn an_output_never_replaces_another_input_of_the_run() {
+    let dir = Scratch::new();
+    let a = dir.file("a", &text());
+    let a_br = dir.file("a.br", b"another input, not an output");
+    let out = run(&[OsStr::new("-f"), os(&a), os(&a_br)], None, None);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("another input of this run"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(fs::read(&a_br).unwrap(), b"another input, not an output");
+    // The other input itself was still compressed.
+    assert!(dir.0.join("a.br.br").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_output_never_replaces_a_hard_link_to_another_input() {
+    let dir = Scratch::new();
+    let a = dir.file("a", &text());
+    let b = dir.file("b", b"keep me");
+    fs::hard_link(&b, dir.0.join("a.br")).unwrap();
+    let out = run(&[OsStr::new("-f"), os(&a), os(&b)], None, None);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert_eq!(fs::read(&b).unwrap(), b"keep me");
+    assert_eq!(fs::read(dir.0.join("a.br")).unwrap(), b"keep me");
+}

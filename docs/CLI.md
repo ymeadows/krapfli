@@ -36,8 +36,10 @@ exits with status 2 (a usage error), so a script that forgets its arguments fail
 ## How inputs and outputs work
 
 - Each `INPUT` is compressed to `INPUT.br` next to it. An existing output is never replaced
-  without `--force`, and the input itself is never replaced, even with `--force` (including
-  through hard links, symbolic links, or a different spelling of the same path).
+  without `--force`, and no input of the run is ever replaced, even with `--force` (including
+  through hard links, symbolic links, or a different spelling of the same path). For example,
+  `krapfli -f a a.br` compresses `a.br` to `a.br.br` but refuses to write `a.br` for `a`,
+  because `a.br` is an input too (`same_file`).
 - `-o FILE` and `-c` (standard output) need exactly one input.
 - `INPUT` `-` reads standard input and, unless `-o` is given, writes standard output. It must be
   the only input. krapfli refuses to write compressed data to a terminal.
@@ -274,7 +276,7 @@ $ krapfli --json --quiet --effort 1 app.js missing.js
 | `io_error` | file | Another I/O failure. |
 | `not_regular_file` | file | The input is a device, socket, or similar. |
 | `is_directory` | file | A directory was given without `-r`. |
-| `same_file` | file | The output would replace the input. |
+| `same_file` | file | The output would replace the input or another input of the run. |
 | `output_exists` | file | The output exists; pass `--force` to replace it, or `--skip-existing` to keep it. |
 | `output_unsafe` | file | The output is a symbolic link or not a regular file. |
 | `input_changed` | file | A file or directory found by `-r` was replaced or moved during the run; the file was not compressed. |

@@ -214,12 +214,20 @@ fn sources_and_codes() {
 
 #[test]
 fn race_and_alias_messages() {
-    let cases: Vec<(RunError, &str, &str)> = Vec::from([(
-        RunError::Changed { path: "p".into() },
-        "'p' was replaced or moved after krapfli found it (a file or directory on its path \
+    let cases: Vec<(RunError, &str, &str)> = Vec::from([
+        (
+            RunError::OtherInput { output: "o".into() },
+            "output 'o' is another input of this run; krapfli never replaces an input, so choose \
+             another output name or leave that file out",
+            "same_file",
+        ),
+        (
+            RunError::Changed { path: "p".into() },
+            "'p' was replaced or moved after krapfli found it (a file or directory on its path \
              changed); it was not compressed, so check the directory and retry",
-        "input_changed",
-    )]);
+            "input_changed",
+        ),
+    ]);
     for (error, text, code) in cases {
         assert_eq!(error.to_string(), text);
         assert_eq!(error.code(), code);

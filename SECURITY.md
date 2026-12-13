@@ -98,7 +98,7 @@ Output correctness
 
 File handling
 
-- The input is never overwritten. Output is written to a temporary file in the destination directory and renamed into place. Input and output that name the same file (by device and inode, including through links) are refused.
+- The input is never overwritten. Output is written to a temporary file in the destination directory and renamed into place. An output that is any input of the run (by device and inode, including through links) is refused.
 - With `--recursive`, every directory is opened relative to its parent and every file relative to its directory without following symbolic links, each is checked against the device and inode the walk saw, and the output is created and committed in the same open directory. A file or directory swapped during a run (for example for a symbolic link) makes that file fail; it never redirects a read or a write outside the tree. This holds on Unix; other platforms use path-based checks.
 - Untrusted bytes (file names, error text derived from stream contents) are escaped before being printed, so they cannot inject terminal control sequences. Stream contents are never echoed.
 - Special and unbounded inputs (for example `/dev/zero`) are subject to a maximum input size.

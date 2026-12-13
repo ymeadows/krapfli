@@ -26,7 +26,7 @@ fn temporary_files_are_private_and_outputs_get_the_input_mode() {
     assert_eq!(mode, 0o640);
     // Standard input has no mode: the output is private.
     let stdin = InputData::from_stdin(Vec::new(), None);
-    let guard = OutputGuard::new(&stdin, false);
+    let guard = OutputGuard::new(&stdin, Arc::default(), false);
     let private = dir.join("private.br");
     write_atomic(&dest(&private), b"packed", &guard).unwrap();
     let mode = fs::metadata(&private).unwrap().permissions().mode() & 0o777;

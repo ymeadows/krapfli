@@ -26,6 +26,7 @@ use crate::args::InputSpec;
 use crate::checked;
 use crate::error::RunError;
 use crate::escape::escape_os;
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -116,6 +117,35 @@ pub struct Info {
     pub gid: Option<u32>,
 }
 
+/// The identities of every input file of a run, collected at planning, so
+/// no output of the run can replace any of them.
+#[derive(Debug, Default)]
+pub struct InputSet {
+    ids: HashSet<(u64, u64)>,
+}
+
+impl InputSet {
+    /// Adds an input (unknown identities are ignored).
+    pub fn insert(&mut self, id: FileId) {
+        if let Some(key) = id.key {
+            self.ids.insert(key);
+        }
+    }
+
+    /// Whether `id` is one of the inputs.
+    #[must_use]
+    pub fn contains(&self, id: FileId) -> bool {
+        id.key.is_some_and(|key| self.ids.contains(&key))
+    }
+}
+
+/// Identity of the regular file at `path` (following symbolic links), if it is one.
+#[must_use]
+pub fn path_id(path: &Path) -> Option<FileId> {
+    let info = sys::info_of(&fs::metadata(path).ok()?);
+    (info.kind == Kind::File).then_some(info.id)
+}
+
 /// Identity of the regular file that an open standard stream refers to.
 #[cfg(unix)]
 fn stream_id(fd: std::os::fd::BorrowedFd<'_>) -> Option<FileId> {
@@ -175,9 +205,11 @@ impl InputData {
     }
 }
 
-/// Facts about the input that an output must never collide with.
+/// Facts about the inputs that an output must never collide with.
 #[derive(Debug, Clone)]
 pub struct OutputGuard {
+    /// Identities of every input of the run.
+    pub inputs: Arc<InputSet>,
     /// Identity of this job's input file.
     pub input_id: Option<FileId>,
     /// Path of this job's input file.
@@ -193,8 +225,9 @@ pub struct OutputGuard {
 impl OutputGuard {
     /// Builds a guard from the input that was read.
     #[must_use]
-    pub fn new(input: &InputData, force: bool) -> Self {
+    pub fn new(input: &InputData, inputs: Arc<InputSet>, force: bool) -> Self {
         Self {
+            inputs,
             input_id: input.id,
             input_path: input.path.clone(),
             mode: input.mode,

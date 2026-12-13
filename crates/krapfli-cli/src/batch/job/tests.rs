@@ -44,6 +44,7 @@ fn shared(args: &[&str], stdin: Option<Vec<u8>>) -> Shared {
         threads: 1,
         budget: Budget::new(None),
         stdin_id: None,
+        inputs: Arc::default(),
         stdin_data: Mutex::new(stdin.map(Ok)),
     }
 }
