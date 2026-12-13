@@ -1,0 +1,85 @@
+# esbuild, package scripts, and shell recipes
+
+esbuild has no post-build plugin hook that sees the final directory, and many projects build with a
+script. For all of these, run a post-build step on the output directory.
+
+## `krapfli-dir` as a post-build step
+
+```json
+{
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --outdir=dist && krapfli-dir dist --effort 5"
+  }
+}
+```
+
+Or from a script, with the Node API:
+
+```js
+import * as esbuild from 'esbuild';
+import { compressDirectory, formatSummary } from 'krapfli';
+
+await esbuild.build({ entryPoints: ['src/main.js'], bundle: true, minify: true, outdir: 'dist' });
+console.log(formatSummary(await compressDirectory('dist', { effort: 5 })));
+```
+
+`krapfli-dir` takes the options in [integrations/node/README.md](../../integrations/node/README.md).
+It exits 1 on failure, so `&&` chains stop the build.
+
+## Plain shell recipes
+
+krapfli takes one input per invocation. These recipes use `-print0` and `xargs -0` so file names
+with spaces, quotes, or newlines are handled safely. `find` prints paths that start with the directory
+you gave it (for example `dist/-x.js`), and the recipes also pass `--` before the input, so a name
+that begins with a dash is never read as an option.
+
+Sequential:
+
+```sh
+find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' -o -name '*.wasm' \) \
+  -size +1023c -print0 |
+  xargs -0 -n 1 sh -c 'krapfli --effort 5 --threads 1 -f -o "$1.br" -- "$1"' sh
+```
+
+Parallel, four processes at a time (`-P`). Keep `--threads 1` so the processes do not oversubscribe the machine:
+
+```sh
+find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' -o -name '*.wasm' \) \
+  -size +1023c -print0 |
+  xargs -0 -n 1 -P 4 sh -c 'krapfli --effort 5 --threads 1 -f -o "$1.br" -- "$1"' sh
+```
+
+The file name is passed as `$1` and always quoted, never spliced into the command string. Give
+`find` a directory path such as `dist` or `./dist`.
+
+Notes on these recipes:
+
+- They do not cache, so every run recompresses everything. Use `krapfli-dir` when you want a cache.
+- They write `.br` even when it would not be smaller than the original. krapfli never exceeds
+  `brotli -q 11`, but a tiny or already-compressed file can still end up larger than its input.
+  Check sizes if that matters, or use `krapfli-dir`.
+- `-f` replaces an existing `.br`. krapfli never replaces its input.
+
+## Makefile
+
+```make
+ASSETS := $(shell find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' \) -size +1023c)
+BR := $(ASSETS:=.br)
+
+dist/%.br: dist/%
+	krapfli --effort 5 --threads 1 -f -o $@ -- $<
+
+compress: $(BR)
+```
+
+Run it with `make -j4 compress`. Make is incremental: it only recompresses files that changed
+since their `.br` was written. This recipe does not handle file names with spaces, because Make
+does not. Use `krapfli-dir` or the `xargs -0` recipe for those.
+
+## Rust, Go, or Python builds
+
+Anything that can run a command can run `krapfli` directly. For a one-off file:
+
+```sh
+krapfli --effort 5 -o dist/app.wasm.br dist/app.wasm
+```

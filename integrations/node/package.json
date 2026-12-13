@@ -1,0 +1,34 @@
+{
+  "name": "krapfli",
+  "version": "0.1.0",
+  "description": "Precompress build output with the krapfli Brotli encoder: caching, bounded concurrency, safe file handling.",
+  "keywords": ["brotli", "compression", "krapfli", "precompress", "build"],
+  "license": "MIT",
+  "author": "Y Meadows",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ymeadows/krapfli.git",
+    "directory": "integrations/node"
+  },
+  "homepage": "https://github.com/ymeadows/krapfli/tree/main/integrations/node#readme",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "krapfli-dir": "./bin/krapfli-dir.js"
+  },
+  "files": ["index.js", "index.d.ts", "bin", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  }
+}
