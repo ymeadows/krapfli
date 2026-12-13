@@ -122,7 +122,10 @@ pub(crate) trait Lanes<const N: usize>: Copy {
 macro_rules! vector {
     ($name:ident, $lane:ty, $n:literal, $add:expr, $sub:expr, $eq:expr) => {
         #[doc = concat!("`", stringify!($n), "` lanes of `", stringify!($lane), "`.")]
-        #[allow(non_camel_case_types)]
+        #[allow(
+            non_camel_case_types,
+            reason = "keeps the lane type names of fearless_simd (u8x16 and so on)"
+        )]
         #[derive(Clone, Copy, Debug)]
         pub(crate) struct $name<S> {
             lanes: [$lane; $n],
