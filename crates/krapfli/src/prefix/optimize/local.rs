@@ -446,3 +446,6 @@ impl<'a, 'w> Search<'a, 'w> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
