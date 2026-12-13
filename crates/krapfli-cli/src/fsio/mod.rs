@@ -163,11 +163,28 @@ pub fn stdin_id() -> Option<FileId> {
     stream_id(io::stdin().as_fd())
 }
 
+/// Identity of the regular file that standard output is redirected to, if
+/// any (`None` for a pipe or a terminal).
+#[cfg(unix)]
+#[must_use]
+pub fn stdout_id() -> Option<FileId> {
+    use std::os::fd::AsFd;
+    stream_id(io::stdout().as_fd())
+}
+
 /// Identity of the regular file that standard input is redirected from;
 /// unknown on this platform.
 #[cfg(not(unix))]
 #[must_use]
 pub fn stdin_id() -> Option<FileId> {
+    None
+}
+
+/// Identity of the regular file that standard output is redirected to;
+/// unknown on this platform.
+#[cfg(not(unix))]
+#[must_use]
+pub fn stdout_id() -> Option<FileId> {
     None
 }
 

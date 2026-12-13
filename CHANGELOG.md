@@ -72,3 +72,6 @@ Security fixes are listed under a "Security" heading in plain language.
 - With `-f`, an output could replace another input of the same run (`krapfli -f a a.br`
   replaced the input `a.br` with the compressed `a`). Every input's identity is now collected
   before any work starts, and an output that is any input is refused with `same_file`.
+- `krapfli -c a.txt >> a.txt` appended compressed data to its own input, because only standard
+  input's identity was checked. Standard output redirected to any input file is now refused
+  before any work starts, as `cat` does.

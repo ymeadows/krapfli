@@ -148,3 +148,47 @@ fn an_output_never_replaces_a_hard_link_to_another_input() {
     assert_eq!(fs::read(&b).unwrap(), b"keep me");
     assert_eq!(fs::read(dir.0.join("a.br")).unwrap(), b"keep me");
 }
+
+fn append(path: &Path) -> fs::File {
+    fs::OpenOptions::new().append(true).open(path).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn standard_output_redirected_to_an_input_is_refused() {
+    let dir = Scratch::new();
+    let a = dir.file("a.txt", &text());
+    // krapfli -c a.txt >> a.txt
+    let out = run(&[OsStr::new("-c"), os(&a)], None, Some(append(&a)));
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("standard output is the input file"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(fs::read(&a).unwrap(), text());
+    // krapfli -c - < a.txt >> a.txt
+    let stdin = fs::File::open(&a).unwrap();
+    let out = run(
+        &[OsStr::new("-c"), OsStr::new("-")],
+        Some(stdin),
+        Some(append(&a)),
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert_eq!(fs::read(&a).unwrap(), text());
+    // --json records would land in the input too: refused, and no record is written.
+    let b = dir.file("b.txt", &text());
+    let out = run(
+        &[OsStr::new("--json"), os(&b), os(&a)],
+        None,
+        Some(append(&a)),
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert_eq!(fs::read(&a).unwrap(), text());
+    assert!(!dir.0.join("b.txt.br").exists());
+    // Standard output to an unrelated file is fine.
+    let log = dir.file("log.br", b"");
+    let out = run(&[OsStr::new("-c"), os(&a)], None, Some(append(&log)));
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_ne!(fs::read(&log).unwrap().len(), 0);
+}
