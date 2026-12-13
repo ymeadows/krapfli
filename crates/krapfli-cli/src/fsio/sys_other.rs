@@ -88,6 +88,10 @@ impl Dir {
     }
 
     /// No atomic no-replace rename here.
+    #[expect(
+        clippy::unused_self,
+        reason = "same interface as the Unix version, which renames relative to its descriptor"
+    )]
     pub fn rename_noreplace(&self, _from: &OsStr, _to: &OsStr) -> io::Result<()> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
@@ -98,6 +102,10 @@ impl Dir {
     }
 
     /// Nothing to flush on this platform.
+    #[expect(
+        clippy::unused_self,
+        reason = "same interface as the Unix version, which syncs its descriptor"
+    )]
     pub fn sync(&self) {}
 
     /// The path of `name` in this directory.
@@ -112,6 +120,10 @@ pub(super) fn open_input_path(path: &Path) -> io::Result<File> {
 }
 
 /// Permission bits are not set on this platform.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "same interface as the Unix version, which can fail"
+)]
 pub(super) fn set_mode(_file: &File, _mode: u32, _group: Option<u32>) -> io::Result<()> {
     Ok(())
 }
