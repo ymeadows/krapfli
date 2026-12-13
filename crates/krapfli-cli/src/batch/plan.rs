@@ -59,6 +59,26 @@ impl Job {
         }
     }
 
+    /// The input name's raw bytes in base64, only when the name is not valid
+    /// UTF-8 (`json_input` then holds a lossy form of it).
+    #[must_use]
+    pub fn json_input_b64(&self) -> Option<String> {
+        match &self.input {
+            InputSpec::Stdin => None,
+            InputSpec::Path(p) => raw_b64(p),
+        }
+    }
+
+    /// The output name's raw bytes in base64, only when the name is not
+    /// valid UTF-8.
+    #[must_use]
+    pub fn json_output_b64(&self) -> Option<String> {
+        match &self.target {
+            Target::Stdout => None,
+            Target::File(p) => raw_b64(p.as_os_str()),
+        }
+    }
+
     /// The output name for JSON (`-` for standard output).
     #[must_use]
     pub fn json_output(&self) -> String {
@@ -66,6 +86,23 @@ impl Job {
             Target::Stdout => "-".to_string(),
             Target::File(p) => p.to_string_lossy().into_owned(),
         }
+    }
+}
+
+/// The bytes of a name that is not valid UTF-8, in base64. Only Unix names
+/// are plain bytes; elsewhere this is always `None`.
+fn raw_b64(name: &OsStr) -> Option<String> {
+    if name.to_str().is_some() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        Some(crate::json::base64(name.as_bytes()))
+    }
+    #[cfg(not(unix))]
+    {
+        None
     }
 }
 

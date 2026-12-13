@@ -192,3 +192,22 @@ fn standard_output_redirected_to_an_input_is_refused() {
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert_ne!(fs::read(&log).unwrap().len(), 0);
 }
+
+/// Linux file systems accept any bytes in a name (macOS ones require UTF-8),
+/// so this runs only there.
+#[cfg(target_os = "linux")]
+#[test]
+fn json_records_carry_names_that_are_not_utf8_in_base64() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = Scratch::new();
+    let input = dir.0.join(OsStr::from_bytes(b"caf\xe9.txt"));
+    fs::write(&input, text()).unwrap();
+    let out = run(&[OsStr::new("--json"), os(&input)], None, None);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let first = String::from_utf8(out.stdout).unwrap();
+    let first = first.lines().next().unwrap().to_string();
+    assert!(first.contains("caf\u{fffd}.txt\""), "{first}");
+    assert!(first.contains("\"input_path_b64\":\""), "{first}");
+    assert!(first.contains("\"output_path_b64\":\""), "{first}");
+    assert!(fs::exists(dir.0.join(OsStr::from_bytes(b"caf\xe9.txt.br"))).unwrap());
+}

@@ -32,6 +32,8 @@
         "type": { "const": "file" },
         "input": { "type": "string", "description": "Input path as given or found by -r; '-' for standard input." },
         "output": { "type": "string", "description": "Output path; '-' for standard output." },
+        "input_path_b64": { "type": "string", "description": "Present only when the input name is not valid UTF-8 (Unix): its exact bytes in standard base64. 'input' then holds a lossy form with U+FFFD." },
+        "output_path_b64": { "type": "string", "description": "Present only when the output name is not valid UTF-8 (Unix): its exact bytes in standard base64." },
         "status": { "enum": ["written", "skipped", "failed", "planned"] },
         "skip_reason": { "type": ["string", "null"], "enum": ["not_smaller", "below_min_size", "output_exists", null] },
         "input_bytes": { "type": ["integer", "null"], "minimum": 0 },

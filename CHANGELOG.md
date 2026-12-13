@@ -86,3 +86,7 @@ Security fixes are listed under a "Security" heading in plain language.
   SIGTERM: temporary files are removed and the exit status is 129. If the thread that handles
   signals cannot start, the first signal now ends the process at once instead of being
   ignored.
+- In `--json` output, a file name that is not valid UTF-8 was shown only in a lossy form, so two
+  different files could get identical records. Such records now also carry the exact name bytes
+  in base64 (`input_path_b64`, `output_path_b64`). The fields are absent for UTF-8 names, so
+  existing consumers see no change.
