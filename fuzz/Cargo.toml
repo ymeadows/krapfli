@@ -11,6 +11,9 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 krapfli = { path = "../crates/krapfli" }
+krapfli-seed = { path = "../crates/krapfli-seed" }
+# The C encoder, as the oracle for seed_diff.
+krapfli-cref = { path = "../crates/krapfli-cref" }
 
 [build-dependencies]
 cc = "1"
@@ -55,6 +58,13 @@ bench = false
 [[bin]]
 name = "ir_build"
 path = "fuzz_targets/ir_build.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "seed_diff"
+path = "fuzz_targets/seed_diff.rs"
 test = false
 doc = false
 bench = false

@@ -351,7 +351,7 @@ fn derived_seeds_run_even_past_the_deadline_and_are_flagged() {
     let result = run(&cfg).unwrap();
     assert!(result.reports[0].seed_bytes.is_some());
     assert!(!result.reports[0].derived);
-    #[cfg(feature = "cref")]
+    #[cfg(feature = "seed")]
     {
         assert!(result.reports[1].derived);
         assert_eq!(result.reports[1].status, Status::Verified);

@@ -3,7 +3,9 @@
 //! Parse a seed stream, mutate the IR with fuzzer bytes, then check that
 //! serialize, interpret, and meta_block_cost never panic, and that whenever
 //! serialize succeeds the stream decodes (both decoders) to interpret's output.
-use krapfli::ir::{BlockSplit, Command, CompressedMetaBlock, DistSymbol, MetaBlock, PrefixCode, Stream};
+use krapfli::ir::{
+    BlockSplit, Command, CompressedMetaBlock, DistSymbol, MetaBlock, PrefixCode, Stream,
+};
 use krapfli::{BlockEncoding, Error, Limits, MetaBlockEnv, SerializeOptions};
 use krapfli_fuzz::{RefResult, ref_decode};
 use libfuzzer_sys::fuzz_target;
@@ -27,8 +29,30 @@ impl Bytes<'_> {
     }
     fn val(&mut self) -> Option<u32> {
         const INTERESTING: [u32; 24] = [
-            0, 1, 2, 3, 4, 5, 6, 9, 10, 16, 24, 25, 120, 121, 130, 1 << 16, 1 << 24,
-            (1 << 24) + 1, 16_799_809, 16_799_810, 16_779_333, 16_779_334, u32::MAX, 22594,
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            9,
+            10,
+            16,
+            24,
+            25,
+            120,
+            121,
+            130,
+            1 << 16,
+            1 << 24,
+            (1 << 24) + 1,
+            16_799_809,
+            16_799_810,
+            16_779_333,
+            16_779_334,
+            u32::MAX,
+            22594,
         ];
         let sel = self.u8()?;
         if sel < 200 {
@@ -120,7 +144,11 @@ fn mutate_codes(c: &mut CompressedMetaBlock, b: &mut Bytes<'_>) -> Option<()> {
             mutate_code(&mut codes.distance[i], b)?;
         }
         3 => {
-            let sw = [&mut codes.literal_switch, &mut codes.command_switch, &mut codes.distance_switch];
+            let sw = [
+                &mut codes.literal_switch,
+                &mut codes.command_switch,
+                &mut codes.distance_switch,
+            ];
             let k = usize::from(b.u8()? % 3);
             let [a, bb, cc] = sw;
             let s = [a, bb, cc].into_iter().nth(k)?;
@@ -220,7 +248,9 @@ fn mutate_once(s: &mut Stream, b: &mut Bytes<'_>) -> Option<()> {
         10 => {
             let c = compressed(s, b)?;
             match b.u8()? % 3 {
-                0 => c.context_modes.push(krapfli::ir::ContextMode::from_bits(u32::from(b.u8()?))),
+                0 => c
+                    .context_modes
+                    .push(krapfli::ir::ContextMode::from_bits(u32::from(b.u8()?))),
                 1 => {
                     c.context_modes.pop();
                 }
@@ -237,8 +267,12 @@ fn mutate_once(s: &mut Stream, b: &mut Bytes<'_>) -> Option<()> {
                     let i = b.idx(c.literal_context_map.len())?;
                     c.literal_context_map[i] = b.u8()?;
                 }
-                1 => c.literal_context_map.resize(c.literal_context_map.len() + 64, b.u8()?),
-                _ => c.literal_context_map.truncate(c.literal_context_map.len().saturating_sub(64)),
+                1 => c
+                    .literal_context_map
+                    .resize(c.literal_context_map.len() + 64, b.u8()?),
+                _ => c
+                    .literal_context_map
+                    .truncate(c.literal_context_map.len().saturating_sub(64)),
             }
         }
         12 => {
@@ -248,8 +282,12 @@ fn mutate_once(s: &mut Stream, b: &mut Bytes<'_>) -> Option<()> {
                     let i = b.idx(c.distance_context_map.len())?;
                     c.distance_context_map[i] = b.u8()?;
                 }
-                1 => c.distance_context_map.resize(c.distance_context_map.len() + 4, b.u8()?),
-                _ => c.distance_context_map.truncate(c.distance_context_map.len().saturating_sub(4)),
+                1 => c
+                    .distance_context_map
+                    .resize(c.distance_context_map.len() + 4, b.u8()?),
+                _ => c
+                    .distance_context_map
+                    .truncate(c.distance_context_map.len().saturating_sub(4)),
             }
         }
         13 => {
@@ -279,7 +317,10 @@ fn mutate_once(s: &mut Stream, b: &mut Bytes<'_>) -> Option<()> {
             let n = usize::from(b.u8()?);
             let fill = b.u8()?;
             let at = b.idx(s.meta_blocks.len() + 1).unwrap_or(0);
-            s.meta_blocks.insert(at.min(s.meta_blocks.len()), MetaBlock::Uncompressed(vec![fill; n]));
+            s.meta_blocks.insert(
+                at.min(s.meta_blocks.len()),
+                MetaBlock::Uncompressed(vec![fill; n]),
+            );
         }
         20 => {
             let c = compressed(s, b)?;
@@ -292,9 +333,16 @@ fn mutate_once(s: &mut Stream, b: &mut Bytes<'_>) -> Option<()> {
                 insert_len: b.val()? % 64,
                 copy_len: b.val()?,
                 distance: b.val()?,
-                dist_symbol: if b.u8()? & 1 == 0 { DistSymbol::Explicit } else { DistSymbol::Cache(b.u8()? % 16) },
+                dist_symbol: if b.u8()? & 1 == 0 {
+                    DistSymbol::Explicit
+                } else {
+                    DistSymbol::Cache(b.u8()? % 16)
+                },
             };
-            let at = b.idx(c.commands.len() + 1).unwrap_or(0).min(c.commands.len());
+            let at = b
+                .idx(c.commands.len() + 1)
+                .unwrap_or(0)
+                .min(c.commands.len());
             for _ in 0..cmd.insert_len {
                 c.literals.push(b'a');
             }
@@ -312,7 +360,10 @@ fuzz_target!(|data: &[u8]| {
     let n = usize::from(u16::from_le_bytes([data[0], data[1]]));
     let rest = &data[2..];
     let (seed, muts) = rest.split_at(n.min(rest.len()));
-    let limits = Limits { max_output_bytes: CAP, max_memory_bytes: 1 << 28 };
+    let limits = Limits {
+        max_output_bytes: CAP,
+        max_memory_bytes: 1 << 28,
+    };
     let Ok(mut stream) = krapfli::parse(seed, &limits) else {
         return;
     };
@@ -332,16 +383,30 @@ fuzz_target!(|data: &[u8]| {
         let bits = krapfli::stream_bits(&stream, &opts);
         match (&interp, &ser) {
             (Ok((out, traces)), Ok((bytes, reports))) => {
-                assert_eq!(bits.ok(), Some(u64::try_from(bytes.len()).unwrap() * 8), "stream_bits");
+                assert_eq!(
+                    bits.ok(),
+                    Some(u64::try_from(bytes.len()).unwrap() * 8),
+                    "stream_bits"
+                );
                 let back = krapfli::decode(bytes, &limits);
-                assert!(back.as_ref() == Ok(out), "own decode differs: {:?}", back.as_ref().map(|v| v.len()));
+                assert!(
+                    back.as_ref() == Ok(out),
+                    "own decode differs: {:?}",
+                    back.as_ref().map(|v| v.len())
+                );
                 match ref_decode(bytes, CAP) {
                     RefResult::Ok(r) => assert!(&r == out, "reference output differs"),
                     other => panic!("reference rejects serialized IR: {other:?}"),
                 }
                 for ((mb, report), trace) in stream.meta_blocks.iter().zip(reports).zip(traces) {
-                    let MetaBlock::Compressed(c) = mb else { continue };
-                    let env = MetaBlockEnv { data: out, start: trace.start, window_bits: stream.window_bits };
+                    let MetaBlock::Compressed(c) = mb else {
+                        continue;
+                    };
+                    let env = MetaBlockEnv {
+                        data: out,
+                        start: trace.start,
+                        window_bits: stream.window_bits,
+                    };
                     let cost = krapfli::meta_block_cost(c, &env, &opts);
                     if report.encoding == BlockEncoding::Compressed {
                         assert_eq!(cost.map(|c| c.total()).ok(), Some(report.bits), "cost");
@@ -360,7 +425,11 @@ fuzz_target!(|data: &[u8]| {
     if let Some(MetaBlock::Compressed(c)) = stream.meta_blocks.first() {
         let junk = [0u8; 64];
         let start = b.u8().map_or(0, usize::from);
-        let env = MetaBlockEnv { data: &junk, start, window_bits: b.u8().unwrap_or(16) };
+        let env = MetaBlockEnv {
+            data: &junk,
+            start,
+            window_bits: b.u8().unwrap_or(16),
+        };
         let _ = krapfli::meta_block_cost(c, &env, &SerializeOptions::default());
     }
 });

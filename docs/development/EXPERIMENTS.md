@@ -501,3 +501,78 @@ quality 10 seed and the encoder parameters krapfli sets beyond quality and windo
 and license audit, and wiring it in. mbrotli pins Brotli v1.2.0 while krapfli vendors v1.2.1;
 no difference showed on these inputs. Risks noted in the prior-art survey stand: the project is
 a few months old with what looks like one maintainer.
+
+## E-011: krapfli-seed replaces the C seed encoder (December 13, 2026)
+
+Question: following E-010, can mbrotli's encoder be adopted as a krapfli crate, cut down to the
+seeds, with output identical to the vendored C encoder v1.2.1 at every seed configuration, so
+the release binary no longer needs C code?
+
+What was done: `crates/krapfli-seed` keeps mbrotli 0.5.23's quality 10 and 11 path (about
+19,400 of 78,100 lines; PROVENANCE.md has the mapping), with no dependencies: SIMD lanes are
+scalar code and the error types are written by hand. The CLI takes every seed from it;
+`krapfli-cref` is a dev-dependency (the oracle) and a CLI feature, `cref`.
+
+Byte identity, method: every configuration krapfli can request (quality 11 at windows 10 to
+24 with each mode, block size and the size hint, and quality 10 at each window; 300
+configurations) against `krapfli_cref::compress` with the same parameters. Results:
+
+| Input set | Configurations | Encodings | Different |
+| --- | --- | --- | --- |
+| 456 corpus files (the E-010 set), the CLI's own seed configurations | 28 | 1,824 | 0 |
+| The 259 of them up to 64 KiB | 145 (modes and block sizes at each window) | 15,420 | 0 |
+| The 149 of them up to 8 KiB | all 300 | 44,700 | 0 |
+| big.txt (17 MiB), the CLI's configurations at that size | 4 | 4 | 0 |
+| Generated inputs (tests/differential.rs), each at all 300 | 300 | 3,000 | 0 |
+
+Two differences were found on the way and fixed. (1) Streaming: C encodes a full input block
+as soon as it is filled, so when the input ends exactly on a block boundary the last block is
+not marked ISLAST and an empty last meta-block follows; mbrotli held the block back. The
+encoder now replays the C call sequence (`api.rs`, `Driver`). (2) Floating point: clang and
+GCC contract `a * b + c` into fused multiply-adds on arm64 by default, and Rust never does, so
+on one corpus file (a 1 MiB counter, quality 11, window 21) a near-tie in the block splitter
+went the other way. The C oracle is now built with `-ffp-contract=off`, which is what x86-64
+builds do anyway; the seeds equal strict IEEE C on every platform. Master-only encoder changes
+since v1.2.1 that mbrotli tracks do not reach quality 10 or 11 with krapfli's parameters
+(PROVENANCE.md, "Upstream master").
+
+Fuzzing: `seed_diff` (both encoders, configuration from the first two bytes, inputs up to
+64 KiB, debug assertions and overflow checks on) ran 10 minutes on one core, seeded with 40
+conformance files: 27,637 inputs, 1,974 new corpus entries, no panic, no difference, peak 403
+MB. The low rate (45 per second) comes from running both encoders at quality 10 or 11 on inputs
+of up to 64 KiB.
+
+Coverage (`cargo llvm-cov -p krapfli-seed --release`): 94.99% of lines and 95.35% of
+functions, after removing the unused retention code; the floors are 95% and 97%. The uncovered
+functions are mostly the explicit flush path (used by mbrotli's stream restart logic; no test
+or corpus run reaches it) and error conversions and messages that krapfli's parameter validation
+makes unreachable.
+
+The CLI: 134 of 134 frozen comparison runs (efforts 1, 5 and 10, and a memory limit) give the
+same bytes as the previous binary. `cargo tree -p krapfli-cli -e normal` has no `krapfli-cref`
+or `cc`, and `nm` finds no `BrotliEncoder` symbol in `target/release/krapfli`.
+
+CPU, 20 corpus files (web and npm assets, 6.8 MB in all), `--threads 1`, sum of user time, the
+two builds run side by side:
+
+| Effort | C seeds (`cref` build) | krapfli-seed | Change | Output |
+| --- | --- | --- | --- | --- |
+| 1 | 20.51 s | 17.76 s | -13% | identical (1,966,539 bytes) |
+| 5 | 58.92 s | 54.93 s | -7% | identical (1,955,165 bytes) |
+
+Encoder alone, quality 11, window 22, 20 corpus files: C 6.96 s, mbrotli with NEON 3.72 s,
+krapfli-seed 4.1 s (scalar lanes, overflow checks on; 3.97 s with them off). Overflow checks first cost 71%,
+because of variable shift amounts in the lane helpers; constant shifts and running masks
+brought that to 3%.
+
+Peak memory (maximum resident set) is higher on mid-sized inputs. Encoder alone, quality 11,
+window 22: 1 MiB 36.6 MB against 28.0 MB for C, 4 MiB 110 MB against 80 MB, 16 MiB 192 MB
+against 158 MB; at window 24 on 16 MiB it is lower, 331 MB against 451 MB. The whole CLI
+(`--threads 1`): effort 1 at 1, 4 and 16 MiB 82, 259 and 772 MB against 87, 241 and 721 MB;
+effort 5 143, 299 and 785 MB against 146, 263 and 877 MB. The allocation sizes match
+the C structures; the cause was not isolated. `ENCODER_BYTES_PER_BYTE` (16, measured on C) was
+left unchanged; see finding F-1 in `SEED_ENCODER_AUDIT.md`.
+
+Conclusion: adopted. The seeds are byte-identical, the binary has no C code, and compression
+is faster. Open: the memory estimate (F-1), mutation testing of the new crate, and porting
+any future upstream encoder fix that changes output.

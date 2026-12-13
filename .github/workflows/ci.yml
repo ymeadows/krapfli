@@ -158,9 +158,11 @@ jobs:
           npm ci
           npm test --workspaces
 
-  # The pure-Rust path: the CLI without the optional C encoder (the `cref` feature). Not run
-  # on a hosted runner yet, and the CLI tests that need the reference binary get it from
-  # scripts/fetch_upstream.sh.
+  # The CLI without reference seeds: no `seed` feature (krapfli-seed) and no `cref` feature
+  # (the C encoder), so every seed is krapfli's builtin all-literal stream and the stock-size
+  # guarantee does not apply. The default build is pure Rust too; this job keeps the fallback
+  # path compiling and tested. Not run on a hosted runner yet; the CLI tests that need the
+  # reference binary get it from scripts/fetch_upstream.sh.
   no-default-features:
     name: krapfli-cli without default features
     runs-on: ubuntu-24.04

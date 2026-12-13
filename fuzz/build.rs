@@ -2,7 +2,8 @@
 //! Compiles the upstream C decoder (third_party/brotli-upstream v1.2.1) as a
 //! differential oracle. Fuzz-only: never linked into the shipped workspace.
 fn main() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../third_party/brotli-upstream/c");
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../third_party/brotli-upstream/c");
     let mut b = cc::Build::new();
     b.include(root.join("include"));
     for dir in ["dec", "common"] {

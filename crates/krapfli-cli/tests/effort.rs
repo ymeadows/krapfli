@@ -129,7 +129,7 @@ fn stats(input: &Path, extra: &[&str]) -> json::Value {
     json::parse(&String::from_utf8(out.stdout).unwrap())
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn seeds_identical_up_to_the_window_are_optimized_once() {
     let dir = Scratch::new();
@@ -154,7 +154,7 @@ fn seeds_identical_up_to_the_window_are_optimized_once() {
     assert_eq!(guarantees, ["stock-cli-q11", "library-default-q11-lgwin22"]);
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn screening_gives_full_effort_to_the_best_seed_of_each_group_only() {
     let dir = Scratch::new();

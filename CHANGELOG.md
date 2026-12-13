@@ -45,6 +45,16 @@ Security fixes are listed under a "Security" heading in plain language.
 
 ### Changed
 
+- The seed streams now come from `krapfli-seed`, a safe Rust port of the Google C encoder at
+  qualities 10 and 11 (adopted from mbrotli), instead of the C encoder itself. Its output is
+  byte-identical to the C encoder v1.2.1, so compressed output is unchanged; the release
+  binary no longer contains C code, and compression takes about 7 to 13% less CPU (measured
+  at efforts 5 and 1). `--version --json` reports `reference_encoder` as
+  `krapfli-seed 0.1.0 (google/brotli 1.2.1)`, and the encoder fingerprint ends in `.rs`
+  instead of `.cref`. The C encoder remains available with the `cref` Cargo feature and is
+  used by the tests as the oracle. The seed encoder's peak memory is higher than the C
+  encoder's on some inputs (about 30% more on a 4 MiB text file).
+
 - Inputs up to 16 KiB get a faster dictionary index and a longer prefix code search. They
   are about 0.17% smaller for about the same CPU, and the encoder fingerprint is now `out2`.
 
@@ -61,6 +71,10 @@ Security fixes are listed under a "Security" heading in plain language.
 
 ### Security
 
+- The default build no longer links C code: the vendored C encoder, which processes untrusted
+  input, is replaced by `krapfli-seed` (safe Rust, `#![forbid(unsafe_code)]`, overflow checks
+  on in release). A defect in the seed encoder is now a panic, not memory corruption. See
+  `docs/development/SEED_ENCODER_AUDIT.md`.
 - `--memory-limit` now holds on highly repetitive input. Before, 16 MiB of zeros with
   `--memory-limit 1G` peaked at 7.8 GB: for every 64 KiB parse segment the parser allocated
   literal cost sums reaching back to the start of a long run, and the system allocator kept
