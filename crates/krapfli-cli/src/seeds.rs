@@ -31,6 +31,14 @@ use krapfli::ir::{
     BlockSplit, Command, CompressedMetaBlock, ContextMode, DistSymbol, DistanceParams, MetaBlock,
     Stream,
 };
+/// The encoder behind the reference seeds: krapfli-seed, the safe Rust port
+/// whose output is byte-identical to the Google C encoder v1.2.1 at qualities
+/// 10 and 11, or with the `cref` feature that C encoder itself. Both crates
+/// have the same `Params`, `Mode` and `compress` API.
+#[cfg(feature = "cref")]
+pub use krapfli_cref as seed_encoder;
+#[cfg(all(feature = "seed", not(feature = "cref")))]
+pub use krapfli_seed as seed_encoder;
 
 /// Smallest and largest window size exponents.
 pub const MIN_LGWIN: u8 = 10;
@@ -49,9 +57,9 @@ const MAX_META_BLOCK: NonZeroUsize = match NonZeroUsize::new(1 << 24) {
 pub enum SeedKind {
     /// The stream given to `--recompress`, unchanged.
     Original,
-    /// The unmodified reference encoder.
-    #[cfg(feature = "cref")]
-    Reference(Box<krapfli_cref::Params>),
+    /// The reference encoder (see [`seed_encoder`]).
+    #[cfg(feature = "seed")]
+    Reference(Box<seed_encoder::Params>),
     /// A trivial all-literals stream built by krapfli itself.
     Builtin {
         /// Window size exponent.
@@ -65,7 +73,7 @@ impl SeedKind {
     pub fn lgwin(&self) -> Option<u8> {
         match self {
             Self::Original => None,
-            #[cfg(feature = "cref")]
+            #[cfg(feature = "seed")]
             Self::Reference(p) => Some(p.lgwin),
             Self::Builtin { lgwin } => Some(*lgwin),
         }
@@ -142,9 +150,9 @@ pub fn stock_size_hint(len: usize) -> Option<u64> {
 /// 10 and 11 (the reference encoder reads it only below quality 10).
 fn same_output(a: &SeedKind, b: &SeedKind) -> bool {
     match (a, b) {
-        #[cfg(feature = "cref")]
+        #[cfg(feature = "seed")]
         (SeedKind::Reference(x), SeedKind::Reference(y)) if x.quality >= 10 => {
-            let plain = |p: &krapfli_cref::Params| krapfli_cref::Params {
+            let plain = |p: &seed_encoder::Params| seed_encoder::Params {
                 size_hint: None,
                 ..(*p).clone()
             };
@@ -189,14 +197,14 @@ pub fn plan(len: usize, effort: u32, cap: u8, original_window: Option<u8>) -> Ve
             derive: Derive::Never,
         });
     }
-    #[cfg(feature = "cref")]
+    #[cfg(feature = "seed")]
     reference::extend(&mut seeds, len, effort, cap);
-    #[cfg(not(feature = "cref"))]
+    #[cfg(not(feature = "seed"))]
     builtin_seeds(&mut seeds, len, effort, cap);
     seeds
 }
 
-#[cfg(not(feature = "cref"))]
+#[cfg(not(feature = "seed"))]
 fn builtin_seeds(seeds: &mut Vec<Seed>, len: usize, effort: u32, cap: u8) {
     let mut windows = Vec::from([
         (covering_lgwin(len), Role::StockCli, 1),
@@ -221,13 +229,13 @@ fn builtin_seeds(seeds: &mut Vec<Seed>, len: usize, effort: u32, cap: u8) {
     }
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 mod reference {
+    use super::seed_encoder::{Mode, Params};
     use super::{
         BASIN_GROUP, DEFAULT_LGWIN, Derive, MAX_LGWIN, MIN_LGWIN, Role, Seed, SeedKind, add,
         covering_lgwin, stock_size_hint,
     };
-    use krapfli_cref::{Mode, Params};
 
     /// One reference parameter choice: window, mode, block size, size hint.
     type Spec = (u8, Mode, u8, bool);
@@ -425,9 +433,9 @@ pub fn produce(kind: &SeedKind, data: &[u8], original: Option<&[u8]>) -> Result<
         SeedKind::Original => original
             .map(<[u8]>::to_vec)
             .ok_or_else(|| "no original stream".to_string()),
-        #[cfg(feature = "cref")]
+        #[cfg(feature = "seed")]
         SeedKind::Reference(params) => {
-            krapfli_cref::compress(data, params).map_err(|e| format!("reference encoder: {e}"))
+            seed_encoder::compress(data, params).map_err(|e| format!("reference encoder: {e}"))
         }
         SeedKind::Builtin { lgwin } => krapfli::serialize(&builtin_stream(data, *lgwin))
             .map_err(|e: CoreError| format!("builtin stream: {e}")),

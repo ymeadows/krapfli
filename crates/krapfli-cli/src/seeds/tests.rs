@@ -36,7 +36,7 @@ fn plans_grow_with_effort_and_start_with_baseline() {
     assert_ne!(small.len(), 0);
     assert!(mid.len() >= small.len() && high.len() >= mid.len() && max.len() >= high.len());
     assert_eq!(small.first(), mid.first());
-    #[cfg(feature = "cref")]
+    #[cfg(feature = "seed")]
     {
         assert_eq!(small.len(), 2);
         assert!(max.len() > 30);
@@ -74,7 +74,7 @@ fn no_duplicate_seeds_and_cap_is_respected() {
     for (i, a) in seeds.iter().enumerate() {
         assert!(seeds.iter().skip(i + 1).all(|b| a.kind != b.kind));
     }
-    #[cfg(feature = "cref")]
+    #[cfg(feature = "seed")]
     for s in &seeds {
         if let SeedKind::Reference(p) = &s.kind {
             assert!(p.lgwin <= 16);
@@ -111,18 +111,27 @@ fn window_of_each_seed_kind() {
     assert_eq!(SeedKind::Builtin { lgwin: 18 }.lgwin(), Some(18));
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn reference_seed_reports_encoder_errors_without_input_bytes() {
-    let bad = krapfli_cref::Params {
+    let bad = seed_encoder::Params {
         quality: 12,
-        ..krapfli_cref::Params::default()
+        ..seed_encoder::Params::default()
     };
     let err = produce(&SeedKind::Reference(Box::new(bad)), b"secret", None).unwrap_err();
-    assert_eq!(err, "reference encoder: quality 12 is outside 0..=11");
-    let good = krapfli_cref::Params::new(5, 16).unwrap();
+    // krapfli-seed accepts qualities 10 and 11 only; the C encoder 0 to 11.
+    let range = if cfg!(feature = "cref") {
+        "0..=11"
+    } else {
+        "10..=11"
+    };
+    assert_eq!(
+        err,
+        format!("reference encoder: quality 12 is outside {range}")
+    );
+    let good = seed_encoder::Params::new(10, 16).unwrap();
     let out = produce(&SeedKind::Reference(Box::new(good.clone())), b"abc", None).unwrap();
-    assert_eq!(out, krapfli_cref::compress(b"abc", &good).unwrap());
+    assert_eq!(out, seed_encoder::compress(b"abc", &good).unwrap());
     assert_eq!(SeedKind::Reference(Box::new(good)).lgwin(), Some(16));
 }
 
@@ -149,17 +158,17 @@ fn the_stock_size_hint_is_the_input_size_capped_at_a_gibibyte() {
     }
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 fn ref_params(quality: u8, lgwin: u8, hint: Option<u64>) -> SeedKind {
-    SeedKind::Reference(Box::new(krapfli_cref::Params {
+    SeedKind::Reference(Box::new(seed_encoder::Params {
         quality,
         lgwin,
         size_hint: hint,
-        ..krapfli_cref::Params::default()
+        ..seed_encoder::Params::default()
     }))
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn the_size_hint_only_matters_below_quality_10() {
     // Same stream at quality 10 and 11, whatever the hint.
@@ -196,7 +205,7 @@ fn the_size_hint_only_matters_below_quality_10() {
     assert!(same_output(&SeedKind::Original, &SeedKind::Original));
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn a_library_default_that_repeats_the_stock_stream_is_not_added() {
     // 3,000,000 bytes: the stock window is 22, so the stock seed (with its
@@ -209,12 +218,12 @@ fn a_library_default_that_repeats_the_stock_stream_is_not_added() {
     assert_eq!(plan(5000, 1, 24, None).len(), 2);
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 fn reference_labels(seeds: &[Seed]) -> Vec<&str> {
     seeds.iter().map(|s| s.label.as_str()).collect()
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn the_seed_matrix_of_each_effort_preset_is_documented_by_its_labels() {
     let labels = |effort| reference_labels(&plan(5000, effort, 24, None)).join("|");
@@ -261,7 +270,7 @@ fn the_seed_matrix_of_each_effort_preset_is_documented_by_its_labels() {
     assert!(reference_labels(&all).contains(&"ref q11 lgwin24 generic lgblock20"));
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn reference_seeds_carry_the_quality_block_size_and_mode_of_their_label() {
     let seeds = plan(5000, 1000, 24, None);
@@ -272,9 +281,9 @@ fn reference_seeds_carry_the_quality_block_size_and_mode_of_their_label() {
         let expected_quality = if seed.group == BASIN_GROUP { 10 } else { 11 };
         assert_eq!(p.quality, expected_quality, "{}", seed.label);
         let mode = match p.mode {
-            krapfli_cref::Mode::Generic => "generic",
-            krapfli_cref::Mode::Text => "text",
-            krapfli_cref::Mode::Font => "font",
+            seed_encoder::Mode::Generic => "generic",
+            seed_encoder::Mode::Text => "text",
+            seed_encoder::Mode::Font => "font",
         };
         if seed.role == Role::Extra && seed.group != BASIN_GROUP {
             let want = format!("ref q11 lgwin{} {mode} lgblock{}", p.lgwin, p.lgblock);
@@ -300,7 +309,7 @@ fn reference_seeds_carry_the_quality_block_size_and_mode_of_their_label() {
     );
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn only_seeds_that_differ_from_stock_in_the_window_are_derivable() {
     let derive_of = |effort| {
@@ -356,7 +365,7 @@ fn only_seeds_that_differ_from_stock_in_the_window_are_derivable() {
     assert_eq!(lower.derive, Derive::Never);
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn seed_groups_and_optimize_flags_follow_the_effort() {
     let seeds = plan(5000, 1000, 24, None);
@@ -377,7 +386,7 @@ fn seed_groups_and_optimize_flags_follow_the_effort() {
     assert!(seeds.iter().skip(1).all(|s| s.optimize));
 }
 
-#[cfg(not(feature = "cref"))]
+#[cfg(not(feature = "seed"))]
 #[test]
 fn builtin_plans_list_the_stock_default_and_largest_windows() {
     let at = |effort| {

@@ -22,7 +22,9 @@ accepted under the project's [MIT license](LICENSE).
 You need:
 
 - The Rust toolchain named in `rust-toolchain.toml` (rustup installs it automatically).
-- A C compiler. The unmodified Google Brotli encoder is vendored and built as the baseline.
+- A C compiler. The unmodified Google Brotli encoder is vendored (`krapfli-cref`) and built for
+  the tests, fuzzing, and benchmarks, where it is the oracle that `krapfli-seed` (the safe Rust
+  seed encoder in the release binary) must match byte for byte.
 - For the full gate: `cargo-deny`, `cargo-audit`, `typos`, `cargo-machete`, and Python 3.
 - For the npm packages under `integrations/`: Node.js 20 or later.
 
@@ -59,6 +61,8 @@ These are enforced by lints, so the compiler will tell you when one is broken.
 
 - **No `unsafe`.** Every crate except `krapfli-cref` (the wrapper around the vendored C encoder)
   has `#![forbid(unsafe_code)]`. This also rules out hand-written SIMD intrinsics.
+  `krapfli-seed` is adopted code: it forbids `unsafe` but relaxes the panic-related lints below;
+  its `PROVENANCE.md` lists each relaxed lint with a reason and a site count.
 - **No panics on any input.** No indexing or slicing with `[]`, no unchecked arithmetic, no `as`
   conversions, and no `unwrap`, `expect`, or `panic!` outside tests. Use `get`, checked or
   saturating arithmetic, `try_from`, and `Result`.
