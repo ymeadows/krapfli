@@ -3,15 +3,15 @@
 use super::plan::{Job, Target};
 use crate::args::{InputSpec, Options, StatsTarget};
 use crate::error::{CliError, RunError};
-use crate::fsio::{self, FileId, InputData, OutputGuard};
+use crate::fsio::{self, Dest, FileId, InputData, InputSet, Kind, OutputGuard};
 use crate::pipeline::{self, PipelineConfig, PipelineResult, Stage};
 use crate::report::{self, RunSummary};
 use crate::seeds;
 use krapfli::{Limits, parse_with_output};
 use krapfli_opt::Effort;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::AtomicU8;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Largest decoded size of a recompressed stream per byte of the limit.
@@ -77,6 +77,8 @@ pub struct Shared {
     pub budget: Budget,
     /// Identity of the file standard input is redirected from, if any.
     pub stdin_id: Option<FileId>,
+    /// Identities of every input of the run (no output may replace one).
+    pub inputs: Arc<InputSet>,
     /// Standard input, read up front by the main thread (taken by its job).
     pub stdin_data: Mutex<Option<Result<Vec<u8>, RunError>>>,
 }
@@ -158,55 +160,86 @@ fn guard_with(mut guard: OutputGuard, force: bool) -> OutputGuard {
     guard
 }
 
+/// Where the main output goes: next to a walked input, in the directory the
+/// input was opened in; otherwise at its path, whose directory is opened now.
+fn main_dest(job: &Job, input: &InputData) -> Result<Option<Dest>, RunError> {
+    let Target::File(path) = &job.target else {
+        return Ok(None);
+    };
+    if let (Some(walked), Some(dir)) = (&job.walked, &input.dir) {
+        let mut name = walked.name().to_os_string();
+        name.push(".br");
+        return Ok(Some(Dest::in_dir(Arc::clone(dir), name, path)));
+    }
+    Dest::at_path(path).map(Some)
+}
+
+/// Where `--stats-json PATH` goes.
+fn stats_dest(opts: &Options) -> Result<Option<Dest>, RunError> {
+    match &opts.stats_json {
+        Some(StatsTarget::Path(p)) => Dest::at_path(Path::new(p)).map(Some),
+        _ => Ok(None),
+    }
+}
+
 /// Checks done before reading the input: `--min-size` and `--dry-run`.
-fn precheck(opts: &Options, job: &Job, report: &mut Report) -> Result<Option<Outcome>, CliError> {
+fn precheck(shared: &Shared, job: &Job, report: &mut Report) -> Result<Option<Outcome>, CliError> {
+    let opts = &shared.opts;
     let InputSpec::Path(path) = &job.input else {
         return Ok(opts.dry_run.then_some(Outcome::Planned));
     };
     if opts.min_size.is_none() && !opts.dry_run && !opts.skip_existing {
         return Ok(None);
     }
-    let (len, guard) = fsio::inspect_input(path)?;
-    report.input_bytes = Some(len);
-    if opts.min_size.is_some_and(|min| len < min) {
+    let inspected = fsio::inspect_input(path, job.walked.as_deref())?;
+    report.input_bytes = Some(inspected.len);
+    if opts.min_size.is_some_and(|min| inspected.len < min) {
         return Ok(Some(Outcome::Skipped(SkipReason::BelowMinSize)));
     }
-    if keep_existing(opts, &job.target, &guard)? {
+    let guard = OutputGuard::new(&inspected.data, Arc::clone(&shared.inputs), opts.force);
+    let dest = main_dest(job, &inspected.data)?;
+    if keep_existing(opts, dest.as_ref(), &guard)? {
         return Ok(Some(Outcome::Skipped(SkipReason::OutputExists)));
     }
     if !opts.dry_run {
         return Ok(None);
     }
-    if let Target::File(dest) = &job.target {
-        fsio::check_output(dest, &guard_with(guard.clone(), opts.force))?;
-    }
-    if let Some(StatsTarget::Path(p)) = &opts.stats_json {
-        fsio::check_output(Path::new(p), &guard_with(guard, opts.force))?;
+    for dest in [dest, stats_dest(opts)?].iter().flatten() {
+        fsio::check_output(dest, &guard)?;
     }
     Ok(Some(Outcome::Planned))
 }
 
 /// `--skip-existing`: whether the output file already exists and is kept.
-/// The checks of `--force` still apply, so an output that is the input
-/// itself, a symbolic link, or not a regular file is an error, never a skip.
-fn keep_existing(opts: &Options, target: &Target, guard: &OutputGuard) -> Result<bool, RunError> {
-    let Target::File(dest) = target else {
+/// The checks of `--force` still apply, so an output that is an input, a
+/// symbolic link, or not a regular file is an error, never a skip.
+fn keep_existing(
+    opts: &Options,
+    dest: Option<&Dest>,
+    guard: &OutputGuard,
+) -> Result<bool, RunError> {
+    let Some(dest) = dest else {
         return Ok(false);
     };
     if !opts.skip_existing {
         return Ok(false);
     }
-    let Ok(meta) = std::fs::symlink_metadata(dest) else {
+    let Ok(Some(kind)) = fsio::existing_kind(dest) else {
         // Missing (or not inspectable): compress, and let the usual checks report problems.
         return Ok(false);
     };
     fsio::check_output(dest, &guard_with(guard.clone(), true))?;
-    Ok(meta.is_file())
+    Ok(kind == Kind::File)
 }
 
 fn read(shared: &Shared, job: &Job) -> Result<InputData, RunError> {
     if job.input != InputSpec::Stdin {
-        return fsio::read_input(&job.input, shared.budget.read_cap, &mut std::io::empty());
+        return fsio::read_input(
+            &job.input,
+            job.walked.as_deref(),
+            shared.budget.read_cap,
+            &mut std::io::empty(),
+        );
     }
     let taken = shared
         .stdin_data
@@ -214,11 +247,7 @@ fn read(shared: &Shared, job: &Job) -> Result<InputData, RunError> {
         .unwrap_or_else(PoisonError::into_inner)
         .take();
     let bytes = taken.unwrap_or(Err(RunError::Worker("standard input was already used")))?;
-    Ok(InputData {
-        bytes,
-        id: shared.stdin_id,
-        path: None,
-    })
+    Ok(InputData::from_stdin(bytes, shared.stdin_id))
 }
 
 fn attempt(
@@ -229,28 +258,22 @@ fn attempt(
     report: &mut Report,
 ) -> Result<Outcome, CliError> {
     let opts = &shared.opts;
-    if let Some(outcome) = precheck(opts, job, report)? {
+    if let Some(outcome) = precheck(shared, job, report)? {
         return Ok(outcome);
     }
     Stage::Reading.publish(Some(stage));
     let input = read(shared, job)?;
     let input_len = input.bytes.len();
     report.input_bytes = Some(size(input_len));
-    let guard = OutputGuard::new(&input, opts.force);
-    if keep_existing(opts, &job.target, &guard)? {
+    let guard = OutputGuard::new(&input, Arc::clone(&shared.inputs), opts.force);
+    let dest = main_dest(job, &input)?;
+    if keep_existing(opts, dest.as_ref(), &guard)? {
         return Ok(Outcome::Skipped(SkipReason::OutputExists));
     }
-    if let Target::File(dest) = &job.target {
+    let stats = stats_dest(opts)?;
+    for dest in [&dest, &stats].into_iter().flatten() {
         fsio::check_output(dest, &guard)?;
     }
-    let stats_path = match &opts.stats_json {
-        Some(StatsTarget::Path(p)) => {
-            let path = PathBuf::from(p);
-            fsio::check_output(&path, &guard)?;
-            Some(path)
-        }
-        _ => None,
-    };
     let loaded = load(opts, input, &shared.budget)?;
     let sizes = (
         loaded.data.len(),
@@ -283,42 +306,45 @@ fn attempt(
     Stage::Writing.publish(Some(stage));
     let place = Place {
         guard: &guard,
-        stats_path: stats_path.as_deref(),
+        dest: dest.as_ref(),
+        stats: stats.as_ref(),
         summary: &summary,
     };
-    finish(opts, job, &place, result.best, report)?;
+    finish(opts, &place, result.best, report)?;
     Ok(Outcome::Written)
 }
 
 /// Where and how a finished job writes.
 struct Place<'a> {
     guard: &'a OutputGuard,
-    stats_path: Option<&'a Path>,
+    /// The output file; `None` for standard output.
+    dest: Option<&'a Dest>,
+    stats: Option<&'a Dest>,
     summary: &'a RunSummary<'a>,
 }
 
 /// Writes the output and the statistics.
 fn finish(
     opts: &Options,
-    job: &Job,
     place: &Place<'_>,
     best: Vec<u8>,
     report: &mut Report,
 ) -> Result<(), CliError> {
     let Place {
         guard,
-        stats_path,
+        dest,
+        stats,
         summary,
     } = *place;
-    match &job.target {
-        Target::Stdout => report.stdout_data = Some(best),
-        Target::File(dest) => fsio::write_atomic(dest, &best, guard)?,
+    match dest {
+        None => report.stdout_data = Some(best),
+        Some(dest) => fsio::write_atomic(dest, &best, guard)?,
     }
     if opts.verbose {
         report.verbose = Some(report::verbose_text(summary));
     }
     let text = || report::stats_json(summary);
-    match (&opts.stats_json, stats_path) {
+    match (&opts.stats_json, stats) {
         (Some(StatsTarget::Stdout), _) => report.stats_stdout = Some(text()),
         (_, Some(path)) => fsio::write_atomic(path, text().as_bytes(), guard)?,
         _ => {}
@@ -395,3 +421,6 @@ fn compress(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod swap_tests;

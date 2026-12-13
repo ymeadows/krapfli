@@ -164,8 +164,8 @@ pub const OPTIONS: &[OptSpec] = &[
     valued("--min-size", None, "SIZE", Group::Files, "skip inputs smaller than SIZE, e.g. 1K"),
     valued("--effort", None, "N", Group::Compression, "effort: 1, 5 (default), 10, 100, or 1000")
         .detail(
-            "Any positive integer is accepted. Levels 2 to 5, 6 to 10, and 11 to 100 each do \
-             the same work; a higher preset is never larger than a lower one.",
+            "Any level from 1 to 1000 is accepted. Levels 2 to 5, 6 to 10, and 11 to 99 each \
+             do the same work; a higher preset is never larger than a lower one.",
         )
         .env("KRAPFLI_EFFORT"),
     valued("--iterations", None, "N", Group::Compression, "passes of the top effort tier"),

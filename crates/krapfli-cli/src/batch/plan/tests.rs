@@ -5,6 +5,7 @@
 )]
 use super::*;
 use crate::args::{Command, parse_args};
+use std::fs;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);

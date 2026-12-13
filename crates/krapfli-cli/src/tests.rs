@@ -33,6 +33,7 @@ fn run_env(args: &[&str], stdin: &[u8], tty: bool, env: Env<'_>) -> Run {
             stdout_is_terminal: tty,
             stderr_is_terminal: tty,
             stdin_id: None,
+            stdout_id: None,
             env,
             signals: None,
         },

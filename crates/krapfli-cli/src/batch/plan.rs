@@ -4,10 +4,11 @@
 use crate::args::{InputSpec, Options, OutputSpec};
 use crate::error::RunError;
 use crate::escape::escape_os;
-use crate::fsio;
+use crate::fsio::walk::{WalkDir, Walked};
+use crate::fsio::{self, Info, Kind};
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Where one job's result goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +26,9 @@ pub struct Job {
     pub input: InputSpec,
     /// The output.
     pub target: Target,
+    /// For a file found by `--recursive`: how to reach it again safely. Its
+    /// output is then created in the directory its input was opened in.
+    pub walked: Option<Arc<Walked>>,
 }
 
 impl Job {
@@ -55,6 +59,26 @@ impl Job {
         }
     }
 
+    /// The input name's raw bytes in base64, only when the name is not valid
+    /// UTF-8 (`json_input` then holds a lossy form of it).
+    #[must_use]
+    pub fn json_input_b64(&self) -> Option<String> {
+        match &self.input {
+            InputSpec::Stdin => None,
+            InputSpec::Path(p) => raw_b64(p),
+        }
+    }
+
+    /// The output name's raw bytes in base64, only when the name is not
+    /// valid UTF-8.
+    #[must_use]
+    pub fn json_output_b64(&self) -> Option<String> {
+        match &self.target {
+            Target::Stdout => None,
+            Target::File(p) => raw_b64(p.as_os_str()),
+        }
+    }
+
     /// The output name for JSON (`-` for standard output).
     #[must_use]
     pub fn json_output(&self) -> String {
@@ -62,6 +86,23 @@ impl Job {
             Target::Stdout => "-".to_string(),
             Target::File(p) => p.to_string_lossy().into_owned(),
         }
+    }
+}
+
+/// The bytes of a name that is not valid UTF-8, in base64. Only Unix names
+/// are plain bytes; elsewhere this is always `None`.
+fn raw_b64(name: &OsStr) -> Option<String> {
+    if name.to_str().is_some() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        Some(crate::json::base64(name.as_bytes()))
+    }
+    #[cfg(not(unix))]
+    {
+        None
     }
 }
 
@@ -91,6 +132,7 @@ pub fn plan(opts: &Options) -> Vec<Planned> {
         let job = Job {
             input: input.clone(),
             target: target_for(opts, input),
+            walked: None,
         };
         match input {
             InputSpec::Path(p) if opts.recursive && Path::new(p).is_dir() => {
@@ -102,6 +144,32 @@ pub fn plan(opts: &Options) -> Vec<Planned> {
     out
 }
 
+/// The identities of every input file of the plan (and of the file standard
+/// input is redirected from, when it is an input), so that no output of the
+/// run replaces any of them.
+#[must_use]
+pub fn input_set(planned: &[Planned], stdin_id: Option<fsio::FileId>) -> fsio::InputSet {
+    let mut set = fsio::InputSet::default();
+    for item in planned {
+        if let Planned::Job(job) = item
+            && let Some(id) = job_id(job, stdin_id)
+        {
+            set.insert(id);
+        }
+    }
+    set
+}
+
+/// Identity of a job's input file, as known at planning.
+#[must_use]
+pub fn job_id(job: &Job, stdin_id: Option<fsio::FileId>) -> Option<fsio::FileId> {
+    match (&job.walked, &job.input) {
+        (Some(w), _) => Some(w.id()),
+        (None, InputSpec::Path(p)) => fsio::path_id(Path::new(p)),
+        (None, InputSpec::Stdin) => stdin_id,
+    }
+}
+
 /// Whether a directory entry should be compressed: not already a `.br`
 /// file, and not one of krapfli's own temporary files.
 fn wanted(name: &OsStr) -> bool {
@@ -110,58 +178,84 @@ fn wanted(name: &OsStr) -> bool {
     !bytes.ends_with(b".br") && !temporary
 }
 
+/// An entry still to visit: its open parent, name, path, and what it is.
+struct Pending {
+    parent: Arc<WalkDir>,
+    name: OsString,
+    path: PathBuf,
+    info: Info,
+}
+
 /// Collects the regular files under `root` in sorted path order, without
-/// following symbolic links.
+/// following symbolic links. Each directory is opened relative to its
+/// parent (see [`fsio::walk`]); a directory stays open only while entries
+/// of it are still to visit.
 fn walk(opts: &Options, root: &Path, out: &mut Vec<Planned>) {
-    // A stack of entries still to visit, the next one on top.
-    let mut pending: Vec<(PathBuf, Kind)> = Vec::from([(root.to_path_buf(), Kind::Dir)]);
-    while let Some((path, kind)) = pending.pop() {
-        match kind {
+    let failed = |path: &Path, error| {
+        let input = InputSpec::Path(path.as_os_str().to_os_string());
+        let target = target_for(opts, &input);
+        let job = Job {
+            input,
+            target,
+            walked: None,
+        };
+        Planned::Failed(job, error)
+    };
+    let mut pending: Vec<Pending> = Vec::new();
+    match WalkDir::open_root(root).map_err(|e| read_error(root, e)) {
+        Ok(dir) => push_entries(&Arc::new(dir), root, &mut pending, out, &failed),
+        Err(error) => out.push(failed(root, error)),
+    }
+    while let Some(next) = pending.pop() {
+        match next.info.kind {
             Kind::File => {
-                let input = InputSpec::Path(path.into_os_string());
+                let input = InputSpec::Path(next.path.into_os_string());
                 let target = target_for(opts, &input);
-                out.push(Planned::Job(Job { input, target }));
+                let walked = Some(Arc::new(next.parent.file(&next.name, next.info.id)));
+                out.push(Planned::Job(Job {
+                    input,
+                    target,
+                    walked,
+                }));
             }
-            Kind::Dir => match read_sorted(&path) {
-                Ok(entries) => pending.extend(entries.into_iter().rev()),
-                Err(error) => {
-                    let input = InputSpec::Path(path.into_os_string());
-                    let target = target_for(opts, &input);
-                    out.push(Planned::Failed(Job { input, target }, error));
-                }
+            Kind::Dir => match next.parent.child(&next.name) {
+                Ok(dir) => push_entries(&Arc::new(dir), &next.path, &mut pending, out, &failed),
+                Err(e) => out.push(failed(&next.path, read_error(&next.path, e))),
             },
-            Kind::Other => {}
+            Kind::Symlink | Kind::Other => {}
         }
     }
 }
 
-/// The kind of a directory entry, never following symbolic links.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Kind {
-    Dir,
-    File,
-    Other,
+fn read_error(dir: &Path, e: std::io::Error) -> RunError {
+    RunError::io("read directory", Some(escape_os(dir.as_os_str())), e)
 }
 
-fn read_sorted(dir: &Path) -> Result<Vec<(PathBuf, Kind)>, RunError> {
-    let shown = || Some(escape_os(dir.as_os_str()));
-    let reader = fs::read_dir(dir).map_err(|e| RunError::io("read directory", shown(), e))?;
-    let mut entries: Vec<(OsString, Kind)> = Vec::new();
-    for entry in reader {
-        let entry = entry.map_err(|e| RunError::io("read directory", shown(), e))?;
-        let kind = match entry.file_type() {
-            Ok(t) if t.is_dir() => Kind::Dir,
-            Ok(t) if t.is_file() && wanted(&entry.file_name()) => Kind::File,
-            _ => Kind::Other,
-        };
-        entries.push((entry.file_name(), kind));
-    }
+/// Lists `dir` and puts its wanted entries on the stack, the first name on top.
+fn push_entries(
+    dir: &Arc<WalkDir>,
+    path: &Path,
+    pending: &mut Vec<Pending>,
+    out: &mut Vec<Planned>,
+    failed: &dyn Fn(&Path, RunError) -> Planned,
+) {
+    let mut entries = match dir.entries() {
+        Ok(entries) => entries,
+        Err(e) => {
+            out.push(failed(path, read_error(path, e)));
+            return;
+        }
+    };
+    entries
+        .retain(|(name, info)| info.kind == Kind::Dir || (info.kind == Kind::File && wanted(name)));
     // Names in one directory are unique, so this orders by name.
     entries.sort_unstable();
-    Ok(entries
-        .into_iter()
-        .map(|(name, kind)| (dir.join(name), kind))
-        .collect())
+    pending.extend(entries.into_iter().rev().map(|(name, info)| Pending {
+        parent: Arc::clone(dir),
+        path: path.join(&name),
+        name,
+        info,
+    }));
 }
 
 #[cfg(test)]

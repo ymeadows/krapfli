@@ -12,6 +12,8 @@ use std::io;
 pub const EXIT_RUNTIME: u8 = 1;
 /// Exit code for usage errors.
 pub const EXIT_USAGE: u8 = 2;
+/// Exit code after SIGHUP (128 + 1), for example when the terminal closes.
+pub const EXIT_SIGHUP: u8 = 129;
 /// Exit code after SIGINT (128 + 2).
 pub const EXIT_SIGINT: u8 = 130;
 /// Exit code after SIGTERM (128 + 15).
@@ -141,6 +143,29 @@ pub enum RunError {
         /// The escaped output path.
         output: String,
     },
+    /// The output would replace another input of the same run.
+    OtherInput {
+        /// The escaped output path.
+        output: String,
+    },
+    /// Standard output is a file that is an input of the run.
+    StdoutIsInput {
+        /// The escaped input path (or "(standard input)").
+        input: String,
+    },
+    /// A file or directory found by `--recursive` was replaced or moved
+    /// after the walk.
+    Changed {
+        /// The escaped input path.
+        path: String,
+    },
+    /// The output cannot be created without risking replacing a file that
+    /// appeared meanwhile: the file system has neither hard links nor an
+    /// atomic no-replace rename.
+    NoExclusiveCreate {
+        /// The escaped output path.
+        path: String,
+    },
     /// The output exists and `--force` was not given.
     OutputExists {
         /// The escaped output path.
@@ -199,7 +224,11 @@ impl RunError {
             },
             Self::NotRegular { .. } => "not_regular_file",
             Self::IsDirectory { .. } => "is_directory",
-            Self::SameFile { .. } => "same_file",
+            Self::SameFile { .. } | Self::OtherInput { .. } | Self::StdoutIsInput { .. } => {
+                "same_file"
+            }
+            Self::Changed { .. } => "input_changed",
+            Self::NoExclusiveCreate { .. } => "io_error",
             Self::OutputExists { .. } => "output_exists",
             Self::OutputUnsafe { .. } => "output_unsafe",
             Self::InputTooLarge { .. } => "input_too_large",
@@ -240,6 +269,37 @@ fn io_hint(e: &io::Error) -> &'static str {
     }
 }
 
+impl RunError {
+    /// The messages of the errors that guard against swapped files and
+    /// outputs that would replace an input.
+    fn fmt_race(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OtherInput { output } => write!(
+                f,
+                "output '{output}' is another input of this run; krapfli never replaces an input, \
+                 so choose another output name or leave that file out"
+            ),
+            Self::StdoutIsInput { input } => write!(
+                f,
+                "standard output is the input file '{input}'; writing there would change the \
+                 input, so redirect standard output to another file"
+            ),
+            Self::Changed { path } => write!(
+                f,
+                "'{path}' was replaced or moved after krapfli found it (a file or directory on \
+                 its path changed); it was not compressed, so check the directory and retry"
+            ),
+            Self::NoExclusiveCreate { path } => write!(
+                f,
+                "cannot create output '{path}' safely: this file system supports neither hard \
+                 links nor an exclusive rename, so a file created meanwhile could be replaced; \
+                 pass --force to replace any existing file"
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
 impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -270,6 +330,10 @@ impl fmt::Display for RunError {
                 f,
                 "output '{output}' is the same file as the input; choose another output name"
             ),
+            Self::OtherInput { .. }
+            | Self::StdoutIsInput { .. }
+            | Self::Changed { .. }
+            | Self::NoExclusiveCreate { .. } => self.fmt_race(f),
             Self::OutputExists { path } => {
                 write!(
                     f,

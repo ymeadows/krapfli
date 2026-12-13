@@ -1,4 +1,4 @@
-//! SIGINT and SIGTERM: exit code, message, JSON error record, and no partial output.
+//! SIGINT, SIGTERM, and SIGHUP: exit code, message, JSON error record, and no partial output.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -135,6 +135,20 @@ fn sigterm_exits_143_and_says_terminated() {
     assert!(
         stderr.ends_with(
             "krapfli: terminated; removed 0 temporary file(s); no partial output was left\n"
+        ),
+        "{stderr}"
+    );
+    assert_eq!(dir.names(), ["t"]);
+}
+
+#[test]
+fn sighup_exits_129_and_cleans_up_like_sigterm() {
+    let (out, dir) = interrupted(&[], "-HUP");
+    assert_eq!(out.status.code(), Some(129));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.ends_with(
+            "krapfli: hung up; removed 0 temporary file(s); no partial output was left\n"
         ),
         "{stderr}"
     );
