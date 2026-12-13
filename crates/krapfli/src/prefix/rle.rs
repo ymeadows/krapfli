@@ -418,4 +418,117 @@ mod tests {
             assert_eq!(priced, rc.sequence(&lengths));
         }
     }
+
+    /// Cheapest token sequence that expands exactly to `target`, found by exhaustive search
+    /// over the RFC repeat semantics (an independent reference for the run DP).
+    fn brute_cost(costs: &TokenCosts, target: &[u8]) -> u32 {
+        type Key = (usize, u8, usize, u8);
+        fn go(
+            costs: &TokenCosts,
+            target: &[u8],
+            memo: &mut std::collections::HashMap<Key, u32>,
+            key: Key,
+        ) -> u32 {
+            let (pos, prev, repeat, repeat_len) = key;
+            if pos == target.len() {
+                return 0;
+            }
+            if let Some(&c) = memo.get(&key) {
+                return c;
+            }
+            let mut best = u32::MAX;
+            let lit = target[pos];
+            let next_prev = if lit == 0 { prev } else { lit };
+            let rest = go(costs, target, memo, (pos + 1, next_prev, 0, repeat_len));
+            best = best.min(costs[usize::from(lit)].saturating_add(rest));
+            for (sym, shift) in [(16usize, 2u32), (17, 3)] {
+                let value = if sym == 16 { prev } else { 0 };
+                for e in 0..(1usize << shift) {
+                    let (base, rlen) = if repeat_len == value {
+                        (repeat, repeat_len)
+                    } else {
+                        (0, value)
+                    };
+                    let grown = if base > 0 { (base - 2) << shift } else { 0 };
+                    let new_repeat = grown + e + 3;
+                    let delta = new_repeat - base;
+                    let end = pos + delta;
+                    if end > target.len() || target[pos..end].iter().any(|&t| t != value) {
+                        continue;
+                    }
+                    let rest = go(costs, target, memo, (end, prev, new_repeat, rlen));
+                    let c = costs[sym] + shift + rest;
+                    best = best.min(c);
+                }
+            }
+            memo.insert(key, best);
+            best
+        }
+        let end = target.iter().rposition(|&l| l != 0).map_or(0, |p| p + 1);
+        let mut memo = std::collections::HashMap::new();
+        go(costs, &target[..end], &mut memo, (0, 8, 0, 0))
+    }
+
+    #[test]
+    fn run_costs_are_optimal() {
+        let mut seed = 0x1234_5678u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) as u32
+        };
+        for _ in 0..150 {
+            let mut costs: TokenCosts = [0; NUM_CODE_LENGTH_SYMBOLS];
+            for c in &mut costs {
+                *c = next() % 7 + 1;
+            }
+            let mut lengths = Vec::new();
+            for _ in 0..4 {
+                let v = [0u8, 0, 5, 8][(next() % 4) as usize];
+                let r = (next() % 14) as usize + 1;
+                lengths.extend(std::iter::repeat_n(v, r));
+            }
+            lengths.push(2);
+            let mut rc = RunCoster::new(&costs);
+            assert_eq!(
+                rc.sequence(&lengths),
+                brute_cost(&costs, &lengths),
+                "{lengths:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ties_keep_literals_and_the_shortest_chain() {
+        // Three zeros: literals cost 3 * 2 = 6, one code 17 costs 3 + 3 = 6. Literals win a tie.
+        let mut costs: TokenCosts = [9; NUM_CODE_LENGTH_SYMBOLS];
+        costs[0] = 2;
+        costs[17] = 3;
+        let mut rc = RunCoster::new(&costs);
+        assert_eq!(
+            rc.tokens(&[0, 0, 0, 4]),
+            vec![(0, 0), (0, 0), (0, 0), (4, 0)]
+        );
+        // One cheaper: the chain wins.
+        costs[17] = 2;
+        let mut rc = RunCoster::new(&costs);
+        assert_eq!(rc.tokens(&[0, 0, 0, 4]), vec![(17, 0), (4, 0)]);
+        // Literals cost 6 and a code 16 chain costs 4 + 2; the previous length starts at 8.
+        let mut costs: TokenCosts = [9; NUM_CODE_LENGTH_SYMBOLS];
+        costs[8] = 2;
+        costs[16] = 4;
+        let mut rc = RunCoster::new(&costs);
+        assert_eq!(rc.tokens(&[8, 8, 8]), vec![(8, 0), (8, 0), (8, 0)]);
+    }
+
+    #[test]
+    fn token_histogram_counts_symbols() {
+        let tokens = [(3, 0), (3, 0), (16, 1), (17, 2), (0, 0)];
+        let h = token_histogram(&tokens);
+        let mut want = [0u32; NUM_CODE_LENGTH_SYMBOLS];
+        want[3] = 2;
+        want[16] = 1;
+        want[17] = 1;
+        want[0] = 1;
+        assert_eq!(h, want);
+    }
 }

@@ -319,4 +319,99 @@ mod tests {
             EXACT_UNITS_PER_LENGTH + EXACT_UNITS_FIXED
         );
     }
+
+    fn lengths_checksum(code: &PrefixCode) -> u64 {
+        match code {
+            PrefixCode::Single(s) => u64::from(*s),
+            PrefixCode::Lengths(l) => l.iter().enumerate().fold(0u64, |a, (i, &x)| {
+                a.wrapping_mul(31)
+                    .wrapping_add((i as u64 + 1) * u64::from(x))
+            }),
+        }
+    }
+
+    /// `(alphabet, case, work limit, exact total, work spent, lengths checksum)` of
+    /// [`search_code_within`] on pseudo-random histograms. The totals include the effect of every
+    /// seed, local search move, and work charge, so this pins the whole search.
+    const SEARCH_PINS: [(usize, u64, u64, u64, u64, u64); 24] = [
+        (26, 0, u64::MAX, 5024, 82_416, 5_868_503_088_761_134_549),
+        (26, 0, 6000, 5035, 6000, 4_177_585_723_516_120_807),
+        (26, 0, 30_000, 5024, 30_000, 5_868_503_088_761_134_549),
+        (26, 1, u64::MAX, 4265, 95_431, 18_252_275_391_994_248_891),
+        (26, 1, 6000, 4276, 6000, 8_244_636_968_761_736_530),
+        (26, 1, 30_000, 4265, 30_000, 18_252_275_391_994_248_891),
+        (64, 0, u64::MAX, 18_727, 163_886, 16_358_545_530_231_666_340),
+        (64, 0, 6000, 18_727, 6000, 16_358_545_530_231_666_340),
+        (64, 0, 30_000, 18_727, 30_000, 16_358_545_530_231_666_340),
+        (64, 1, u64::MAX, 13_568, 172_644, 9_671_301_985_080_423_595),
+        (64, 1, 6000, 13_581, 6000, 10_319_560_564_501_080_091),
+        (64, 1, 30_000, 13_569, 30_000, 15_805_754_068_040_170_463),
+        (256, 0, u64::MAX, 86_493, 490_421, 5_385_789_282_287_780_232),
+        (256, 0, 6000, 86_530, 6000, 15_576_833_998_795_246_670),
+        (256, 0, 30_000, 86_493, 30_000, 5_385_789_282_287_780_232),
+        (256, 1, u64::MAX, 78_910, 907_844, 5_738_948_940_083_998_814),
+        (256, 1, 6000, 78_945, 6000, 16_604_524_261_721_446_712),
+        (256, 1, 30_000, 78_917, 30_000, 8_635_207_385_615_126_638),
+        (
+            704,
+            0,
+            u64::MAX,
+            309_264,
+            1_092_357,
+            18_282_731_729_067_329_295,
+        ),
+        (704, 0, 6000, 309_329, 6000, 4_852_136_514_881_855_704),
+        (704, 0, 30_000, 309_329, 30_000, 4_852_136_514_881_855_704),
+        (
+            704,
+            1,
+            u64::MAX,
+            364_178,
+            1_888_766,
+            3_986_502_662_159_420_660,
+        ),
+        (704, 1, 6000, 364_261, 6000, 5_403_146_766_776_692_426),
+        (704, 1, 30_000, 364_261, 30_000, 5_403_146_766_776_692_426),
+    ];
+
+    #[test]
+    fn search_results_and_work_are_pinned() {
+        for (alphabet, case, limit, total, spent, checksum) in SEARCH_PINS {
+            let mut seed = 1000 + case * 7 + alphabet as u64;
+            let hist = random_hist(alphabet, &mut seed);
+            let a = alphabet as u32;
+            let mut work = Work::new(limit);
+            let found = search_code_within(&hist, a, &mut work).unwrap();
+            let label = format!("alphabet {alphabet} case {case} limit {limit}");
+            assert_eq!(exact_total(&hist, &found, a), Some(total), "{label}");
+            assert_eq!(work.spent(), spent, "{label}");
+            assert_eq!(lengths_checksum(&found), checksum, "{label}");
+        }
+    }
+
+    #[test]
+    fn search_beats_every_seed() {
+        // The result is no worse than the optimal code for any length limit, or the smoothed code.
+        let mut seed = 77u64;
+        for alphabet in [26usize, 64, 256] {
+            for _ in 0..12 {
+                let hist = random_hist(alphabet, &mut seed);
+                let a = alphabet as u32;
+                let Some(PrefixCode::Lengths(_)) = optimal_code(&hist, 15) else {
+                    continue;
+                };
+                let found = search_code(&hist, a).unwrap();
+                let total = exact_total(&hist, &found, a).unwrap();
+                for limit in 1..=15u8 {
+                    if let Some(code) = optimal_code(&hist, limit) {
+                        let seed_total = exact_total(&hist, &code, a).unwrap();
+                        assert!(total <= seed_total, "limit {limit}: {total} > {seed_total}");
+                    }
+                }
+                if let Some(code) = smooth_for_rle(&hist).and_then(|s| optimal_code(&s, 15)) {
+                    assert!(total <= exact_total(&hist, &code, a).unwrap());
+                }
+            }
+        }
+    }
 }

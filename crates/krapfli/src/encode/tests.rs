@@ -16,10 +16,11 @@ use crate::context::ContextMode;
 use crate::distance::DistanceParams;
 use crate::encode::choose::{WORK_CODE_CAP, WORK_PER_BIT};
 use crate::encode::code_table::CodeTable;
+use crate::encode::plan::Kept;
 use crate::encode::plan::{Plan, Planner};
 use crate::encode::symbols::TypeOrder;
 use crate::encode::write::write_compressed;
-use crate::ir::{BlockSplit, Command, DistSymbol, PrefixCode};
+use crate::ir::{BlockSplit, BlockSwitchCodes, Command, DistSymbol, PrefixCode, PrefixCodes};
 use crate::prefix::work::Work;
 
 /// One insert-only command over two literal block types and two trees.
@@ -202,4 +203,255 @@ fn empty_stream() {
         ..CostBreakdown::default()
     };
     assert_eq!(cost.total(), 3);
+}
+
+/// One insert-only meta-block of `data` with a single block type and one tree per category.
+fn plain_block(data: &[u8]) -> CompressedMetaBlock {
+    let n = data.len() as u32;
+    CompressedMetaBlock {
+        commands: vec![Command {
+            insert_len: n,
+            copy_len: 0,
+            distance: 0,
+            dist_symbol: DistSymbol::Implicit,
+        }],
+        literals: data.to_vec(),
+        distance_params: DistanceParams::default(),
+        literal_split: BlockSplit::single(n),
+        command_split: BlockSplit::single(1),
+        distance_split: BlockSplit::single(0),
+        context_modes: vec![ContextMode::Lsb6],
+        literal_context_map: vec![0; 64],
+        distance_context_map: vec![0; 4],
+        codes: None,
+    }
+}
+
+#[test]
+fn a_trailing_empty_meta_block_does_not_move_the_last_flag() {
+    let data = sample();
+    let full = plain_block(&data);
+    let empty = CompressedMetaBlock {
+        commands: Vec::new(),
+        literals: Vec::new(),
+        literal_split: BlockSplit::single(0),
+        command_split: BlockSplit::single(0),
+        ..plain_block(&[])
+    };
+    let one = Stream {
+        window_bits: 16,
+        meta_blocks: vec![MetaBlock::Compressed(Box::new(full.clone()))],
+    };
+    let two = Stream {
+        window_bits: 16,
+        meta_blocks: vec![
+            MetaBlock::Compressed(Box::new(full)),
+            MetaBlock::Compressed(Box::new(empty)),
+        ],
+    };
+    let opts = SerializeOptions {
+        allow_uncompressed: false,
+        ..SerializeOptions::default()
+    };
+    let (bytes, reports) = serialize_report(&two, &opts).unwrap();
+    assert_eq!(reports[1].encoding, BlockEncoding::Omitted);
+    assert_eq!(reports[1].bits, 0);
+    assert_eq!(reports[0].encoding, BlockEncoding::Compressed);
+    // The empty block is dropped and the data block closes the stream by itself.
+    assert_eq!(bytes, serialize_with(&one, &opts).unwrap());
+    assert_eq!(crate::decode(&bytes, &Limits::default()).unwrap(), data);
+}
+
+#[test]
+fn compressed_wins_a_size_tie_against_uncompressed() {
+    let compressed_only = SerializeOptions {
+        allow_uncompressed: false,
+        ..SerializeOptions::default()
+    };
+    let either = SerializeOptions {
+        allow_uncompressed: true,
+        ..SerializeOptions::default()
+    };
+    let mut ties = 0;
+    let mut raw_wins = 0;
+    for modulus in [16u32, 64, 128, 200] {
+        for n in 1..=330u32 {
+            let data: Vec<u8> = (0..n).map(|i| (i * 37 % modulus) as u8).collect();
+            let compressed = Stream {
+                window_bits: 16,
+                meta_blocks: vec![MetaBlock::Compressed(Box::new(plain_block(&data)))],
+            };
+            let raw = Stream {
+                window_bits: 16,
+                meta_blocks: vec![MetaBlock::Uncompressed(data.clone())],
+            };
+            let c = serialize_with(&compressed, &compressed_only).unwrap().len();
+            let u = serialize_with(&raw, &either).unwrap().len();
+            let (bytes, reports) = serialize_report(&compressed, &either).unwrap();
+            let want = if u < c {
+                BlockEncoding::Uncompressed
+            } else {
+                BlockEncoding::Compressed
+            };
+            assert_eq!(reports[0].encoding, want, "modulus {modulus} length {n}");
+            assert_eq!(bytes.len(), c.min(u));
+            ties += usize::from(u == c);
+            raw_wins += usize::from(u < c);
+        }
+    }
+    assert!(ties > 0, "no tie found; widen the sweep");
+    assert!(raw_wins > 0);
+}
+
+fn planner_over<'a>(mb: &'a CompressedMetaBlock, data: &'a [u8]) -> Planner<'a> {
+    let env = MetaBlockEnv {
+        data,
+        start: 0,
+        window_bits: 16,
+    };
+    Planner::new(mb, env, Work::unlimited())
+}
+
+#[test]
+fn equal_cost_candidates_keep_the_optimal_code() {
+    // The optimal code and the code of the smoothed histogram cost the same: the first stays.
+    let hist: [u32; 40] = [
+        0, 1, 0, 1, 0, 5, 5, 5, 6, 6, 1, 1, 1, 1, 1, 1, 3, 3, 4, 3, 4, 3, 3, 4, 3, 3, 4, 4, 3, 3,
+        1, 1, 0, 1, 41, 40, 40, 40, 6, 6,
+    ];
+    let want = vec![
+        0u8, 8, 0, 8, 0, 5, 5, 5, 5, 5, 8, 8, 8, 8, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+        7, 7, 0, 7, 3, 3, 3, 3, 5, 5,
+    ];
+    let data = sample();
+    let mb = two_tree_block(&data);
+    let mut planner = planner_over(&mb, &data);
+    for effort in [CodeEffort::Fast, CodeEffort::Exact] {
+        let table = planner.best_table(&hist, 40, effort).unwrap();
+        assert_eq!(
+            table.code(),
+            &PrefixCode::Lengths(want.clone()),
+            "{effort:?}"
+        );
+    }
+}
+
+#[test]
+fn searched_tables_are_cached_per_histogram() {
+    let data = sample();
+    let mb = two_tree_block(&data);
+    let mut hist = vec![0u32; 64];
+    for (i, h) in hist.iter_mut().enumerate() {
+        *h = 1 + (i as u32 * 7) % 23;
+    }
+    let mut planner = planner_over(&mb, &data);
+    let first = planner.best_table(&hist, 64, CodeEffort::Search).unwrap();
+    let spent = planner.work.spent();
+    assert!(spent > 0);
+    // The second request is answered from the cache and spends nothing.
+    let second = planner.best_table(&hist, 64, CodeEffort::Search).unwrap();
+    assert_eq!(planner.work.spent(), spent);
+    assert_eq!(first.code(), second.code());
+    // A different alphabet, effort, or histogram is a different entry.
+    planner.best_table(&hist, 65, CodeEffort::Search).unwrap();
+    assert!(planner.work.spent() > spent);
+    // Without a cache hit every Fast request recomputes but never charges work.
+    let spent = planner.work.spent();
+    planner.best_table(&hist, 64, CodeEffort::Fast).unwrap();
+    planner.best_table(&hist, 64, CodeEffort::Fast).unwrap();
+    assert_eq!(planner.work.spent(), spent);
+}
+
+/// `abc` inserted, then `abcabc` copied from distance 3: every category codes something.
+fn copy_block() -> CompressedMetaBlock {
+    CompressedMetaBlock {
+        commands: vec![Command {
+            insert_len: 3,
+            copy_len: 6,
+            distance: 3,
+            dist_symbol: DistSymbol::Explicit,
+        }],
+        literals: b"abc".to_vec(),
+        distance_params: DistanceParams::default(),
+        literal_split: BlockSplit::single(3),
+        command_split: BlockSplit::single(1),
+        distance_split: BlockSplit::single(1),
+        context_modes: vec![ContextMode::Lsb6],
+        literal_context_map: vec![0; 64],
+        distance_context_map: vec![0; 4],
+        codes: None,
+    }
+}
+
+/// The prefix codes of `plan`, as an IR would store them.
+fn codes_of(plan: &Plan) -> PrefixCodes {
+    let side = |s: &Option<crate::encode::plan::SwitchSide>| {
+        s.as_ref().map(|s| BlockSwitchCodes {
+            types: s.types.code().clone(),
+            counts: s.counts.code().clone(),
+        })
+    };
+    let all = |t: &[CodeTable]| t.iter().map(|c| c.code().clone()).collect();
+    PrefixCodes {
+        literal_switch: side(&plan.switches[0]),
+        command_switch: side(&plan.switches[1]),
+        distance_switch: side(&plan.switches[2]),
+        literal: all(&plan.literal),
+        command: all(&plan.command),
+        distance: all(&plan.distance),
+    }
+}
+
+fn kept_from(mb: &CompressedMetaBlock, data: &[u8], codes: &PrefixCodes) -> Option<Plan> {
+    let mut planner = planner_over(mb, data);
+    planner.kept(Kept::Ir(codes), CodeEffort::Fast).unwrap()
+}
+
+#[test]
+fn kept_codes_must_code_every_category() {
+    let data = b"abcabcabc";
+    let mb = copy_block();
+    let mut planner = planner_over(&mb, data);
+    let plan = planner.built(CodeEffort::Fast, TypeOrder::Next).unwrap();
+    let good = codes_of(&plan);
+    let kept = kept_from(&mb, data, &good).unwrap();
+    assert_eq!(codes_of(&kept), good);
+    // Each category in turn gets a code that lacks a symbol it needs.
+    let mut bad = good.clone();
+    bad.literal[0] = PrefixCode::Single(b'z'.into());
+    assert!(kept_from(&mb, data, &bad).is_none(), "literal");
+    let mut bad = good.clone();
+    let used = match &good.command[0] {
+        PrefixCode::Single(s) => *s,
+        PrefixCode::Lengths(l) => u16::try_from(l.iter().position(|&x| x != 0).unwrap()).unwrap(),
+    };
+    bad.command[0] = PrefixCode::Single(u16::from(used == 0));
+    assert!(kept_from(&mb, data, &bad).is_none(), "command");
+    let mut bad = good.clone();
+    bad.distance[0] = PrefixCode::Single(0);
+    assert!(kept_from(&mb, data, &bad).is_none(), "distance");
+}
+
+#[test]
+fn kept_switch_codes_must_both_be_valid() {
+    let data = sample();
+    let mb = two_tree_block(&data);
+    let mut planner = planner_over(&mb, &data);
+    let plan = planner.built(CodeEffort::Fast, TypeOrder::Next).unwrap();
+    let good = codes_of(&plan);
+    assert!(kept_from(&mb, &data, &good).is_some());
+    let side = good.literal_switch.clone().unwrap();
+    // Four type symbols for two block types, 26 count symbols: a code of the wrong size or
+    // with a Kraft sum other than one is rejected, whichever of the pair is wrong.
+    let bad_types = PrefixCode::Lengths(vec![1, 1, 1, 1]);
+    let bad_counts = PrefixCode::Lengths(vec![1; 26]);
+    for (types, counts) in [
+        (bad_types.clone(), side.counts.clone()),
+        (side.types.clone(), bad_counts.clone()),
+        (bad_types, bad_counts),
+    ] {
+        let mut codes = good.clone();
+        codes.literal_switch = Some(BlockSwitchCodes { types, counts });
+        assert!(kept_from(&mb, &data, &codes).is_none());
+    }
 }

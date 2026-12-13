@@ -135,16 +135,66 @@ impl Histograms {
 
 #[cfg(test)]
 #[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
+#[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
     clippy::cast_possible_truncation
 )]
 mod tests {
     use super::*;
+    use crate::context::ContextMode;
+    use crate::distance::DistanceParams;
+    use crate::ir::{BlockSplit, Command, DistSymbol};
 
     #[test]
     fn tree_counts() {
         assert_eq!(num_trees(&[]), 1);
         assert_eq!(num_trees(&[0, 3, 1]), 4);
+    }
+
+    fn insert_only(data: &[u8]) -> CompressedMetaBlock {
+        let n = u32::try_from(data.len()).unwrap();
+        CompressedMetaBlock {
+            commands: vec![Command {
+                insert_len: n,
+                copy_len: 0,
+                distance: 0,
+                dist_symbol: DistSymbol::Implicit,
+            }],
+            literals: data.to_vec(),
+            distance_params: DistanceParams::default(),
+            literal_split: BlockSplit::single(n),
+            command_split: BlockSplit::single(1),
+            distance_split: BlockSplit::single(0),
+            context_modes: vec![ContextMode::Lsb6],
+            literal_context_map: vec![0; 64],
+            distance_context_map: vec![0; 4],
+            codes: None,
+        }
+    }
+
+    #[test]
+    fn the_final_insert_only_command_is_counted_once() {
+        let data = b"abcabc";
+        let mb = insert_only(data);
+        let env = MetaBlockEnv {
+            data,
+            start: 0,
+            window_bits: 16,
+        };
+        let h = Histograms::collect(&mb, &env).unwrap();
+        let total: u32 = h.command.iter().flatten().sum();
+        assert_eq!(total, 1);
+        let sym = h.final_symbol.unwrap();
+        assert_eq!(h.command[0][usize::from(sym)], 1);
+        assert_eq!(h.literal.iter().flatten().sum::<u32>(), 6);
+        // A given final symbol is used as is.
+        let h = Histograms::collect_with(&mb, &env, Some(sym)).unwrap();
+        assert_eq!(h.command.iter().flatten().sum::<u32>(), 1);
+        assert_eq!(h.command[0][usize::from(sym)], 1);
     }
 }

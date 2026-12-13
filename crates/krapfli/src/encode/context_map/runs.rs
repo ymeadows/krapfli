@@ -186,4 +186,25 @@ mod tests {
         let t = optimal_tokens(&[0; 6], 2, &[9, 1, 9, 9]).unwrap();
         assert_eq!(t, vec![(1, 1), (1, 1)]);
     }
+
+    #[test]
+    fn missing_symbol_costs_are_prohibitive() {
+        // No costs at all: a single zero costs the (large) default for symbol 0.
+        let table = run_table(1, 1, &[]).unwrap();
+        assert_eq!(table[1].cost, u64::from(u32::MAX >> 8));
+        assert_eq!((table[1].symbol, table[1].from), (0, 0));
+    }
+
+    #[test]
+    fn equal_cost_prefers_the_literal_zero() {
+        // Two zeros as two symbol-0 tokens cost 2; one symbol-1 token costs 1 + 1 extra bit.
+        let table = run_table(3, 1, &[1, 1]).unwrap();
+        assert_eq!(table[2].cost, 2);
+        assert_eq!((table[2].symbol, table[2].from), (0, 1));
+        // One bit cheaper and the run token wins.
+        let table = run_table(3, 1, &[1, 0]).unwrap();
+        assert_eq!(table[2].cost, 1);
+        assert_eq!((table[2].symbol, table[2].from), (1, 0));
+        assert_eq!(table[3].cost, 1);
+    }
 }

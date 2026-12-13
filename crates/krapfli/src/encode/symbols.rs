@@ -446,4 +446,28 @@ mod tests {
             Err(Error::InvalidIr("implicit distance has no symbol"))
         );
     }
+
+    #[test]
+    fn last_block_count_may_end_exactly_at_a_range_maximum() {
+        // Symbol 0 covers 1..=4. Only that symbol is codable, and a count of 4 still fits it.
+        let only_first = PrefixCode::Single(0);
+        let coded = last_count(4, Some(&only_first)).unwrap();
+        assert_eq!((coded.symbol, coded.extra_bits, coded.extra), (0, 2, 3));
+        // A count of 5 does not fit symbol 0, so the same code cannot express it.
+        assert!(last_count(5, Some(&only_first)).is_err());
+        // Without a code the exact count is written.
+        let exact = last_count(4, None).unwrap();
+        assert_eq!((exact.symbol, exact.extra), (0, 3));
+        // The cheapest codable range wins: symbol 1 (5..=8) is cheaper than symbol 0 plus extras
+        // when only symbol 1 has a one-bit code and symbol 0 a longer one.
+        let code = PrefixCode::Lengths({
+            let mut l = vec![0u8; 26];
+            l[0] = 2;
+            l[1] = 1;
+            l[2] = 2;
+            l
+        });
+        let coded = last_count(3, Some(&code)).unwrap();
+        assert_eq!(coded.symbol, 1);
+    }
 }

@@ -574,3 +574,6 @@ mod tests {
         assert_eq!(one.cl_lengths.get(8), Some(&3));
     }
 }
+
+#[cfg(test)]
+mod pin_tests;
