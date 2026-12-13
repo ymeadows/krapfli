@@ -28,7 +28,7 @@ pub(super) fn guard_for(path: &Path, force: bool) -> OutputGuard {
         &mut io::empty(),
     )
     .unwrap();
-    OutputGuard::new(&data, force)
+    OutputGuard::new(&data, Arc::default(), force)
 }
 
 pub(super) fn dest(path: &Path) -> Dest {

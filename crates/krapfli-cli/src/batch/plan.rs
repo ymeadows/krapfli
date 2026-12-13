@@ -107,6 +107,32 @@ pub fn plan(opts: &Options) -> Vec<Planned> {
     out
 }
 
+/// The identities of every input file of the plan (and of the file standard
+/// input is redirected from, when it is an input), so that no output of the
+/// run replaces any of them.
+#[must_use]
+pub fn input_set(planned: &[Planned], stdin_id: Option<fsio::FileId>) -> fsio::InputSet {
+    let mut set = fsio::InputSet::default();
+    for item in planned {
+        if let Planned::Job(job) = item
+            && let Some(id) = job_id(job, stdin_id)
+        {
+            set.insert(id);
+        }
+    }
+    set
+}
+
+/// Identity of a job's input file, as known at planning.
+#[must_use]
+pub fn job_id(job: &Job, stdin_id: Option<fsio::FileId>) -> Option<fsio::FileId> {
+    match (&job.walked, &job.input) {
+        (Some(w), _) => Some(w.id()),
+        (None, InputSpec::Path(p)) => fsio::path_id(Path::new(p)),
+        (None, InputSpec::Stdin) => stdin_id,
+    }
+}
+
 /// Whether a directory entry should be compressed: not already a `.br`
 /// file, and not one of krapfli's own temporary files.
 fn wanted(name: &OsStr) -> bool {

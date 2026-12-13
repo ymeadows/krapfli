@@ -69,3 +69,6 @@ Security fixes are listed under a "Security" heading in plain language.
   world-readable while being written. Now the temporary file is owner-only, and the output gets
   the input's permission bits and group, as `brotli` and `gzip` do (group bits are dropped if
   the group cannot be set). Output written from standard input is 0600.
+- With `-f`, an output could replace another input of the same run (`krapfli -f a a.br`
+  replaced the input `a.br` with the compressed `a`). Every input's identity is now collected
+  before any work starts, and an output that is any input is refused with `same_file`.

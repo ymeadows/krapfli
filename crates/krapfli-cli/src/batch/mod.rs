@@ -244,7 +244,9 @@ pub fn execute(opts: &Options, io: &mut Io<'_>, style: Style) -> Result<u8, CliE
     if opts.writes_to_stdout() && io.stdout_is_terminal && !opts.dry_run {
         return Err(UsageError::TerminalOutput.into());
     }
-    let (jobs, slots) = split(plan::plan(opts));
+    let planned = plan::plan(opts);
+    let inputs = plan::input_set(&planned, io.stdin_id);
+    let (jobs, slots) = split(planned);
     let (workers, threads) = parallelism(opts.jobs, opts.threads, jobs.len(), cores());
     let per_job = opts.memory_limit.map(|m| {
         m.checked_div(u64::try_from(workers).unwrap_or(1))
@@ -265,6 +267,7 @@ pub fn execute(opts: &Options, io: &mut Io<'_>, style: Style) -> Result<u8, CliE
         threads,
         budget,
         stdin_id: io.stdin_id,
+        inputs: Arc::new(inputs),
         stdin_data: Mutex::new(stdin_data),
     });
     let progress = Progress::new(io.stderr_is_terminal && !opts.quiet && !console::is_dumb(io.env));

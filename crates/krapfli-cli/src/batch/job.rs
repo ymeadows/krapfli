@@ -3,7 +3,7 @@
 use super::plan::{Job, Target};
 use crate::args::{InputSpec, Options, StatsTarget};
 use crate::error::{CliError, RunError};
-use crate::fsio::{self, Dest, FileId, InputData, Kind, OutputGuard};
+use crate::fsio::{self, Dest, FileId, InputData, InputSet, Kind, OutputGuard};
 use crate::pipeline::{self, PipelineConfig, PipelineResult, Stage};
 use crate::report::{self, RunSummary};
 use crate::seeds;
@@ -96,6 +96,8 @@ pub struct Shared {
     pub budget: Budget,
     /// Identity of the file standard input is redirected from, if any.
     pub stdin_id: Option<FileId>,
+    /// Identities of every input of the run (no output may replace one).
+    pub inputs: Arc<InputSet>,
     /// Standard input, read up front by the main thread (taken by its job).
     pub stdin_data: Mutex<Option<Result<Vec<u8>, RunError>>>,
 }
@@ -213,7 +215,7 @@ fn precheck(shared: &Shared, job: &Job, report: &mut Report) -> Result<Option<Ou
     if opts.min_size.is_some_and(|min| inspected.len < min) {
         return Ok(Some(Outcome::Skipped(SkipReason::BelowMinSize)));
     }
-    let guard = OutputGuard::new(&inspected.data, opts.force);
+    let guard = OutputGuard::new(&inspected.data, Arc::clone(&shared.inputs), opts.force);
     let dest = main_dest(job, &inspected.data)?;
     if keep_existing(opts, dest.as_ref(), &guard)? {
         return Ok(Some(Outcome::Skipped(SkipReason::OutputExists)));
@@ -282,7 +284,7 @@ fn attempt(
     let input = read(shared, job)?;
     let input_len = input.bytes.len();
     report.input_bytes = Some(size(input_len));
-    let guard = OutputGuard::new(&input, opts.force);
+    let guard = OutputGuard::new(&input, Arc::clone(&shared.inputs), opts.force);
     let dest = main_dest(job, &input)?;
     if keep_existing(opts, dest.as_ref(), &guard)? {
         return Ok(Outcome::Skipped(SkipReason::OutputExists));

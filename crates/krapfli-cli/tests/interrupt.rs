@@ -19,12 +19,14 @@
 use krapfli_cli::error::RunError;
 use krapfli_cli::fsio::{Dest, OutputGuard, remove_temporaries_then, write_atomic};
 use std::fs;
+use std::sync::Arc;
 
 #[test]
 fn the_cleanup_runs_its_callback_and_refuses_new_temporary_files() {
     let dir = std::env::temp_dir().join(format!("krapfli-interrupt-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let guard = OutputGuard {
+        inputs: Arc::default(),
         input_id: None,
         mode: None,
         group: None,
