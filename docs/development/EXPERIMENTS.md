@@ -470,3 +470,34 @@ more CPU), entropy or parse level 10 for small inputs (0.03% to 0.13%, some file
 the quality 10 seed at effort 5 (0.006%). A lesson for future search work: the optimizer's
 block cost and the final strongest serialization can rank two streams differently by a byte or
 two, so extra search must be accepted on the final serialization.
+
+## E-010: can a safe Rust port replace the vendored C encoder? (December 13, 2026)
+
+Question: the only C code and the only unsafe Rust in the shipped binary are the vendored
+Google encoder and its binding (`krapfli-cref`). Do existing safe Rust ports produce the same
+bytes at quality 11, so that one could replace it without changing the meaning of "never larger
+than stock `brotli -q 11`"?
+
+Method: 456 files (the frozen dev and held-out files under 3 MB plus the 300-file web sample),
+each at windows 22 and 24, 912 runs. Reference: the pinned C command line tool (v1.2.1) with
+`-q 11 -w W`. Ports: mbrotli 0.5.23 (commit `f0ba888`, one-shot `Compressor::compress`) and
+rust-brotli 8.0.4 (`BrotliCompress` with quality 11 and the size hint set).
+
+Results:
+
+| Port | Identical to C | Total bytes (C: 63,427,026) |
+| --- | --- | --- |
+| mbrotli 0.5.23 | 912 of 912 | 63,427,026 |
+| rust-brotli 8.0.4 | 397 of 912 | 63,964,330 (0.85% larger; 291 runs larger, 176 smaller) |
+
+mbrotli was also faster than the C build here on the three files timed (user CPU, window 24):
+dickens 8.2 s against 11.6 s, Silesia xml 2.6 s against 4.5 s, alice29.txt 0.09 s against 0.14 s.
+Its crate forbids `unsafe` outside tests; its dependencies (`fearless_simd`, `branches`,
+`borrowed-buf`, `thiserror`) were not audited.
+
+Conclusion: mbrotli is a viable replacement for the C seed encoder; rust-brotli is not, because
+its quality 11 output differs. Not done: windows other than 22 and 24, files over 3 MB, the
+quality 10 seed and the encoder parameters krapfli sets beyond quality and window, a dependency
+and license audit, and wiring it in. mbrotli pins Brotli v1.2.0 while krapfli vendors v1.2.1;
+no difference showed on these inputs. Risks noted in the prior-art survey stand: the project is
+a few months old with what looks like one maintainer.
