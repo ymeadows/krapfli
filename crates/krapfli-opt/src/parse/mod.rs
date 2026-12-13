@@ -37,6 +37,7 @@ mod layout;
 mod model;
 mod rebase;
 mod stream;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod verify;
@@ -45,6 +46,7 @@ pub use diag::{Predicted, predict};
 pub use model::CostMode;
 pub use rebase::rebase_start_cache;
 pub use stream::reparse_stream;
+pub use tables::{DEFAULT_CACHE_BYTES, MatchTableCache};
 
 use crate::types::{Effort, Error, Outcome};
 pub(crate) use codes::reproduces;
@@ -208,6 +210,33 @@ pub fn build_match_table(
     len: usize,
     config: Config,
 ) -> Result<MatchTable, Error> {
+    let (data, config) = table_inputs(env, len, config)?;
+    let end = env.start.saturating_add(len);
+    Ok(MatchTable::build(data, env.start..end, config)?)
+}
+
+/// [`build_match_table`] through `cache` (the same table, built once while
+/// the cache holds it).
+///
+/// # Errors
+/// As [`build_match_table`].
+pub fn cached_match_table(
+    cache: &MatchTableCache,
+    env: &MetaBlockEnv<'_>,
+    len: usize,
+    config: Config,
+) -> Result<std::sync::Arc<MatchTable>, Error> {
+    let (data, config) = table_inputs(env, len, config)?;
+    cache.get(data, env.start..env.start.saturating_add(len), config)
+}
+
+/// The data and the configuration [`build_match_table`] passes to
+/// [`MatchTable::build`].
+fn table_inputs<'d>(
+    env: &MetaBlockEnv<'d>,
+    len: usize,
+    config: Config,
+) -> Result<(&'d [u8], Config), Error> {
     let end = env.start.saturating_add(len);
     let data = env
         .data
@@ -218,7 +247,7 @@ pub fn build_match_table(
         max_distance: config.max_distance.min(window),
         ..config
     };
-    Ok(MatchTable::build(data, env.start..end, config)?)
+    Ok((data, config))
 }
 
 /// Checks that `mb` decodes to its bytes in `env.data` from the distance cache
@@ -291,6 +320,22 @@ pub fn reparse_sourced(
         ..SerializeOptions::default()
     };
     let before = meta_block_cost(mb, env, &opts)?.total();
+    reparse_from(mb, env, cfg, extra, before)
+}
+
+/// [`reparse_sourced`] given `before`, the exact cost of `mb` with
+/// `keep_codes: false` (what [`reparse_sourced`] would compute first). The
+/// returned `bits_after` is the same cost of `mb` on return.
+///
+/// # Errors
+/// As [`reparse_sourced`].
+pub(crate) fn reparse_from(
+    mb: &mut CompressedMetaBlock,
+    env: &MetaBlockEnv<'_>,
+    cfg: &ParseConfig,
+    extra: &SourcedInputs<'_>,
+    before: u64,
+) -> Result<Outcome, Error> {
     let unchanged = Outcome {
         bits_before: before,
         bits_after: before,

@@ -15,17 +15,19 @@
 use crate::budget::Budget;
 use crate::checked;
 use crate::dict::{DictIndex, DictTable};
-use crate::entropy::{exact_bits, optimize_entropy};
+use crate::entropy::{exact_bits, optimize_entropy, polish_from};
 use crate::meta::Stages;
 use crate::parse::{
-    CostMode, DictMatcher, MatchSource, ParseConfig, SourcedInputs, build_match_table, end_cache,
-    meta_block_len, rebase_start_cache, reparse_sourced,
+    CostMode, DictMatcher, MatchSource, ParseConfig, SourcedInputs, build_match_table,
+    cached_match_table, end_cache, meta_block_len, rebase_start_cache, reparse_from,
+    reparse_sourced,
 };
 use crate::tier::{self, Tier};
 use crate::types::{Effort, Error, Optimized, Options};
 use krapfli::ir::{CompressedMetaBlock, MetaBlock, Stream};
 use krapfli::{Limits, MetaBlockEnv, SerializeOptions, stream_bits};
-use krapfli_lz::Config;
+use krapfli_lz::{Config, MatchTable};
+use std::sync::Arc;
 
 /// Largest input a 16-bit window covers.
 const SMALL_WINDOW_INPUT: usize = (1 << 16) - 16;
@@ -238,6 +240,20 @@ fn match_config(effort: &Effort) -> Config {
     }
 }
 
+/// The match table of a meta-block of `len` bytes, from the shared cache
+/// when there is one and no memory budget.
+fn match_table(
+    budget: &Budget,
+    env: &MetaBlockEnv<'_>,
+    len: usize,
+    config: Config,
+) -> Result<Arc<MatchTable>, Error> {
+    match &budget.tables {
+        Some(cache) if budget.memory_free() => cached_match_table(cache, env, len, config),
+        _ => build_match_table(env, len, config).map(Arc::new),
+    }
+}
+
 /// Parser settings of a tier under the memory budget.
 fn parse_config(effort: &Effort, tier: &Tier, budget: &Budget) -> ParseConfig {
     let config = ParseConfig::from_effort(&tier::at(effort, tier.parse_level));
@@ -283,7 +299,7 @@ pub(crate) fn optimize_block(
     rebase_start_cache(mb, env, start_cache)?;
     let len = meta_block_len(mb, env)?;
     let table = if ctx.budget.keeps_table(len) {
-        Some(build_match_table(env, len, match_config(effort))?)
+        Some(match_table(ctx.budget, env, len, match_config(effort))?)
     } else {
         None
     };
@@ -292,7 +308,7 @@ pub(crate) fn optimize_block(
     let dict_table = dict_table(ctx, env, len, several_parses(&tier, &config))?;
     let inputs = SourcedInputs {
         start_cache,
-        matches: table.as_ref().map_or(
+        matches: table.as_deref().map_or(
             MatchSource::Finder(match_config(effort)),
             MatchSource::Table,
         ),
@@ -303,18 +319,19 @@ pub(crate) fn optimize_block(
         entropy: tier::at(effort, tier.entropy_level),
         budget: ctx.budget,
     };
-    let mut bits = refine(mb, env, &step, (&config, &inputs))?;
+    let initial = exact_bits(mb, env)?;
+    let (mut bits, mut current) = refine(mb, env, &step, (&config, &inputs), initial)?;
     for variant in restarts(effort, &tier, &config, env.start) {
         if ctx.budget.expired() {
             break;
         }
         let mut cand = mb.clone();
-        reparse_sourced(&mut cand, env, &variant, &inputs)?;
-        optimize_entropy(&mut cand, env, &step.entropy)?;
-        let now = refine(&mut cand, env, &step, (&config, &inputs))?;
+        let parsed = reparse_from(&mut cand, env, &variant, &inputs, current)?.bits_after;
+        let polished = polish_from(&mut cand, env, &step.entropy, parsed)?;
+        let (now, last) = refine(&mut cand, env, &step, (&config, &inputs), polished)?;
         if now < bits {
             *mb = cand;
-            bits = now;
+            (bits, current) = (now, last);
         }
     }
     for &min_len in tier.basins {
@@ -323,8 +340,8 @@ pub(crate) fn optimize_block(
         }
         let mut cand = mb.clone();
         basin_parse(&mut cand, env, (effort, min_len), (&config, &inputs), len)?;
-        optimize_entropy(&mut cand, env, &step.entropy)?;
-        let now = refine(&mut cand, env, &step, (&config, &inputs))?;
+        let polished = optimize_entropy(&mut cand, env, &step.entropy)?.bits_after;
+        let (now, _) = refine(&mut cand, env, &step, (&config, &inputs), polished)?;
         if now < bits {
             *mb = cand;
             bits = now;
@@ -378,28 +395,30 @@ struct Step<'a> {
 }
 
 /// Alternates parsing and entropy optimization until a round brings no
-/// exact gain, the round budget is spent, or the time budget expires;
-/// returns the exact bits.
+/// exact gain, the round budget is spent, or the time budget expires.
+/// `bits` is the exact bits of `mb`; returns the exact bits of the best
+/// round and of `mb` on return (the costs each step reports, which equal
+/// [`exact_bits`], so it is not computed again).
 fn refine(
     mb: &mut CompressedMetaBlock,
     env: &MetaBlockEnv<'_>,
     step: &Step<'_>,
     (config, inputs): (&ParseConfig, &SourcedInputs<'_>),
-) -> Result<u64, Error> {
-    let mut bits = exact_bits(mb, env)?;
+    mut bits: u64,
+) -> Result<(u64, u64), Error> {
+    let mut current = bits;
     for round in 0..step.tier.rounds {
         if round > 0 && step.budget.expired() {
             break;
         }
-        reparse_sourced(mb, env, config, inputs)?;
-        optimize_entropy(mb, env, &step.entropy)?;
-        let now = exact_bits(mb, env)?;
-        if now >= bits {
+        let parsed = reparse_from(mb, env, config, inputs, current)?.bits_after;
+        current = polish_from(mb, env, &step.entropy, parsed)?;
+        if current >= bits {
             break;
         }
-        bits = now;
+        bits = current;
     }
-    Ok(bits)
+    Ok((bits, current))
 }
 
 /// Relative size of the symbol cost perturbation of a restart (5%, 15% and

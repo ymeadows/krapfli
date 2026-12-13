@@ -1,6 +1,6 @@
 //! Pruning of copy lengths that cannot improve their end position.
 
-use super::{Evaluator, lengths};
+use super::{Evaluator, infinite, lengths};
 use crate::parse::codes::copy_code;
 use crate::parse::graph::Graph;
 
@@ -21,8 +21,13 @@ impl Evaluator<'_> {
         let need = copy_code(upto);
         let mut lb = [f64::INFINITY; crate::parse::codes::NUM_LEN_CODES];
         for p in &self.prep {
-            for (cc, slot) in lb.iter_mut().enumerate().take(need.saturating_add(1)) {
-                *slot = slot.min(p.explicit_at(cc).min(p.implicit_at(cc)));
+            let rows = p
+                .explicit
+                .iter()
+                .chain(infinite())
+                .zip(p.implicit.iter().chain(infinite()));
+            for (slot, (&e, &i)) in lb.iter_mut().take(need.saturating_add(1)).zip(rows) {
+                *slot = slot.min((p.base + e).min(p.base + i));
             }
         }
         self.live.clear();

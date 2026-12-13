@@ -29,6 +29,7 @@ use crate::seeds::{Role, Seed};
 use krapfli::{Limits, decode};
 use krapfli_opt::Effort;
 use krapfli_opt::dict::DictIndex;
+use krapfli_opt::parse::MatchTableCache;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -241,6 +242,8 @@ struct Run<'a> {
     /// Threads each optimizer call of the current batch may use.
     inner: AtomicU32,
     dict: Option<Arc<DictIndex>>,
+    /// Match tables shared by all optimizer calls of the run.
+    tables: Arc<MatchTableCache>,
 }
 
 impl Run<'_> {
@@ -280,6 +283,7 @@ impl Run<'_> {
             memory_bytes: self.cfg.optimizer_memory,
             single_tier: true,
             dict: self.dict.clone(),
+            match_tables: Some(Arc::clone(&self.tables)),
             threads: self.inner.load(Ordering::Relaxed),
         }
     }
@@ -313,6 +317,7 @@ pub fn run(cfg: &PipelineConfig<'_>) -> Result<PipelineResult, RunError> {
         hit: AtomicBool::new(false),
         inner: AtomicU32::new(1),
         dict,
+        tables: Arc::default(),
     };
     let mut slots: Vec<Slot> = cfg
         .seeds
@@ -390,6 +395,7 @@ mod tests {
             hit: AtomicBool::new(false),
             inner: AtomicU32::new(1),
             dict: None,
+            tables: Arc::default(),
         }
     }
 
@@ -433,6 +439,7 @@ mod tests {
             hit: AtomicBool::new(false),
             inner: AtomicU32::new(1),
             dict: None,
+            tables: Arc::default(),
         };
         let good = krapfli::serialize(&seeds::builtin_stream(b"abcd", 16)).unwrap();
         assert_eq!(run.verify(&good), Ok(()));
