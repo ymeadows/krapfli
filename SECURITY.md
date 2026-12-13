@@ -91,6 +91,7 @@ Resource limits
 - Without `--memory-limit` there is no overall memory cap for a whole run. The 1 GiB input and output caps bound the data, but the encoder's working set is many times larger than the input.
 - Large-window (non-standard) Brotli streams are rejected by default.
 - Allocations sized from untrusted data use fallible allocation under the configured memory limit.
+- With `--memory-limit`, every structure whose size depends on the input (the data, the seed encoders, match tables and finders, parse graphs, and the entropy and structure stages) is charged against the limit before it is allocated. What does not fit is reduced or skipped, and an input whose stock seed does not fit is refused. The estimates leave out allocator overhead and freed memory the system allocator keeps; `docs/CLI.md` gives the measured slack.
 - Search loops terminate within the configured iteration, time, and memory budgets, and retain the best validated candidate while they run. (A worker panic is the exception: see above.)
 
 Output correctness

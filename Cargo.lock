@@ -123,8 +123,13 @@ dependencies = [
  "krapfli",
  "krapfli-cref",
  "krapfli-lz",
+ "krapfli-testalloc",
  "proptest",
 ]
+
+[[package]]
+name = "krapfli-testalloc"
+version = "0.1.0"
 
 [[package]]
 name = "krapfli-verified"

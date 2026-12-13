@@ -55,6 +55,12 @@ use plan::{Plan, Rng};
 pub(crate) fn scoped_threads(threads: u32) -> pool::Scoped {
     pool::Scoped::new(threads)
 }
+
+/// The worker count a request of `threads` resolves to (0: the innermost
+/// [`scoped_threads`] count, else the available parallelism, at most 8).
+pub(crate) fn resolve_threads(threads: u32) -> usize {
+    pool::resolve(threads)
+}
 use streams::Streams;
 
 /// An invalid-IR error.

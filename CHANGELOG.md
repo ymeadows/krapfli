@@ -55,3 +55,16 @@ Security fixes are listed under a "Security" heading in plain language.
   `(os error N)`.
 - A directory given without `-r` is reported as such, with a hint to pass `-r`.
 - Compressed output is unchanged.
+
+### Security
+
+- `--memory-limit` now holds on highly repetitive input. Before, 16 MiB of zeros with
+  `--memory-limit 1G` peaked at 7.8 GB: for every 64 KiB parse segment the parser allocated
+  literal cost sums reaching back to the start of a long run, and the system allocator kept
+  the freed blocks. The sums now cover only the segment (the output is unchanged), and the
+  limit now covers the data, the seed encoders, and every optimizer stage, not only the parse
+  graph and match tables. Structures that do not fit are reduced or skipped, and an input
+  whose stock seed does not fit is refused. Without a limit, these inputs also use far less
+  memory (1.7 GB down to 0.26 GB for 4 MiB of zeros).
+- The optimizer's memory budget no longer depends on `--threads`, so neither does the output
+  under `--memory-limit`.
