@@ -356,3 +356,52 @@ fn derived_seeds_run_even_past_the_deadline_and_are_flagged() {
         assert_eq!(result.reports[1].status, Status::Verified);
     }
 }
+
+#[test]
+fn stages_are_numbered_in_order_and_published_to_their_cell() {
+    let all = [
+        Stage::Queued,
+        Stage::Reading,
+        Stage::Baselines,
+        Stage::Screening,
+        Stage::Optimizing,
+        Stage::Writing,
+    ];
+    for (i, stage) in all.into_iter().enumerate() {
+        assert_eq!(usize::from(stage.to_u8()), i);
+        assert_eq!(Stage::from_u8(stage.to_u8()), stage);
+        let cell = AtomicU8::new(99);
+        stage.publish(Some(&cell));
+        assert_eq!(usize::from(cell.load(Ordering::Relaxed)), i);
+    }
+    assert_eq!(Stage::from_u8(6), Stage::Queued);
+    assert_eq!(Stage::from_u8(255), Stage::Queued);
+    // Publishing nowhere is allowed.
+    Stage::Writing.publish(None);
+    let labels: Vec<_> = all.iter().map(|s| s.label()).collect();
+    assert_eq!(
+        labels,
+        [
+            "waiting",
+            "reading",
+            "building baselines",
+            "screening",
+            "optimizing",
+            "writing"
+        ]
+    );
+}
+
+#[test]
+fn a_run_publishes_its_progress_and_stops_at_optimizing() {
+    let data = b"hello hello hello hello".repeat(4);
+    let plan = seeds::plan(data.len(), 1, 24, None);
+    let cell = AtomicU8::new(Stage::Queued.to_u8());
+    let mut cfg = config(&data, &plan);
+    cfg.stage = Some(&cell);
+    run(&cfg).unwrap();
+    assert_eq!(
+        Stage::from_u8(cell.load(Ordering::Relaxed)),
+        Stage::Optimizing
+    );
+}

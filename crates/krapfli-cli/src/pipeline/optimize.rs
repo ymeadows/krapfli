@@ -320,6 +320,11 @@ fn chain(run: &Run<'_>, screened: &Stream, level: u32) -> Outcome {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
     use crate::pipeline::test_util::{config, fresh, manual_seed};
@@ -380,8 +385,8 @@ mod tests {
 
     fn slot_of(index: usize, group: u32, len: usize, optimize: bool) -> (Seed, Slot) {
         let seed = Seed {
-            group,
             optimize,
+            group,
             ..manual_seed(SeedKind::Builtin { lgwin: 16 }, Role::Extra)
         };
         let mut slot = Slot::new(index, &seed);
