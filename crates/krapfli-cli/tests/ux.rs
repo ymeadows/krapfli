@@ -249,9 +249,13 @@ fn check_against_schema(record: &json::Value, schema: &json::Value) {
         .iter()
         .map(json::Value::as_str)
         .collect();
-    assert_eq!(
-        keys, required,
-        "{kind} record fields differ from the schema"
+    let json::Value::Object(known) = def.get("properties") else {
+        panic!()
+    };
+    let known: BTreeSet<&str> = known.iter().map(|(k, _)| k.as_str()).collect();
+    assert!(
+        keys.is_superset(&required) && keys.is_subset(&known),
+        "{kind} record fields differ from the schema: {keys:?}"
     );
     for (key, value) in fields {
         let prop = def.get("properties").get(key);

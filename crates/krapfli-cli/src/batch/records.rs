@@ -81,7 +81,7 @@ pub fn file_record(job: &Job, report: &Report, effort: u32) -> String {
         (Some(i), Some(o)) => Json::Int(saved(i, o)),
         _ => Json::Null,
     };
-    let doc = Json::Obj(Vec::from([
+    let mut fields = Vec::from([
         ("schema", Json::Uint(SCHEMA)),
         ("type", string("file")),
         ("input", string(&job.json_input())),
@@ -104,8 +104,14 @@ pub fn file_record(job: &Job, report: &Report, effort: u32) -> String {
         ("elapsed_ms", millis(report.elapsed)),
         ("time_limit_reached", Json::Bool(report.time_limit_hit)),
         ("error", error),
-    ]));
-    line(&doc)
+    ]);
+    if let Some(raw) = job.json_input_b64() {
+        fields.push(("input_path_b64", Json::Str(raw)));
+    }
+    if let Some(raw) = job.json_output_b64() {
+        fields.push(("output_path_b64", Json::Str(raw)));
+    }
+    line(&Json::Obj(fields))
 }
 
 /// The final `"type": "summary"` record.
@@ -148,6 +154,46 @@ fn line(doc: &Json) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn names_that_are_not_utf8_get_their_bytes_in_base64() {
+        use crate::args::InputSpec;
+        use crate::batch::job::Outcome;
+        use crate::batch::plan::Target;
+        use std::os::unix::ffi::OsStrExt;
+        let raw = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
+        let mut job = Job {
+            input: InputSpec::Path(raw.to_os_string()),
+            target: Target::File(std::path::PathBuf::from(raw).with_extension("txt.br")),
+            walked: None,
+        };
+        let report = Report {
+            outcome: Outcome::Planned,
+            input_bytes: None,
+            output_bytes: None,
+            baseline_bytes: None,
+            elapsed: Duration::ZERO,
+            time_limit_hit: false,
+            verbose: None,
+            stdout_data: None,
+            stats_stdout: None,
+        };
+        let text = file_record(&job, &report, 1);
+        assert!(text.contains("\"input\":\"caf\u{fffd}.txt\""), "{text}");
+        assert!(
+            text.contains("\"input_path_b64\":\"Y2Fm6S50eHQ=\""),
+            "{text}"
+        );
+        assert!(
+            text.contains("\"output_path_b64\":\"Y2Fm6S50eHQuYnI=\""),
+            "{text}"
+        );
+        job.input = InputSpec::Path("plain.txt".into());
+        job.target = Target::Stdout;
+        let text = file_record(&job, &report, 1);
+        assert!(!text.contains("_b64"), "{text}");
+    }
 
     #[test]
     fn percentages_are_signed_and_safe() {

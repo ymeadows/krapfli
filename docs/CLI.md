@@ -223,7 +223,11 @@ compressed data too. The machine-readable schema is
 real output against it.
 
 Every record has `"schema": 1` and a `type`. Paths are given as passed on the command line (or
-as found by `-r`); bytes that are not valid UTF-8 become U+FFFD.
+as found by `-r`); bytes that are not valid UTF-8 become U+FFFD. Because two different names can
+then look the same, a `file` record for such a name also carries the exact bytes in base64 (see
+`input_path_b64` and `output_path_b64` below). Those two fields are absent for names that are
+valid UTF-8, so a consumer must not require them. Only Unix names are plain bytes; on other
+platforms the fields never appear.
 
 `file` record:
 
@@ -231,6 +235,8 @@ as found by `-r`); bytes that are not valid UTF-8 become U+FFFD.
 | --- | --- | --- |
 | `input` | string | Input path; `-` for standard input. |
 | `output` | string | Output path; `-` for standard output. Present even if nothing was written. |
+| `input_path_b64` | string, optional | Only when the input name is not valid UTF-8: its exact bytes in standard base64 (RFC 4648, padded). |
+| `output_path_b64` | string, optional | Only when the output name is not valid UTF-8: its exact bytes in standard base64. |
 | `status` | string | `written`, `skipped`, `failed`, or `planned` (dry run). |
 | `skip_reason` | string or null | `not_smaller` (`--if-smaller`), `below_min_size` (`--min-size`), or `output_exists` (`--skip-existing`). |
 | `input_bytes` | integer or null | Input size. |

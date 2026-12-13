@@ -111,6 +111,36 @@ fn escape_into(text: &str, out: &mut String) {
     out.push('"');
 }
 
+/// Standard base64 (RFC 4648, with `=` padding) of `bytes`.
+#[must_use]
+pub fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let digit = |n: u32| {
+        let index = usize::try_from(n & 63).unwrap_or(0);
+        ALPHABET.get(index).copied().map_or('=', char::from)
+    };
+    let push = |out: &mut String, [a, b, c]: [u8; 3], kept: usize| {
+        let n = (u32::from(a) << 16) | (u32::from(b) << 8) | u32::from(c);
+        out.push(digit(n >> 18));
+        out.push(digit(n >> 12));
+        out.push(if kept > 1 { digit(n >> 6) } else { '=' });
+        out.push(if kept > 2 { digit(n) } else { '=' });
+    };
+    let mut out = String::new();
+    let (groups, rest) = bytes.as_chunks::<3>();
+    for group in groups {
+        push(&mut out, *group, 3);
+    }
+    if !rest.is_empty() {
+        let mut group = [0_u8; 3];
+        for (slot, byte) in group.iter_mut().zip(rest) {
+            *slot = *byte;
+        }
+        push(&mut out, group, rest.len());
+    }
+    out
+}
+
 /// Renders `text` as a quoted, escaped JSON string.
 #[must_use]
 pub fn quote(text: &str) -> String {
@@ -133,6 +163,23 @@ mod tests {
         assert_eq!(quote("a\"b\\c\nd\te\r"), r#""a\"b\\c\nd\te\r""#);
         assert_eq!(quote("\u{1}\u{1f}\u{8}\u{c}"), r#""\u0001\u001f\b\f""#);
         assert_eq!(quote("\u{7f}\u{2028}"), "\"\\u007f\\u2028\"");
+    }
+
+    #[test]
+    fn base64_matches_rfc_4648() {
+        let cases: [(&[u8], &str); 8] = [
+            (b"", ""),
+            (b"M", "TQ=="),
+            (b"Ma", "TWE="),
+            (b"Man", "TWFu"),
+            (b"Many", "TWFueQ=="),
+            (b"Many.", "TWFueS4="),
+            (b"Many.!", "TWFueS4h"),
+            (b"\xff\xfe\x00a.txt", "//4AYS50eHQ="),
+        ];
+        for (bytes, want) in cases {
+            assert_eq!(base64(bytes), want, "{bytes:?}");
+        }
     }
 
     #[test]
