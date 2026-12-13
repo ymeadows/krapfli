@@ -501,3 +501,24 @@ fn error_messages_never_echo_values() {
     let e = parse(&["--effort", "SECRET\x1b", "in"]).unwrap_err();
     assert!(!e.to_string().contains("SECRET"));
 }
+
+#[test]
+fn color_accepts_each_of_its_words() {
+    assert_eq!(opts(&["--color", "auto", "in"]).color, ColorChoice::Auto);
+    assert_eq!(
+        opts(&["--color", "always", "in"]).color,
+        ColorChoice::Always
+    );
+    assert_eq!(opts(&["--color=never", "in"]).color, ColorChoice::Never);
+    assert_eq!(opts(&["--no-color", "in"]).color, ColorChoice::Never);
+    assert_eq!(opts(&["in"]).color, ColorChoice::Auto);
+}
+
+#[test]
+fn help_synopsis_pairs_the_short_and_long_names_with_the_value_placeholder() {
+    let synopsis = |long| spec::by_long(long).unwrap().synopsis();
+    assert_eq!(synopsis("--output"), "-o, --output FILE");
+    assert_eq!(synopsis("--stdout"), "-c, --stdout");
+    assert_eq!(synopsis("--effort"), "    --effort N");
+    assert_eq!(synopsis("--skip-existing"), "    --skip-existing");
+}
