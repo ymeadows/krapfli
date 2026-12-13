@@ -8,6 +8,10 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
+authors = ["Y Meadows"]
+repository = "https://github.com/ymeadows/krapfli"
+homepage = "https://github.com/ymeadows/krapfli"
+readme = "README.md"
 description = "Ultra-high-effort Brotli encoder that emits standard RFC 7932 streams"
 keywords = ["brotli", "compression", "zopfli", "encoder"]
 categories = ["compression"]
@@ -24,8 +28,6 @@ warnings = "warn"
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
-# No repository URL exists until the project is published.
-cargo_common_metadata = "allow"
 # Restriction lints required by PROJECT_REQUIREMENTS.md (security section).
 arithmetic_side_effects = "deny"
 as_conversions = "deny"

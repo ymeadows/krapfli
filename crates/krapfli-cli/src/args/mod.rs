@@ -97,7 +97,7 @@ impl Options {
 }
 
 /// The effort level used when `--effort` is not given.
-pub const DEFAULT_EFFORT: u32 = 10;
+pub const DEFAULT_EFFORT: u32 = 5;
 
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]

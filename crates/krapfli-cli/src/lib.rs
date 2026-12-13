@@ -58,7 +58,7 @@ OPTIONS:
     -o, --output FILE      output file (default: INPUT.br; never overwrites without --force)
     -c, --stdout           write to standard output
     -f, --force            replace an existing output file (never the input)
-        --effort N         effort level; presets 1, 5, 10, 100, 1000 (default 10).
+        --effort N         effort level; presets 1, 5, 10, 100, 1000 (default 5).
                            Levels 2 to 5, 6 to 10, and 11 to 100 each do the same
                            work; a higher preset is never larger than a lower one
         --iterations N     passes of the top effort tier (default from effort)

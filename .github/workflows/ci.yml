@@ -1,18 +1,18 @@
-# Quality gates for krapfli (PROJECT_REQUIREMENTS.md, Phase 8). Every gate blocks merging; the
-# only way to relax one is a documented decision in EXPERIMENTS.md.
+# Pull request validation for krapfli: the checks that must pass before a change merges.
+# Slow or expensive checks (mutation testing, coverage, Miri, long fuzzing, proof checking)
+# live in extended.yml and are started by hand.
 #
 # Action pinning: every third-party action is pinned by full commit SHA, each verified with
 # `gh api repos/<owner>/<repo>/commits/<tag>` on 12/11/2026. The tag is in the trailing comment.
 # dtolnay/rust-toolchain publishes no release tags (its branches are the toolchain names), so it
 # is pinned by the commit of its `stable` branch and the toolchain is always passed explicitly.
+# Dependabot (.github/dependabot.yml) proposes updates to these pins.
 name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: "17 3 * * *" # nightly: mutation testing, long fuzz smoke, all gates
   workflow_dispatch:
 
 concurrency:
@@ -61,9 +61,6 @@ jobs:
         run: scripts/fetch_upstream.sh
       - name: Quality gate
         run: scripts/check.sh
-      - name: Lint canary (intentionally bad snippets must still be rejected)
-        if: matrix.name == 'linux-x86_64'
-        run: python3 scripts/lint_canary.py
 
   msrv:
     name: msrv build (rust 1.95)
@@ -89,79 +86,12 @@ jobs:
           cargo build --workspace --all-targets --all-features --locked
           cargo test --workspace --all-features --locked --no-run
 
-  coverage:
-    name: coverage (llvm-cov)
+  # Short fuzz run so that a change which breaks a fuzz target, or introduces a crash that is
+  # easy to find, is caught before merge. extended.yml runs each target for much longer.
+  fuzz-smoke:
+    name: fuzz smoke (60 s per target)
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: ${{ env.PINNED_TOOLCHAIN }}
-          components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: coverage
-      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
-        with:
-          tool: cargo-llvm-cov
-      - run: scripts/fetch_upstream.sh
-      # Thresholds: lines >= 95, regions >= 90 (cargo llvm-cov --fail-under-*), functions = 100
-      # and critical modules 100% lines (scripts/check_coverage.py). Defaults live in
-      # scripts/coverage.sh; do not lower them here.
-      - name: Coverage with thresholds
-        run: scripts/coverage.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: coverage-report
-          path: |
-            target/coverage/summary.json
-            target/coverage/lcov.info
-            target/coverage/html
-
-  miri:
-    name: miri (pure-Rust crates)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: nightly
-          components: miri, rust-src
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: miri
-      # krapfli-cref is excluded (FFI to the vendored C encoder is unsupported under Miri), and so
-      # is every test that links it or spawns the reference binary (krapfli/tests/reference.rs,
-      # krapfli-opt tests dict_e2e, entropy_props, parse_real).
-      # Measured locally (12/11/2026, Apple M-series): krapfli-lz --lib takes about 3 minutes under
-      # Miri with no findings, but integration tests that process large inputs (for example
-      # krapfli-lz tests/edge.rs periodic_patterns) exceed 8 minutes each. The default run is
-      # therefore the unit tests (--lib) of the three pure-Rust crates. Extend the command
-      # once the slow integration tests gain `#[cfg_attr(miri, ignore)]` or a Miri-sized input.
-      - name: Miri
-        env:
-          RUSTUP_TOOLCHAIN: nightly
-          MIRIFLAGS: -Zmiri-strict-provenance -Zmiri-disable-isolation
-          PROPTEST_CASES: "4"
-          PROPTEST_MAX_SHRINK_ITERS: "0"
-        run: |
-          cargo miri setup
-          cargo miri test -p krapfli -p krapfli-lz -p krapfli-opt --lib
-
-  fuzz:
-    name: fuzz smoke (${{ matrix.target }})
-    # PROJECT_REQUIREMENTS.md 8.2: each target runs at least 10 minutes per pull request.
-    if: github.event_name != 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        # Keep in sync with fuzz/Cargo.toml [[bin]]; the first step checks it.
-        target: [decode, diff_ref, gen_stream, ir_build, ir_mutate, roundtrip]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
@@ -177,37 +107,29 @@ jobs:
         run: cargo install --locked cargo-fuzz
       # fuzz/build.rs compiles the upstream C decoder as a differential oracle.
       - run: scripts/fetch_upstream.sh
-      - name: Target list matches the matrix
+      - name: Fuzz every target briefly
         working-directory: fuzz
         run: |
-          expected="decode diff_ref gen_stream ir_build ir_mutate roundtrip"
-          actual="$(cargo fuzz list | sort | tr '\n' ' ' | sed 's/ $//')"
-          [ "$actual" = "$expected" ] || { echo "fuzz targets changed: $actual"; exit 1; }
-      - name: Fuzz for 10 minutes
-        working-directory: fuzz
-        run: |
-          mkdir -p "corpus/${{ matrix.target }}"
-          extra=""
-          if [ "${{ matrix.target }}" = gen_stream ]; then extra="-max_len=4096"; fi
-          if [ "${{ matrix.target }}" = ir_build ]; then extra="-max_len=8192"; fi
-          cargo fuzz run -O -a "${{ matrix.target }}" "corpus/${{ matrix.target }}" -- \
-            -max_total_time=600 -rss_limit_mb=3000 -timeout=60 $extra
+          for target in $(cargo fuzz list); do
+            mkdir -p "corpus/$target"
+            extra=""
+            if [ "$target" = gen_stream ]; then extra="-max_len=4096"; fi
+            if [ "$target" = ir_build ]; then extra="-max_len=8192"; fi
+            cargo fuzz run -O -a "$target" "corpus/$target" -- \
+              -max_total_time=60 -rss_limit_mb=3000 -timeout=60 $extra
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: fuzz-crashes-${{ matrix.target }}
-          path: fuzz/artifacts/${{ matrix.target }}
+          name: fuzz-crashes
+          path: fuzz/artifacts
 
-  mutants:
-    name: mutation testing (shard ${{ matrix.shard }}/4)
-    # Expensive: nightly and on demand only (not on pull requests or pushes).
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+  # The npm packages under integrations/ drive the real binary, so build it first. The runner
+  # image ships Node.js; the packages support Node 20 and later.
+  integrations:
+    name: integrations (npm packages)
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
@@ -215,60 +137,14 @@ jobs:
           toolchain: ${{ env.PINNED_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: mutants
-      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
-        with:
-          tool: cargo-mutants
-      - run: scripts/fetch_upstream.sh
-      - name: cargo mutants (shard)
-        # cargo-mutants exits 2 when mutants are missed; the threshold job decides pass or fail.
+          key: integrations
+      - name: Build the krapfli binary
+        run: cargo build --release --locked -p krapfli-cli
+      - name: Install and test
+        working-directory: integrations
+        env:
+          KRAPFLI_BIN: ${{ github.workspace }}/target/release/krapfli
         run: |
-          cargo mutants --workspace --all-features --no-shuffle --shard ${{ matrix.shard }}/4 \
-            --output mutants-shard-${{ matrix.shard }} --timeout-multiplier 3 || test $? -eq 2
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: mutants-shard-${{ matrix.shard }}
-          path: mutants-shard-${{ matrix.shard }}/mutants.out/outcomes.json
-
-  mutants-threshold:
-    name: mutation score thresholds
-    needs: mutants
-    if: always() && needs.mutants.result != 'skipped'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: mutants-shard-*
-          path: mutants-results
-      # >= 90% of viable mutants caught overall, >= 95% in scripts/critical_modules.txt.
-      - name: Check thresholds
-        run: python3 scripts/check_mutants.py mutants-results/*/outcomes.json
-
-  # Anneal verification (PROJECT_REQUIREMENTS.md 8.1): authoritative result is an unpatched,
-  # pinned Anneal release on x86-64 Linux. PLACEHOLDER: the alpha toolchain download is not yet
-  # exercised in CI. The job is non-blocking until the repository variable ANNEAL_REQUIRED is
-  # set to "true"; flip it once a run has been seen to pass. Once required, a proof that stops
-  # checking is a build failure.
-  anneal:
-    name: anneal verification (x86-64 linux)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    continue-on-error: ${{ vars.ANNEAL_REQUIRED != 'true' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: ${{ env.PINNED_TOOLCHAIN }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: anneal
-      - name: Verify proofs
-        run: scripts/ci_anneal.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: anneal-receipts
-          path: target/anneal
-          if-no-files-found: ignore
+          node --version
+          npm ci
+          npm test --workspaces

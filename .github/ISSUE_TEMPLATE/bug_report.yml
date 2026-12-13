@@ -1,0 +1,55 @@
+name: Bug report
+description: Wrong output, a crash, a hang, or behavior that differs from the documentation
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. See SECURITY.md.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem is it?
+      options:
+        - Output does not decode to the input, or a Brotli decoder rejects it
+        - Output is larger than stock brotli -q 11
+        - Crash or panic
+        - Hang, or far more time or memory than expected
+        - Build or install problem
+        - Integration (Vite, webpack, Node package)
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: krapfli version
+      description: Output of `krapfli --version`, or the commit you built from
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and CPU architecture
+      placeholder: Ubuntu 24.04 x86-64, macOS 15 arm64
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command line
+      render: sh
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include error messages and, if you can, the `--stats-json` output.
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Input file
+      description: Attach the input, or the smallest input that still shows the problem. If you cannot share it, describe its type and size.

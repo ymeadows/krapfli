@@ -1,0 +1,24 @@
+# Keeps pinned dependencies current. Every update arrives as a pull request and has to pass ci.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directories: ["/", "/fuzz"]
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /integrations
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
