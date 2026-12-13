@@ -140,6 +140,9 @@ type: some structured files gain more than 5%, and already-dense files gain well
   fuzzing also cross-check output against the C reference decoder, and a CLI test decodes
   krapfli output with every external decoder it finds (reference binary, Homebrew `brotli`,
   Node).
+- Browser check (manual, December 12, 2026): four effort 5 outputs (text, JavaScript, CSS,
+  JSON) served over HTTP with `Content-Encoding: br` were fetched in headless Chrome 158, and
+  the SHA-256 of each decoded body matched the original file.
 - Three functions on the decode path (`update_cache`, `resolve_short_code`, `peek_bits`) are
   proven with Anneal and Lean against compiler output captured from their Rust source on
   Linux. The receipts are marked experimental, and correspondence between that output and

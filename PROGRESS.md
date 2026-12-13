@@ -89,10 +89,12 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 
 ## Next
 
-1. Log E-007, refresh the README table.
+1. Done: E-007 logged, README table refreshed. Mutation run in progress
+   (`scratchpad/mut/run.sh`, outputs in `scratchpad/mut/out-*`).
 2. Mutation runs (optimizer crate, remaining core shards); prune the `ir_build` fuzz corpus and re-fuzz;
    rerun full `scripts/check.sh`.
-3. Final benchmark report with Pareto frontier; browser decode test.
+3. Final benchmark report with Pareto frontier. (Browser decode test done: Chrome 158 decoded four
+   outputs served with `Content-Encoding: br`, hashes matched.)
 4. Decisions left for the user: the 3% median target is not met (ceiling about 2% to 2.4%); the 100%
    function and critical-module line coverage targets need unreachable defensive branches removed or the
    targets relaxed; a `LICENSE` file needs a copyright holder name; the default effort is 10 although
