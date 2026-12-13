@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Anneal feasibility spike for krapfli.
 //!
 //! Small, pure functions of the kind a Brotli encoder needs, written in the

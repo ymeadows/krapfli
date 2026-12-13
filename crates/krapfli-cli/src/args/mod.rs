@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Hand-written command-line argument parsing, driven by the option table in
 //! [`spec`].
 //!

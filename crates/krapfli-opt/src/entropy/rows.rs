@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Per-symbol cost rows of the re-splitting dynamic program.
 //!
 //! The per-tree `-log2 p` tables are transposed once (one small row of tree

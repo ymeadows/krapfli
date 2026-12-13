@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Conversion between IR fields and [`Layout`]s, and generation of
 //! candidate layouts for one category.
 

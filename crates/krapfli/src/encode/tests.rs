@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Serializer tests: plan consistency checks and exact costs at every effort.
 #![allow(
     clippy::arithmetic_side_effects,

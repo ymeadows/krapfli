@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Turns a parse (a list of commands with positions) into a complete meta-block
 //! by translating the block splits and context maps of the original by position.
 

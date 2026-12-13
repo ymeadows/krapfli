@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The entropy-stage optimizer.
 //!
 //! Keeps the commands and literals of a compressed meta-block and

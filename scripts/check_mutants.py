@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Enforce krapfli mutation-score thresholds from cargo-mutants outcomes.json files.
 
 Usage: check_mutants.py OUTCOMES.json [OUTCOMES.json ...]

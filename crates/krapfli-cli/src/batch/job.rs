@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Compressing one file: read, build candidates, verify, write.
 
 use super::plan::{Job, Target};

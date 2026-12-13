@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Proof that `bits::peek_bits` meets `Spec.property` (see Spec.lean).
 

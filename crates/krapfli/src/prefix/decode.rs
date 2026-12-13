@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Table-driven decoding of canonical prefix codes.
 //!
 //! Codes of up to [`ROOT_BITS`] bits are decoded with one table lookup;

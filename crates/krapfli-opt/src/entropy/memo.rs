@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Memos of pure computations, keyed by their full inputs, so a hit
 //! returns exactly what the computation would.
 //!

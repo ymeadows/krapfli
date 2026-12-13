@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A counting global allocator for krapfli's memory regression tests.
 //!
 //! The workspace forbids `unsafe` code, and implementing

@@ -1,4 +1,5 @@
 #![no_main]
+// SPDX-License-Identifier: MIT
 //! Structure-aware differential fuzzing: fuzzer bytes drive a generator that
 //! writes RFC 7932 streams field by field (with deliberate violations), and
 //! krapfli's decoder must agree with the upstream C decoder.

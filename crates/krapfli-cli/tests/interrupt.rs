@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! After the interrupt cleanup runs, no new temporary file can be created.
 //!
 //! This lives in its own test binary because the registry is process-wide: closing it

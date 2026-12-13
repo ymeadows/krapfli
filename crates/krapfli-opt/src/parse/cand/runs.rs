@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Match lengths at short code distances, remembered per position and
 //! carried from one position to the next.
 

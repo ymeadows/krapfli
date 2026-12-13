@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Plain Lean 4 model of `kraft::kraft_sum` and `kraft::is_complete_code`
 (crates/krapfli-verified/src/kraft.rs), with proofs.

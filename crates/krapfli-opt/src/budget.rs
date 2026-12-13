@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Time and memory limits checked while the optimizers run.
 //!
 //! # Memory accounting

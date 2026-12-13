@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Merging two adjacent compressed meta-blocks into one, and splitting one
 //! into two, without changing the decoded bytes.
 //!

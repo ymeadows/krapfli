@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Directory handles on platforms without descriptor-relative file
 //! operations: a conservative path-based fallback. Each step re-resolves the
 //! path, so a directory swapped during a run is not detected here, but

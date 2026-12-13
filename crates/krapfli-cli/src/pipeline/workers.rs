@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A fixed pool of scoped worker threads that maps a function over indices.
 
 use crate::error::RunError;

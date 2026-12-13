@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import type { CompressDirectoryOptions } from 'krapfli';
 
 declare namespace KrapfliWebpackPlugin {

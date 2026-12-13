@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 'use strict';
 // krapfli-webpack-plugin: precompress emitted assets to .br files with krapfli.
 // CommonJS so `require()` works in webpack.config.js on every supported Node version.

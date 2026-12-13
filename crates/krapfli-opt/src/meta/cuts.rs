@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Split candidates taken from the entropy structure of a meta-block.
 //!
 //! Evenly spaced cuts miss the places where the statistics change. The

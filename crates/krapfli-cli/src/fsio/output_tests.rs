@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Output permissions and the commit fallback without hard links.
 #![allow(
     clippy::disallowed_methods,

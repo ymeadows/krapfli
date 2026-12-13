@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Contract tests of the optimal re-parser on random and crafted meta-blocks.
 #![allow(
     clippy::disallowed_methods,

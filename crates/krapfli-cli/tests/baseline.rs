@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The guaranteed baseline is the stock `brotli -q 11 FILE` command line.
 #![allow(
     clippy::unwrap_used,

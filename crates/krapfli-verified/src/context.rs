@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Literal context ids (RFC 7932 section 7.1).
 //!
 //! The context id of a literal (0 to 63) depends on the literal block type's

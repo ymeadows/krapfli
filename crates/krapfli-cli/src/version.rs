@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! `--version` and `--version --json`, including the encoder fingerprint that
 //! integrations use as a cache key.
 

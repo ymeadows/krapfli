@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Zero runs of a context map chosen by cost: a run of `r` zeros is split
 //! into tokens (symbol 0 for one zero, symbol `k` in `1..=RLEMAX` for
 //! `2^k..2^(k+1)` zeros with `k` extra bits) minimizing the total bits under

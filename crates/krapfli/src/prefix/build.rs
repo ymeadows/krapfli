@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Optimal length-limited prefix codes by the package-merge algorithm
 //! (Larmore and Hirschberg, 1990).
 

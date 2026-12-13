@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Least-significant-bit-first bit output, plus a bit counter with the same interface.
 //!
 //! The serializer writes through the [`BitSink`] trait, so the exact same code

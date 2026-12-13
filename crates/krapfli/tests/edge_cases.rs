@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Edge cases, checked against the reference decoder where it applies.
 #![allow(
     clippy::unwrap_used,

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Plain Lean 4 models of the spike functions in `../src/lib.rs`, with proofs.
 

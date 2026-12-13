@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Reading prefix code definitions from the bitstream (RFC 7932 section 3.4, 3.5).
 
 use crate::bit_reader::BitReader;

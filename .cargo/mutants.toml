@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # cargo-mutants configuration (docs/development/PROJECT_REQUIREMENTS.md, 8.2).
 # Thresholds: at least 90% of viable mutants caught across the library, at least 95% in the
 # critical modules (scripts/critical_modules.txt); see scripts/check_mutants.py.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Window size lowering.
 //!
 //! The stream header codes a 16-bit window in 1 bit, 18 to 24 bits in 4, and

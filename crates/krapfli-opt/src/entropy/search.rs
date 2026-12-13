@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Candidate generation: which starting layouts and switch costs to try,
 //! and the distance parameter ranking.
 

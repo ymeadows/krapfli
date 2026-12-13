@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Block splitting: an exact dynamic program (Viterbi) over block types
 //! with a constant switch cost, plus helpers to convert between per-symbol
 //! type labels and block splits.

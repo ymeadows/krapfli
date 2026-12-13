@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 name: Bug report
 description: Wrong output, a crash, a hang, or behavior that differs from the documentation
 labels: [bug]

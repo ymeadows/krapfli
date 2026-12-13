@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The re-parser on real quality 11 output of the reference encoder.
 #![allow(missing_docs, clippy::unwrap_used, clippy::indexing_slicing)]
 

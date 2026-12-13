@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Histogram smoothing that makes code lengths cheaper to run-length encode.
 //!
 //! Ported from `BrotliOptimizeHuffmanCountsForRle` in `c/enc/entropy_encode.c`

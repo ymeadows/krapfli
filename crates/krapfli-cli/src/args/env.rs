@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Defaults from environment variables. Flags always take precedence; an
 //! empty variable counts as unset.
 

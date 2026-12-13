@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Run Anneal verification for krapfli on an Apple Silicon Mac via a native
 # arm64 Linux container. See docs/development/VERIFICATION.md ("How to run") for background.
 #

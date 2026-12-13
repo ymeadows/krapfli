@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Time limits, cancellation, and the tier chain of
 //! `optimize_stream_with_options`.
 #![allow(

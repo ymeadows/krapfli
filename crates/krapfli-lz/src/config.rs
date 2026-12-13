@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Match finder configuration.
 
 use crate::Error;

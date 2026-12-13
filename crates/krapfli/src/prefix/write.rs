@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Encoding prefix code definitions (RFC 7932 sections 3.4 and 3.5).
 //!
 //! The run-length tokenization of code lengths is ported from

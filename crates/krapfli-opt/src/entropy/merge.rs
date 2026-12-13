@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Greedy agglomerative merging of histograms by estimated cost.
 //!
 //! Pairwise merge deltas are kept in a table together with the minimum of

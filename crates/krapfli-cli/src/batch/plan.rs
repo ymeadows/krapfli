@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Turning the inputs on the command line into a list of jobs, walking
 //! directories for `--recursive`.
 

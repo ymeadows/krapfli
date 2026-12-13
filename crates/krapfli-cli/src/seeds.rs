@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Candidate seeds: the starting streams that the optimizers improve.
 //!
 //! The guarantee baseline is the stock `brotli -q 11 FILE` command line: the

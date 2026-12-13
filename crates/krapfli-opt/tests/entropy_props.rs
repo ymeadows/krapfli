@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Contract tests of the entropy optimizer: the result decodes identically,
 //! its exact cost never increases (and matches the reported outcome), the
 //! input is untouched when nothing improves, and runs are deterministic.

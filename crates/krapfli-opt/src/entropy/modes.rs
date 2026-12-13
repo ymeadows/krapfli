@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Literal context mode choice, independently per block type.
 //!
 //! For each block type and each of the four modes, the type's literals are

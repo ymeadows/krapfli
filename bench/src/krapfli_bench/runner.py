@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Benchmark runner: compress, decompress, verify, measure, cache."""
 
 from __future__ import annotations

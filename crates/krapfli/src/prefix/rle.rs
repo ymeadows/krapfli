@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exact run-length coding of code lengths (RFC 7932 section 3.5) and an
 //! exact choice of the code length code.
 //!

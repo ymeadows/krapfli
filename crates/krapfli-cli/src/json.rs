@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A tiny hand-written JSON emitter (output only).
 
 use std::fmt::Write as _;

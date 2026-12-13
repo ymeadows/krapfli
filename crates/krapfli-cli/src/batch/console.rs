@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Human-readable output on standard error: per-file lines, the batch
 //! summary, color, and the progress line. The wording here is for people and
 //! may change between releases; scripts should use `--json`.

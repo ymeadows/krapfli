@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The compression pipeline: seeds, screening, full effort, verification,
 //! selection.
 //!

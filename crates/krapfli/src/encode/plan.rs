@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Planning a compressed meta-block: prefix codes, block switch symbols,
 //! context map encodings, and every other open encoding choice.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exactness of the static dictionary index against a brute-force oracle.
 #![allow(
     clippy::disallowed_methods,

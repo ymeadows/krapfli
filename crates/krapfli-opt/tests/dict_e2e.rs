@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! End-to-end validation: streams built from dictionary matches decode to the
 //! input both in the krapfli interpreter and in the reference decoder.
 #![allow(

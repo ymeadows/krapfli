@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Output files: checked, written to a temporary file, and committed, all
 //! relative to one open directory.
 

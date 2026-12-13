@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The top-level optimization pipeline.
 //!
 //! Every compressed meta-block is optimized in stream order by alternating the

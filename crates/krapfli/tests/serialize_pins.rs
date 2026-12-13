@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exact serialized sizes of generated IR streams at every code effort.
 //!
 //! Each row is `(seed, generated stream, the same stream after serialize and parse)`. The

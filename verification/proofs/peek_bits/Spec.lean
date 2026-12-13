@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Specification for `krapfli_verified::bits::peek_bits`
 (crates/krapfli-verified/src/bits.rs).

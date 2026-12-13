@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Pruning of copy lengths that cannot improve their end position.
 
 use super::{Evaluator, infinite, lengths};

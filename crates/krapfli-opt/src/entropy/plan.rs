@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Work plans derived from the effort level, and the seeded random source.
 
 use crate::types::Effort;

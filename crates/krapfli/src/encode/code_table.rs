@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A prefix code ready for output: its chosen definition encoding and the
 //! canonical codeword of every symbol.
 

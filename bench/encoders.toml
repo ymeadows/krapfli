@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Extra named command encoders for `krapfli-bench run --encoders NAME`.
 # Placeholders: {in} {out} {size} (input bytes), {brotli} (reference CLI), {refenc},
 # {root} (repository root). The command is split with shell quoting rules but is NOT run

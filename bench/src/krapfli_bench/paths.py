@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Repository path helpers."""
 
 from __future__ import annotations

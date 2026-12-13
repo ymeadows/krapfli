@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Edge cases and pathological inputs.
 
 #![allow(

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The forward dynamic program over the positions of a meta-block, run in
 //! overlapping segments so that its memory is bounded by the segment size.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Contract tests of `optimize_stream`: trivial efforts, error variants,
 //! round trips through the public decoder, exact size monotonicity, and a
 //! hang guard on small mixed inputs.

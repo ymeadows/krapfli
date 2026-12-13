@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Parser experiments: the per-block parse and entropy loop with parser
 //! settings from the environment, reporting exact sizes.
 //!

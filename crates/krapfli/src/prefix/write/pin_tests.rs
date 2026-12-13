@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Pinned choices of the prefix code definition encoder: tie breaking, exact effort, and the
 //! run-length tokenization, on hand-built code lengths.
 #![allow(

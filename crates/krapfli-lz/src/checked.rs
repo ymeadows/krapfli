@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Checked replacements for standard library calls that can panic, which
 //! the workspace `clippy.toml` disallows (see `docs/QUALITY_BASELINE.md`).
 //! A disallowed call that remains lives here, behind a check that rules out

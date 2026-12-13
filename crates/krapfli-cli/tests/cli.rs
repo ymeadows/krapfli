@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Integration tests that run the built `krapfli` binary.
 #![allow(
     clippy::unwrap_used,

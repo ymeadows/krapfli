@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Directories and files found by `--recursive`, and how to reach them again
 //! safely when a job runs.
 //!

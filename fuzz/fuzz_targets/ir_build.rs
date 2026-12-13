@@ -1,4 +1,5 @@
 #![no_main]
+// SPDX-License-Identifier: MIT
 //! Valid-by-construction IR with wide parameter ranges (up to 256 block
 //! types and trees, all context modes, NPOSTFIX/NDIRECT extremes, dictionary
 //! words with every transform, cache codes), checked through serialize,

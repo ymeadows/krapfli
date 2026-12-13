@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Keeps pinned dependencies current. Every update arrives as a pull request and has to pass ci.yml.
 version: 2
 updates:

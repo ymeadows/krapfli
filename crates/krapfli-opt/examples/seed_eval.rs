@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Runs the full optimizer on an arbitrary seed stream, with no screening.
 //!
 //! Usage: `cargo run --release -p krapfli-opt --example seed_eval LEVEL INPUT SEED.br OUT.br`

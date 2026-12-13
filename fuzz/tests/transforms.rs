@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exhaustive comparison of every (word, transform) pair with the C reference.
 #[test]
 fn all_dictionary_transforms_match_reference() {

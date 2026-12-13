@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Safe wrapper around the original, unmodified Google Brotli C encoder.
 //!
 //! This crate is the only place in the krapfli project that contains C code,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // vite-plugin-krapfli: precompress build output to .br files with krapfli.
 // Runs in `closeBundle`, which Vite and Rollup both call after every file is on disk.
 

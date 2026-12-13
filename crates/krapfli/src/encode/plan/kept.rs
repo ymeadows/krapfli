@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Plans that reuse given codes: the codes stored in the IR, or the codes
 //! of an earlier plan, whose definition encodings are reused as they are.
 

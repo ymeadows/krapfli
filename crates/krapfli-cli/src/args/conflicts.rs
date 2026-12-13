@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Option combinations that cannot work, each refused with the way out.
 
 use super::{InputSpec, Options, OutputSpec, StatsTarget};

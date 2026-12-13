@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The three symbol streams of a compressed meta-block, extracted once.
 //!
 //! Commands and literals never change during entropy optimization, so the

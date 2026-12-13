@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Structural validation of compressed meta-blocks (everything that does not
 //! depend on the decoded data or the distance cache).
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Build the ``web`` split of the corpus manifest from pinned npm tarballs and doc archives.
 
 Usage (from ``bench/``; ``-I`` keeps the current directory and user site off ``sys.path``)::

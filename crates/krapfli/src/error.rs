@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Typed errors, resource limits, and memory accounting.
 //!
 //! Every fallible operation in the crate returns [`Error`]. Allocations whose

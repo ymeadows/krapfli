@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 name: Feature request
 description: Suggest an improvement or a new integration
 labels: [enhancement]

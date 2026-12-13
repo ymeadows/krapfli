@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Local search over unit-to-tree assignments: a unit moves to another tree
 //! when the estimated total cost of the two trees (entropy plus definition)
 //! falls. Unlike Lloyd reassignment this sees header costs and the effect

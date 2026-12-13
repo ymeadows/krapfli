@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Stream parser: RFC 7932 bytes to the IR, decoding the output along the way.
 //!
 //! The parser rejects every stream the reference decoder (v1.2.1) rejects,

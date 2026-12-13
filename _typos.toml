@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Spell-check configuration for krapfli (typos-cli). Run with `typos` from the repo root.
 [files]
 extend-exclude = [

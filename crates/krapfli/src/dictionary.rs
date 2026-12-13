@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The RFC 7932 static dictionary (Appendix A).
 //!
 //! `data/dictionary.bin` is `c/common/dictionary.bin` from Google Brotli

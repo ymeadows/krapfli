@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Measures the meta-block structure stage against Google Brotli quality 11.
 //!
 //! Usage: `cargo run --release -p krapfli-opt --example meta_eval [FILES...]`

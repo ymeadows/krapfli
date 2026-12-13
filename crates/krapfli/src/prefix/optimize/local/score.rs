@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Incremental scoring of moves of the local search: the accepted lengths
 //! keep their run boundaries and the prefix sums of their optimal run-length
 //! parse, so a move costs the runs it touches, not the length of the code.

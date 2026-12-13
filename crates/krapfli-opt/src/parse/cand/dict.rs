@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Static dictionary candidates from the matcher and from the seed parse.
 
 use super::Evaluator;

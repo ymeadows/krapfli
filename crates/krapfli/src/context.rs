@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Literal context modes and context id computation (RFC 7932 section 7.1).
 //!
 //! The context id is computed by `krapfli_verified::context`. The lookup

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Encoder abstraction: named command templates plus the parameter-search encoder."""
 
 from __future__ import annotations

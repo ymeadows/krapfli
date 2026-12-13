@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Diagnostics: the bits the parser's cost model assigns to a parse.
 
 use super::ParseConfig;

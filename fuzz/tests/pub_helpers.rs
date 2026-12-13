@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Random hostile inputs to public helper functions must not panic.
 use krapfli::ir::PrefixCode;
 

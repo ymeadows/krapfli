@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Position-based view of a meta-block: which block type of each category is
 //! in effect at every output position, and the output length.
 

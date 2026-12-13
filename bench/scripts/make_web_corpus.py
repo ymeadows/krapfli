@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Build the `web` corpus split. See `krapfli_bench/webcorpus.py` for the rules and usage.
 
 cd bench

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Searching meta-block boundaries: greedy merging of adjacent meta-blocks
 //! and recursive splitting, every decision taken on exact serialized bits.
 //!

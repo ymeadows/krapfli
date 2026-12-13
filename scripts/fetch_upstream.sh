@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Clone google/brotli at the pinned commit and build the reference CLI plus the
 # refenc parameter-exposing encoder tool. Idempotent.
 set -euo pipefail

@@ -1,4 +1,5 @@
 #![no_main]
+// SPDX-License-Identifier: MIT
 //! Parse a seed stream, mutate the IR with fuzzer bytes, then check that
 //! serialize, interpret, and meta_block_cost never panic, and that whenever
 //! serialize succeeds the stream decodes (both decoders) to interpret's output.

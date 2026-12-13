@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # The single local quality gate for krapfli. CI runs this same script.
 #
 # Steps run in this order; every step runs even if an earlier one fails, and a summary table
@@ -14,6 +15,7 @@
 #   machete      cargo machete (unused dependencies)
 #   file-length  no .rs file over MAX_RS_LINES (default 600) under crates/*/src
 #   allows       #[allow]/#[expect] outside test code must carry a reason
+#   spdx         every tracked source file carries an SPDX license line
 #   canary       scripts/lint_canary.py: intentionally bad snippets must still be rejected
 #
 # Skip a step by setting SKIP_<NAME>=1, with NAME in upper case and '-' replaced by '_':
@@ -142,6 +144,7 @@ step_file_length() {
 }
 
 step_allows() { python3 scripts/check_allows.py "$ROOT"; }
+step_spdx() { python3 scripts/check_spdx.py; }
 
 step_canary() { python3 scripts/lint_canary.py "$ROOT"; }
 
@@ -173,6 +176,7 @@ run_step typos typos step_typos
 run_step machete cargo-machete step_machete
 run_step file-length "" step_file_length
 run_step allows python3 step_allows
+run_step spdx python3 step_spdx
 run_step canary python3 step_canary
 
 print_summary

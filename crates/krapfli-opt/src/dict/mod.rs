@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exhaustive static dictionary match enumeration.
 //!
 //! [`DictIndex::matches_at`] lists every RFC 7932 static dictionary

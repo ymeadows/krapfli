@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Inventory of lint suppressions in krapfli source.
 
 Scans crates/*/src/**/*.rs for `#[allow(..)]`, `#![allow(..)]`, `#[expect(..)]`,

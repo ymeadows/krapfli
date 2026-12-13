@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Shared helpers for krapfli fuzz targets.
 #![allow(unsafe_code)]
 

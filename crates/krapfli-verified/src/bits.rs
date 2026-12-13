@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Bit accumulator arithmetic for least-significant-bit-first bit I/O
 //! (RFC 7932 section 1.5.1).
 //!

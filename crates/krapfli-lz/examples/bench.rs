@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Throughput benchmark for the match finder (`std::time` only, no criterion).
 //!
 //! Run with `cargo run --release -p krapfli-lz --example bench [-- <testdata dir>]`.

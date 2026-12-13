@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """``ref-best``: parameter search over the unmodified reference encoder via refenc."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exhaustive LZ77 match finder for krapfli.
 //!
 //! For every input position this crate reports the **Pareto frontier** of backward

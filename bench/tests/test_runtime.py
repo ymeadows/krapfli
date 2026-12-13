@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 from __future__ import annotations
 
 import sys
@@ -10,7 +11,7 @@ from krapfli_bench.measure import run_measured
 
 
 def test_run_measured_reports_exit_code_and_cpu() -> None:
-    code = "import sys; x = sum(i * i for i in range(2_000_000)); sys.exit(3)"
+    code = "import sys; x = sum(i * i for i in range(8_000_000)); sys.exit(3)"
     st = run_measured([sys.executable, "-c", code])
     assert st.returncode == 3
     assert not st.ok

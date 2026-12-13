@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Build a frozen snapshot of the krapfli CLI from a commit, for the benchmark harness.
 #
 # Usage: scripts/build_snapshot.sh [--force] COMMIT NAME

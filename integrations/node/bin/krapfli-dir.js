@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: MIT
 // krapfli-dir: precompress a build directory to .br files.
 
 import { parseArgs } from 'node:util';

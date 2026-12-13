@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Reference decoder wrapper: round-trip verification and decompression timing."""
 
 from __future__ import annotations

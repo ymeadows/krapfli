@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Plain Lean 4 model of the insert-length, copy-length and block-count code
 tables (crates/krapfli-verified/src/tables.rs, RFC 7932 sections 5 and 6),

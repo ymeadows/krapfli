@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Decomposition of the 121 transforms into prefix, body operation, and suffix.
 //!
 //! Every RFC 7932 transform produces `prefix + op(word) + suffix`, where `op`

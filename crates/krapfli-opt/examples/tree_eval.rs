@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Exact cost of more literal trees: re-clusters the literal context map of
 //! each meta-block to K trees for several K and serializes with the
 //! strongest code search (true header and context map cost).

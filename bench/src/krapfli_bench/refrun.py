@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Execute refenc for one configuration."""
 
 from __future__ import annotations

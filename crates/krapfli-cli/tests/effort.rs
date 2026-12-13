@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Seed deduplication, screening, effort tiers, and budgets, end to end.
 #![allow(
     clippy::unwrap_used,

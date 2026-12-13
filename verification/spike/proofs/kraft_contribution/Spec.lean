@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Specification for `krapfli_spike::kraft_contribution` (verification/spike/src/lib.rs).
 

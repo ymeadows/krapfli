@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Integration tests for file safety rules checked through the binary.
 #![allow(
     clippy::unwrap_used,

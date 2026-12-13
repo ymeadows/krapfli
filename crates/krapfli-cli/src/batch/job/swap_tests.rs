@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A local attacker who can write to the tree swaps planned files and
 //! directories for symbolic links (or other files) between the walk and the
 //! job. Each test plans with the real walk, constructs the post-swap state,

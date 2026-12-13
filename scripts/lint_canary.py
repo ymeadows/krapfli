@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Lint canary (docs/development/SECURITY_ANALYSIS.md, section 4.2).
 
 Compiles intentionally bad snippets from scripts/lint_canary/ under the workspace lint table and

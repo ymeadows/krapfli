@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Times the stages of the effort pipeline on the stock command line seed.
 //!
 //! Usage: `cargo run --release -p krapfli-opt --example tier_eval FILES...`

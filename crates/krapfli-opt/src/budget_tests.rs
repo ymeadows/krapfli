@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Tests of the time limits and the memory accounting of [`Budget`].
 
 use super::*;

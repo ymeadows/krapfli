@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Tree renumbering. The trees addressed by a context map may be written in
 //! any order: renumbering changes the context map values (and their cost)
 //! but neither the data bits nor the prefix code definitions.

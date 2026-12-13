@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Entropy-stage optimization of a stream with its parse held fixed.
 //!
 //! Usage: `cargo run --release -p krapfli-opt --example fixed_parse LEVEL INPUT STREAM.br ...`

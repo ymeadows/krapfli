@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Peak heap memory of the optimizer under a memory budget, measured with a
 //! counting global allocator on highly repetitive inputs. A run of zeros
 //! once made the parser allocate literal cost sums spanning the whole

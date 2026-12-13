@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Symbol histograms of a compressed meta-block.
 
 use crate::checked;

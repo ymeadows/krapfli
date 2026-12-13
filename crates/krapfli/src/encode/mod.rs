@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The serializer: IR to RFC 7932 bytes, with exact bit cost accounting.
 //!
 //! Every bit goes through a [`BitSink`]; costing a meta-block runs the same

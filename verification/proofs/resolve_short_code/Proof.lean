@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 Proof that `distance::resolve_short_code` meets `Spec.property` (see Spec.lean).
 

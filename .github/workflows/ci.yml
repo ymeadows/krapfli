@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Pull request validation for krapfli: the checks that must pass before a change merges.
 # Slow or expensive checks (mutation testing, coverage, Miri, long fuzzing, proof checking)
 # live in extended.yml and are started by hand.

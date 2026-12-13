@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The position-based cost model: bit costs of every symbol under the
 //! statistics of an existing meta-block, with the block types and literal
 //! contexts in effect at each output position.

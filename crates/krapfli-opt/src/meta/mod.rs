@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Meta-block structure optimization.
 //!
 //! The reference encoder ends meta-blocks only on size limits, never by

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Effort tiers: the work each band of effort levels does, and the chain of
 //! tiers a run goes through.
 //!

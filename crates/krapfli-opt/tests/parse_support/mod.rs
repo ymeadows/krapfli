@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Shared helpers of the parser tests.
 #![allow(
     clippy::disallowed_methods,

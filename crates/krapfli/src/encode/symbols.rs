@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Mapping IR values to stream symbols, including the choices the format
 //! leaves open: block type symbols, the count of the last block, and the
 //! command symbol of a final insert-only command.

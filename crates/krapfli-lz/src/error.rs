@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Error type.
 
 use core::fmt;

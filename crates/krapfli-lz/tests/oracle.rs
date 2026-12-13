@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Property tests: exact and nice modes against a brute-force oracle, and structural
 //! invariants, skip equivalence, and table equivalence in every mode.
 

@@ -1,4 +1,5 @@
 #![no_main]
+// SPDX-License-Identifier: MIT
 //! parse -> serialize (several option sets) -> decode equals the original,
 //! the reference accepts the serialized stream, and costs equal bits.
 use krapfli::ir::MetaBlock;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! A literal context map candidate clustered from scratch by Shannon cost
 //! alone.
 //!

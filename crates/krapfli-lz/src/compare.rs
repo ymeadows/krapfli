@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Byte-string comparison primitives.
 //!
 //! Every function here is total: it never panics and never reads outside `data`.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Times each phase of the roundtrip check for one input file.
 use krapfli::ir::MetaBlock;
 use krapfli::{BlockEncoding, Limits, MetaBlockEnv};

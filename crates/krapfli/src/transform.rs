@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The 121 static dictionary word transforms (RFC 7932 section 8, Appendix B).
 //!
 //! The table is ported from `c/common/transform.c` of Google Brotli v1.2.1

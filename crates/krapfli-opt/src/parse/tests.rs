@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Unit tests of the parser entry points: segmented parses, frontiers from a
 //! sliding finder window, empty dictionary words, and model predictions.
 #![allow(

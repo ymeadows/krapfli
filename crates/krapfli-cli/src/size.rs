@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Parsing of byte sizes such as `512M` or `2G`.
 
 /// Why a size string was rejected.

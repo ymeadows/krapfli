@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The window size header of a Brotli stream: reading it, rewriting it, and
 //! comparing streams that differ only in it.
 //!

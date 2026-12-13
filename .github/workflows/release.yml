@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Builds release binaries for krapfli when a version tag is pushed, and attaches them to a
 # draft GitHub release. A maintainer reviews the draft and publishes it by hand.
 #

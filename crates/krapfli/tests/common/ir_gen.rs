@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Deterministic generator of random valid IR streams, driven by a seed.
 #![allow(
     dead_code,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Block split surgery for meta-block restructuring.
 //!
 //! A [`Runs`] is a block split whose type labels are wide (`u16`), so that the

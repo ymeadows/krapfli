@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Execution primitives shared by the parser and the interpreter: the output
 //! buffer with limits, backward copies, and static dictionary references.
 

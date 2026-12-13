@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Regression: a higher effort level must not miss a block split a lower
 //! level finds. On a stream of consecutive 32-bit counters (reference
 //! encoder, then a level-1 re-parse), level 1 finds a 4-type command split

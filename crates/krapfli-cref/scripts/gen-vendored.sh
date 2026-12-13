@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Regenerates crates/krapfli-cref/VENDORED.md from the files under vendor/brotli.
 set -euo pipefail
 cd "$(dirname "$0")/.."

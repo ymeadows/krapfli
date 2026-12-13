@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Compares the wrapper's output byte-for-byte with the reference `brotli` CLI
 //! built from the same upstream sources, and checks parameter validation.
 //!

@@ -1,4 +1,5 @@
 #![no_main]
+// SPDX-License-Identifier: MIT
 //! Differential decoding against the upstream C decoder.
 use krapfli::{Error, Limits};
 use krapfli_fuzz::{RefResult, ref_decode};

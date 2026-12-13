@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Regression tests for bugs found by adversarial review and fuzzing.
 #![allow(
     clippy::unwrap_used,
