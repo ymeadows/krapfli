@@ -79,3 +79,7 @@ Security fixes are listed under a "Security" heading in plain language.
   of the same name that appeared during the run, because the fallback checked and then renamed.
   It now uses an atomic rename that refuses to replace (Linux and macOS), and elsewhere fails
   with a message suggesting `--force`.
+- Closing the terminal (SIGHUP) left temporary files behind. SIGHUP is now handled like
+  SIGTERM: temporary files are removed and the exit status is 129. If the thread that handles
+  signals cannot start, the first signal now ends the process at once instead of being
+  ignored.

@@ -12,6 +12,8 @@ use std::io;
 pub const EXIT_RUNTIME: u8 = 1;
 /// Exit code for usage errors.
 pub const EXIT_USAGE: u8 = 2;
+/// Exit code after SIGHUP (128 + 1), for example when the terminal closes.
+pub const EXIT_SIGHUP: u8 = 129;
 /// Exit code after SIGINT (128 + 2).
 pub const EXIT_SIGINT: u8 = 130;
 /// Exit code after SIGTERM (128 + 15).

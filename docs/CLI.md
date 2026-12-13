@@ -166,6 +166,7 @@ configuration file.
 | 0 | Success: every file was written, skipped on purpose, or (with --dry-run) checked. |
 | 1 | A runtime error: at least one file failed. The other files were still processed. |
 | 2 | A usage error: unknown option, bad value, or conflicting options. Nothing was done. |
+| 129 | Hung up by SIGHUP (the terminal was closed). Temporary files were removed. |
 | 130 | Interrupted by SIGINT (Ctrl-C). Temporary files were removed. |
 | 143 | Terminated by SIGTERM. Temporary files were removed. |
 <!-- END GENERATED OPTIONS -->
@@ -293,16 +294,18 @@ $ krapfli --json --quiet --effort 1 app.js missing.js
 | `memory_limit` | file | The estimated working set exceeds `--memory-limit`. |
 | `invalid_stream` | file | `--recompress` input is not a valid, acceptable Brotli stream. |
 | `out_of_memory` | file | Memory ran out while reading the input. |
-| `interrupted` | run | SIGINT or SIGTERM arrived. |
+| `interrupted` | run | SIGINT, SIGTERM, or SIGHUP arrived. |
 | `internal` | file | A bug; please report it. |
 
 ## Interrupts
 
-On SIGINT (Ctrl-C) or SIGTERM, krapfli stops within a fraction of a second, removes the
-temporary files of outputs still being written, prints one line to standard error (plus an
-`error` record with `--json`), and exits with 130 (SIGINT) or 143 (SIGTERM). Outputs that were
-already complete stay; no partial output is ever left. A second Ctrl-C exits immediately
-without cleanup.
+On SIGINT (Ctrl-C), SIGTERM, or SIGHUP (the terminal was closed), krapfli stops within a
+fraction of a second, removes the temporary files of outputs still being written, prints one
+line to standard error (plus an `error` record with `--json`), and exits with 130 (SIGINT), 143
+(SIGTERM), or 129 (SIGHUP). Outputs that were already complete stay; no partial output is ever
+left. A second signal exits immediately without cleanup, and so does the first one in the rare
+case that krapfli could not start the thread that handles signals. SIGQUIT keeps its default
+action (exit with a core dump), so, like SIGKILL, it can leave a `.krapfli-*.tmp` file behind.
 
 ## Using krapfli from scripts and AI agents
 
