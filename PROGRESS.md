@@ -73,18 +73,29 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 - E-006 full-corpus numbers (snapshots 4 and 5): held-out medians 1.42% (e1, 4.3x), 1.82% (e5, 12.3x),
   1.98% (e10, 42x). Zero failures, never larger than stock, monotone in effort.
 
+## Committed Saturday, December 12 (evening)
+
+- `432b8f4` final audit (`docs/AUDIT_FINAL.md`) acted on: the output can no longer replace a file that
+  standard input is redirected from; README and E-006 corrected (held-out split not fully clean, effort 1
+  versus the window 22 default, leftover temporary file after a kill, no memory cap without
+  `--memory-limit`).
+- `a044eb3` profile-driven speed-ups with byte-identical output (about 3.5%, 5%, and 15% less CPU at
+  efforts 1, 5, and 10 on a small file set); `aea09e6` full link-time optimization.
+
 ## In flight
 
-Nothing is running. No agents, no benchmarks.
+- Snapshot 6 benchmark (`third_party/build/krapfli-snap6/krapfli`, commit `aea09e6`) on dev and held-out
+  with uncached baselines: `scratchpad/exp6.sh`, results in `bench/results/exp6-*`. To be logged as E-007.
 
 ## Next
 
-1. Fresh adversarial audit of the final claims (README, E-006), like `docs/AUDIT_E001.md`.
-2. Final benchmark report with Pareto frontier; browser decode test.
-3. Mutation runs (optimizer crate, remaining core shards); prune the `ir_build` fuzz corpus and re-fuzz;
+1. Log E-007, refresh the README table.
+2. Mutation runs (optimizer crate, remaining core shards); prune the `ir_build` fuzz corpus and re-fuzz;
    rerun full `scripts/check.sh`.
-4. Profiling and SIMD follow-ups per the user's instruction, if time permits.
-5. Decisions left for the user: the 3% median target is not met (ceiling about 2% to 2.4%); the 100%
+3. Final benchmark report with Pareto frontier; browser decode test.
+4. Decisions left for the user: the 3% median target is not met (ceiling about 2% to 2.4%); the 100%
    function and critical-module line coverage targets need unreachable defensive branches removed or the
-   targets relaxed; a `LICENSE` file needs a copyright holder name.
-6. Hard stop 9 pm Sunday, December 13, 2026. No extra usage. Pause on the 5-hour limit.
+   targets relaxed; a `LICENSE` file needs a copyright holder name; the default effort is 10 although
+   effort 5 is the better trade; a signal handler (to remove the temporary file on Ctrl-C) needs a
+   dependency or unsafe code.
+5. Hard stop 9 pm Sunday, December 13, 2026. No extra usage. Pause on the 5-hour limit.
