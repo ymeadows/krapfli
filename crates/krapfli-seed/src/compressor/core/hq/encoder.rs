@@ -227,18 +227,6 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         }
     }
 
-    /// Returns the bytes this encoder keeps allocated between blocks.
-    pub(crate) fn retained_bytes(&self) -> usize {
-        self.ringbuffer.retained_bytes()
-            + self.matcher.retained_bytes()
-            + self.workspace.retained_bytes()
-            + self.commands.capacity() * size_of::<Command>()
-            + self.storage.capacity()
-            + self.writer.retained_bytes()
-            + self.builder.retained_bytes()
-            + self.metablock.retained_bytes()
-    }
-
     /// Appends `input` to the window (`CopyInputToRingBuffer`).
     fn copy_input_to_ring_buffer(&mut self, input: &[u8]) {
         if input.is_empty() {

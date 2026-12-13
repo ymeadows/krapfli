@@ -194,3 +194,47 @@ impl core::fmt::Display for ConfigError {
 }
 
 impl core::error::Error for ConfigError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_errors_name_the_value_and_the_range() {
+        let cases = [
+            (ConfigError::Quality { requested: 12 }, "quality 12"),
+            (
+                ConfigError::StandardWindow { requested: 9 },
+                "window of 9 bits",
+            ),
+            (
+                ConfigError::LargeWindow { requested: 63 },
+                "large window of 63 bits",
+            ),
+            (
+                ConfigError::BlockBits { requested: 15 },
+                "block size of 15 bits",
+            ),
+            (
+                ConfigError::DistancePostfixBits { requested: 4 },
+                "4 distance postfix bits",
+            ),
+            (
+                ConfigError::DirectDistanceCodes { requested: 121 },
+                "121 direct distance codes",
+            ),
+            (
+                ConfigError::MisalignedDistanceCodes {
+                    postfix_bits: 1,
+                    direct_codes: 3,
+                },
+                "3 direct distance codes is not a whole number of 1 << 1 groups",
+            ),
+        ];
+        for (error, text) in cases {
+            assert!(error.to_string().contains(text), "{error}");
+        }
+        assert!(Window::standard(9).is_err());
+        assert_eq!(Window::default(), Window::DEFAULT);
+    }
+}

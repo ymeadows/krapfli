@@ -157,8 +157,6 @@ pub(crate) struct ZopfliWorkspace {
     queue: StartPosQueue,
     /// Matches at the position being examined, for quality ten.
     scratch: Vec<BackwardMatch>,
-    /// Bounded attached-prefix candidates reused across positions and streams.
-    prefix_matches: Vec<(usize, usize)>,
     /// Every position's matches end to end, for quality eleven.
     arena: Vec<BackwardMatch>,
     /// How many of [`ZopfliWorkspace::arena`] belong to each position.
@@ -173,20 +171,10 @@ impl ZopfliWorkspace {
             nodes: Vec::new(),
             queue: StartPosQueue::default(),
             scratch: Vec::new(),
-            prefix_matches: Vec::new(),
             arena: Vec::new(),
             num_matches: Vec::new(),
             model: ZopfliCostModel::new(alphabet_size),
         }
-    }
-
-    /// Returns the bytes this workspace keeps allocated.
-    pub(crate) fn retained_bytes(&self) -> usize {
-        self.nodes.capacity() * size_of::<ZopfliNode>()
-            + (self.scratch.capacity() + self.arena.capacity()) * size_of::<BackwardMatch>()
-            + self.num_matches.capacity() * size_of::<u32>()
-            + self.model.retained_bytes()
-            + self.prefix_matches.capacity() * size_of::<(usize, usize)>()
     }
 
     /// Sizes every buffer for a block of `num_bytes` and clears the nodes.

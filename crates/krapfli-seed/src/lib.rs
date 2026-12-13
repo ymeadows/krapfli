@@ -14,7 +14,6 @@ extern crate std;
 mod api;
 mod backend;
 mod compressor;
-mod retention;
 mod shared;
 mod simd;
 mod window;
@@ -24,5 +23,4 @@ pub use api::{
     Mode, Params, REFERENCE_VERSION, VERSION, compress,
 };
 use backend::Backend;
-use retention::RetentionPolicy;
 use window::{ConfigError, Window, WindowEncoding};

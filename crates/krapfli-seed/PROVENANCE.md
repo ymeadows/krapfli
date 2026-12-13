@@ -74,6 +74,11 @@ of mbrotli's `src/` were dropped.
   `builtin_prefix_suffix.bin`, `builtin_transforms.bin`) and test fixtures,
   and the doc-comment examples that used mbrotli's public API (the adopted
   items are crate-private here).
+- The retention policy (`src/retention.rs`) and the `retained_bytes` and
+  `release_parked` accounting behind it: krapfli-seed always uses mbrotli's
+  default policy, which keeps the encoder, so trimming never ran. One
+  `retained_bytes` (the literal cost arena's) stays for its unit test. Removed
+  after the lint counts below were taken.
 - 173 unit tests that exercised removed code; the adopted unit tests that
   remain (243, plus one new oracle test for `assign_blocks`) pass.
 

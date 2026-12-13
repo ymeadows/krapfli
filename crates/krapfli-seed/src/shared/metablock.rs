@@ -63,24 +63,6 @@ impl MetaBlockSplit {
         self.command_histograms.clear();
         self.distance_histograms.clear();
     }
-
-    /// Counts the splits, context maps and histogram capacities.
-    pub(crate) fn retained_bytes(&self) -> usize {
-        let splits = [
-            &self.literal_split,
-            &self.command_split,
-            &self.distance_split,
-        ];
-        splits
-            .iter()
-            .map(|split| split.types.capacity() + split.lengths.capacity() * size_of::<u32>())
-            .sum::<usize>()
-            + (self.literal_context_map.capacity() + self.distance_context_map.capacity())
-                * size_of::<u32>()
-            + self.literal_histograms.capacity() * size_of::<HistogramLiteral>()
-            + self.command_histograms.capacity() * size_of::<HistogramCommand>()
-            + self.distance_histograms.capacity() * size_of::<HistogramDistance>()
-    }
 }
 
 /// Rounds every histogram so its prefix code codes well by run length.

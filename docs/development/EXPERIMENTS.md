@@ -542,6 +542,12 @@ conformance files: 27,637 inputs, 1,974 new corpus entries, no panic, no differe
 MB. The low rate (45 per second) comes from running both encoders at quality 10 or 11 on inputs
 of up to 64 KiB.
 
+Coverage (`cargo llvm-cov -p krapfli-seed --release`): 94.99% of lines and 95.35% of
+functions, after removing the unused retention code; the floors are 95% and 97%. The uncovered
+functions are mostly the explicit flush path (used by mbrotli's stream restart logic; no test
+or corpus run reaches it) and error conversions and messages that krapfli's parameter validation
+makes unreachable.
+
 The CLI: 134 of 134 frozen comparison runs (efforts 1, 5 and 10, and a memory limit) give the
 same bytes as the previous binary. `cargo tree -p krapfli-cli -e normal` has no `krapfli-cref`
 or `cc`, and `nm` finds no `BrotliEncoder` symbol in `target/release/krapfli`.
