@@ -277,6 +277,17 @@ impl CostModel {
         };
         self.dist_symbol(tree, sym) + f64::from(nbits)
     }
+
+    /// [`Self::explicit_distance`] in each of `trees`, encoding the distance once.
+    pub(super) fn explicit_distances(&self, trees: [usize; 4], distance: u32) -> [f64; 4] {
+        let Some((sym, nbits, _)) = self.params.encode(distance) else {
+            return [f64::INFINITY; 4];
+        };
+        let Ok(sym) = usize::try_from(sym) else {
+            return [f64::INFINITY; 4];
+        };
+        trees.map(|tree| self.dist_symbol(tree, sym) + f64::from(nbits))
+    }
 }
 
 /// Prefix sums of the literal cost over a range of relative positions.

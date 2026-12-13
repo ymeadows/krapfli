@@ -6,6 +6,20 @@ use crate::parse::codes::{copy_code, resolve};
 use crate::parse::graph::{Graph, KIND_IMPLICIT, Start};
 use core::ops::Range;
 
+/// The short codes that may match, bit `code` set, in increasing order of
+/// code: from the family masks (see [`Evaluator::family_mask`]) of the last
+/// distance (`last`: code 0 at bit 0, codes 4 to 9 at bits 1 to 6) and the
+/// second to last (`second`: code 1 at bit 0, codes 10 to 15 at bits 1 to
+/// 6). Codes 2 and 3 are always candidates.
+fn candidate_codes(last: u8, second: u8) -> u16 {
+    let (last, second) = (u16::from(last & 0x7F), u16::from(second & 0x7F));
+    (last & 1)
+        | (second & 1).wrapping_shl(1)
+        | 0b1100
+        | last.wrapping_shr(1).wrapping_shl(4)
+        | second.wrapping_shr(1).wrapping_shl(10)
+}
+
 impl Evaluator<'_> {
     /// Longest match at backward distance `dist` (0 unless its first two
     /// bytes match); see [`super::runs::RunTable`].
@@ -94,19 +108,12 @@ impl Evaluator<'_> {
             return r.0..r.1;
         }
         let lo = self.hits.len();
-        let last = self.family_mask(cache[0]);
-        let second = self.family_mask(cache[1]);
-        for code in 0..16u8 {
-            let may_match = match code {
-                0 => last & 1,
-                1 => second & 1,
-                4..=9 => last >> code.saturating_sub(3),
-                10..=15 => second >> code.saturating_sub(9),
-                _ => 1,
+        let mut todo = candidate_codes(self.family_mask(cache[0]), self.family_mask(cache[1]));
+        while todo != 0 {
+            let Ok(code) = u8::try_from(todo.trailing_zeros()) else {
+                break;
             };
-            if may_match & 1 == 0 {
-                continue;
-            }
+            todo &= todo.wrapping_sub(1);
             let Some(dist) = resolve(cache, code).filter(|&d| d <= self.max_dist) else {
                 continue;
             };
@@ -209,5 +216,36 @@ impl Evaluator<'_> {
                 g.relax(to, &arr);
             }
         });
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::arithmetic_side_effects, reason = "test code")]
+mod tests {
+    use super::candidate_codes;
+
+    /// The per-code rule the mask replaces.
+    fn may_match(last: u8, second: u8, code: u8) -> bool {
+        let bit = match code {
+            0 => last & 1,
+            1 => second & 1,
+            4..=9 => last >> (code - 3),
+            10..=15 => second >> (code - 9),
+            _ => 1,
+        };
+        bit & 1 == 1
+    }
+
+    #[test]
+    fn candidate_codes_follow_the_family_masks() {
+        let seconds = [0u8, 1, 2, 0x40, 0x55, 0x2A, 0x7F];
+        let pairs = (0..=0x7Fu8).flat_map(|last| seconds.map(|second| (last, second)));
+        for (last, second) in pairs {
+            let mask = candidate_codes(last, second);
+            for code in 0..16u8 {
+                let set = mask >> code & 1 == 1;
+                assert_eq!(set, may_match(last, second, code), "{last} {second} {code}");
+            }
+        }
     }
 }
