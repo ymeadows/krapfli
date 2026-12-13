@@ -225,9 +225,9 @@ and `docs/QUALITY_BASELINE.md`.
 - Effort 1 guarantees "never larger than stock `brotli -q 11`" only. It can be a few bytes
   larger than the window 22 library default, mostly on incompressible data of any size. From
   effort 2 the output is never larger than either.
-- There is no signal handler. The named output file is never partial, because the result is
-  written to a hidden temporary file (`.krapfli-*.tmp`) and renamed. If the process is killed
-  during that final write, the temporary file is left behind in the output directory.
+- The named output file is never partial, because the result is written to a hidden temporary
+  file (`.krapfli-*.tmp`) and renamed. Ctrl-C and SIGTERM remove that file. A hard kill
+  (SIGKILL) or a power loss during the final write can still leave it behind.
 - Without `--memory-limit` there is no overall memory cap. A tiny Brotli stream can expand to
   gigabytes, so always pass `--memory-limit` when using `--recompress` on untrusted input.
 - Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
