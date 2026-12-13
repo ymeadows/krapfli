@@ -60,7 +60,7 @@ fn directories_are_not_valid_inputs() {
     let spec = InputSpec::Path(dir.as_os_str().to_owned());
     assert!(matches!(
         read_input(&spec, 1 << 20, &mut io::empty()),
-        Err(RunError::NotRegular { .. })
+        Err(RunError::IsDirectory { .. })
     ));
     fs::remove_dir_all(dir).unwrap();
 }
@@ -242,7 +242,7 @@ fn missing_input_file_names_the_escaped_path() {
     let missing = dir.join("no\u{1b}such");
     let spec = InputSpec::Path(missing.as_os_str().to_owned());
     let (text, kind) = io_failure(read_input(&spec, 1 << 20, &mut io::empty()));
-    assert!(text.starts_with("cannot inspect input '"), "{text}");
+    assert!(text.starts_with("cannot open input '"), "{text}");
     assert!(
         text.contains("no\\x1bsuch") || !text.contains('\u{1b}'),
         "{text}"

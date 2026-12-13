@@ -78,6 +78,8 @@ export const INSTALL_HELP: string;
 export function findBinary(options?: BinaryOptions): string;
 /** Output of `krapfli --version`. */
 export function getVersion(binary: string): Promise<string>;
+/** `encoder_fingerprint` from `krapfli --version --json` (the plain version text for older binaries). */
+export function getFingerprint(binary: string): Promise<string>;
 export function defaultConcurrency(): number;
 export function compressFile(input: string, output: string, options?: CompressOptions): Promise<FileResult>;
 export function compressFiles(files: readonly string[], options?: CompressFilesOptions): Promise<Summary>;

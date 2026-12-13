@@ -4,6 +4,9 @@
     reason = "test code may use panicking and unbounded-allocation std APIs"
 )]
 use super::*;
+use crate::batch::job::{Budget, iterations};
+use args::parse_args;
+use krapfli::Limits;
 use std::io::Cursor;
 
 struct Run {
@@ -13,6 +16,10 @@ struct Run {
 }
 
 fn run_with(args: &[&str], stdin: &[u8], tty: bool) -> Run {
+    run_env(args, stdin, tty, &args::no_env)
+}
+
+fn run_env(args: &[&str], stdin: &[u8], tty: bool, env: Env<'_>) -> Run {
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let mut input = Cursor::new(stdin.to_vec());
     let mut out = Vec::new();
@@ -24,7 +31,10 @@ fn run_with(args: &[&str], stdin: &[u8], tty: bool) -> Run {
             stdout: &mut out,
             stderr: &mut err,
             stdout_is_terminal: tty,
+            stderr_is_terminal: tty,
             stdin_id: None,
+            env,
+            signals: None,
         },
     );
     Run {
@@ -46,7 +56,7 @@ fn decode_all(bytes: &[u8], len: usize) -> Vec<u8> {
 fn help_and_version() {
     let r = run_with(&["--help"], b"", false);
     assert_eq!(r.code, 0);
-    assert!(String::from_utf8(r.stdout).unwrap().contains("USAGE"));
+    assert!(String::from_utf8(r.stdout).unwrap().contains("Usage:"));
     let r = run_with(&["--version"], b"", false);
     assert_eq!(r.code, 0);
     assert!(String::from_utf8(r.stdout).unwrap().starts_with("krapfli "));
@@ -57,7 +67,86 @@ fn usage_errors_exit_2() {
     let r = run_with(&["--nope"], b"", false);
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("unknown option"));
-    assert_eq!(run_with(&[], b"", false).code, 2);
+    let bare = run_with(&[], b"", false);
+    assert_eq!(bare.code, 2);
+    assert_eq!(bare.stdout.len(), 0);
+    assert!(bare.stderr.contains("Examples:") && bare.stderr.contains("--help"));
+}
+
+#[test]
+fn usage_errors_are_json_on_stdout_with_json() {
+    let r = run_with(&["--json", "--efort", "3", "x"], b"", false);
+    assert_eq!(r.code, 2);
+    let text = String::from_utf8(r.stdout).unwrap();
+    assert!(
+        text.starts_with("{\"schema\":1,\"type\":\"error\""),
+        "{text}"
+    );
+    assert!(text.contains("\"code\":\"unknown_option\""));
+    assert!(text.contains("did you mean '--effort'"));
+    assert!(text.ends_with("\"exit_code\":2}\n"));
+    assert!(r.stderr.contains("did you mean"));
+}
+
+#[test]
+fn version_json_and_completions() {
+    let r = run_with(&["--version", "--json"], b"", false);
+    assert_eq!(r.code, 0);
+    let text = String::from_utf8(r.stdout).unwrap();
+    assert!(
+        text.contains("\"encoder_fingerprint\":\"krapfli-"),
+        "{text}"
+    );
+    let r = run_with(&["--completions", "bash"], b"", false);
+    assert_eq!(r.code, 0);
+    assert!(
+        String::from_utf8(r.stdout)
+            .unwrap()
+            .contains("complete -o filenames")
+    );
+}
+
+#[test]
+fn single_file_success_prints_one_line_and_quiet_prints_none() {
+    let data = b"hello hello hello hello hello hello, world".repeat(10);
+    let r = run_with(&["-c", "-"], &data, false);
+    assert_eq!(r.code, 0);
+    assert_eq!(r.stderr.lines().count(), 1, "{}", r.stderr);
+    assert!(
+        r.stderr
+            .starts_with("(standard input) -> (standard output)  420 -> "),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stderr.contains("smaller than brotli -q 11") || !cfg!(feature = "cref"));
+    let r = run_with(&["-q", "-c", "-"], &data, false);
+    assert_eq!(r.code, 0);
+    assert_eq!(r.stderr, "");
+}
+
+#[test]
+fn color_follows_choice_no_color_and_term() {
+    let data = b"abcabcabcabcabc".repeat(4);
+    // Not a terminal: no color in auto mode.
+    let r = run_with(&["--effort=1", "-c", "-", "--effort", "x"], &data, false);
+    assert!(!r.stderr.contains('\x1b'));
+    let r = run_with(
+        &["--color", "always", "-o", "/nonexistent-dir/o.br", "-"],
+        &data,
+        false,
+    );
+    assert!(r.stderr.contains("\x1b[1;31merror"), "{}", r.stderr);
+    let no_color = |name: &str| (name == "NO_COLOR").then(|| OsString::from("1"));
+    let r = run_env(&["--effort", "x", "-"], &data, false, &no_color);
+    assert!(!r.stderr.contains('\x1b'));
+    // --color always overrides NO_COLOR.
+    let r = run_env(
+        &["--color=always", "-o", "/nonexistent-dir/o.br", "-"],
+        &data,
+        false,
+        &no_color,
+    );
+    assert!(r.stderr.contains('\x1b'), "{}", r.stderr);
 }
 
 #[test]
@@ -129,11 +218,11 @@ fn memory_limit_refuses_large_working_set() {
 #[test]
 fn budget_math() {
     let b = Budget::new(Some(6400));
-    assert_eq!(b.output_cap, 100);
-    assert_eq!(b.threads(Some(8), 100).unwrap(), 1);
-    assert!(b.threads(Some(8), 101).is_err());
+    assert_eq!(b.read_cap, 6400);
+    assert_eq!(b.threads(8, 100).unwrap(), 1);
+    assert!(b.threads(8, 101).is_err());
     let b = Budget::new(None);
-    assert_eq!(b.threads(Some(5), 1 << 20).unwrap(), 5);
+    assert_eq!(b.threads(5, 1 << 20).unwrap(), 5);
 }
 
 #[test]

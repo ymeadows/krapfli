@@ -1,0 +1,146 @@
+.\" Generated from the krapfli option table; do not edit.
+.TH KRAPFLI 1 "" "krapfli 0.1.0" "User Commands"
+.SH NAME
+krapfli \- ultra\-high\-effort Brotli encoder
+.SH SYNOPSIS
+.B krapfli
+[\fIOPTIONS\fR] \fIINPUT\fR...
+.br
+.B krapfli
+[\fIOPTIONS\fR] \-r \fIDIR\fR...
+.SH DESCRIPTION
+krapfli compresses each INPUT to INPUT.br with a standard RFC 7932 Brotli stream that decodes to the input and is never larger than stock brotli \-q 11. INPUT '\-' reads standard input and writes standard output. Human\-readable messages go to standard error; standard output carries only compressed data or requested machine\-readable output.
+.SS Input and output
+.TP
+.B \-o, \-\-output FILE
+Write to FILE instead of INPUT.br (one input). Never replaces an existing file without \-\-force, and never the input itself.
+.TP
+.B \-c, \-\-stdout
+Write to standard output (one input). Refused when standard output is a terminal.
+.TP
+.B \-f, \-\-force
+Replace existing output files (never an input).
+.TP
+.B \-r, \-\-recursive
+Compress every file under each DIR argument. Symbolic links are never followed, and files ending in .br and krapfli's own temporary files are skipped. Files are visited in sorted order.
+.TP
+.B \-j, \-\-jobs N
+Files compressed at once (default: see below). Defaults to the number of cores, at most the number of files. Jobs share the cores: each job gets cores/N threads unless \-\-threads is given. Default from KRAPFLI_JOBS.
+.TP
+.B \-n, \-\-dry\-run
+Show what would be done; write nothing. Checks inputs and outputs as a real run would, but compresses nothing.
+.TP
+.B \-\-if\-smaller
+Skip a file whose .br would not be smaller. The file is reported as skipped, and nothing is written or removed.
+.TP
+.B \-\-min\-size SIZE
+Skip inputs smaller than SIZE, e.g. 1K.
+.SS Compression
+.TP
+.B \-\-effort N
+Effort: 1, 5 (default), 10, 100, or 1000. Any positive integer is accepted. Levels 2 to 5, 6 to 10, and 11 to 100 each do the same work; a higher preset is never larger than a lower one. Default from KRAPFLI_EFFORT.
+.TP
+.B \-\-iterations N
+Passes of the top effort tier.
+.TP
+.B \-\-threads N
+Threads per file (default: cores/jobs, max 8). Output never depends on the thread count. Default from KRAPFLI_THREADS.
+.TP
+.B \-\-time\-limit SECS
+Start no new work after SECS; keep the best. Checked between seeds, tiers, meta\-blocks, rounds, and restarts. The output then depends on timing.
+.TP
+.B \-\-memory\-limit SIZE
+Memory budget per run, e.g. 512M or 2G. Larger inputs are refused, and each worker's parse graph and match tables are kept within its share. With \-\-jobs the budget is split between jobs. Default from KRAPFLI_MEMORY_LIMIT.
+.TP
+.B \-\-seed N
+Seed for randomized decisions (default 0).
+.TP
+.B \-\-lgwin N
+Largest window size exponent, 10 to 24.
+.TP
+.B \-\-recompress
+Treat inputs as Brotli streams to shrink.
+.SS Output and reporting
+.TP
+.B \-q, \-\-quiet
+Print errors only.
+.TP
+.B \-v, \-\-verbose
+Print per\-candidate statistics.
+.TP
+.B \-\-json
+Print one JSON object per file on stdout. Newline\-delimited JSON; see the schema in docs/CLI.md. Not with \-\-stdout.
+.TP
+.B \-\-stats\-json PATH
+Write detailed statistics (one input). PATH '\-' means standard output.
+.TP
+.B \-\-color WHEN
+Color on stderr: auto, always, or never. auto (the default) uses color only on a terminal, when NO_COLOR is unset and TERM is not dumb.
+.TP
+.B \-\-no\-color
+Same as \-\-color never.
+.SS Information
+.TP
+.B \-h, \-\-help
+Print this help.
+.TP
+.B \-V, \-\-version
+Print the version (with \-\-json: as JSON).
+.TP
+.B \-\-completions SHELL
+Print a bash, zsh, or fish completion script.
+.SH ENVIRONMENT
+.TP
+.B KRAPFLI_EFFORT
+Default for \-\-effort.
+.TP
+.B KRAPFLI_THREADS
+Default for \-\-threads.
+.TP
+.B KRAPFLI_JOBS
+Default for \-\-jobs.
+.TP
+.B KRAPFLI_MEMORY_LIMIT
+Default for \-\-memory\-limit.
+.TP
+.B NO_COLOR
+When set and not empty, \-\-color auto does not use color.
+.TP
+.B TERM
+When dumb, \-\-color auto does not use color and no progress line is drawn.
+.SH EXIT STATUS
+.TP
+.B 0
+Success: every file was written, skipped on purpose, or (with \-\-dry\-run) checked.
+.TP
+.B 1
+A runtime error: at least one file failed. The other files were still processed.
+.TP
+.B 2
+A usage error: unknown option, bad value, or conflicting options. Nothing was done.
+.TP
+.B 130
+Interrupted by SIGINT (Ctrl\-C). Temporary files were removed.
+.TP
+.B 143
+Terminated by SIGTERM. Temporary files were removed.
+.SH EXAMPLES
+.TP
+.B krapfli app.js
+Write app.js.br
+.TP
+.B krapfli \-r \-\-if\-smaller dist
+Every file under dist, in parallel
+.TP
+.B krapfli \-\-effort 100 \-o out.br in
+Work harder, write out.br
+.TP
+.B krapfli \-c \- < in.json > in.json.br
+Standard input to standard output
+.TP
+.B krapfli \-\-json \-\-quiet \-r dist
+JSON lines for scripts and agents
+.SH SEE ALSO
+https://github.com/ymeadows/krapfli/blob/main/docs/CLI.md
+.SH BUGS
+https://github.com/ymeadows/krapfli/issues

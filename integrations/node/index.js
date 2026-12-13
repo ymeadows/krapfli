@@ -106,6 +106,37 @@ export function getVersion(binary) {
   return p;
 }
 
+const fingerprintCache = new Map();
+
+/**
+ * The encoder fingerprint from `krapfli --version --json`: it changes whenever the compressed
+ * bytes may change, so it is the cache key component for the binary. Binaries that predate
+ * `--version --json` print plain text instead, which is used as is. Memoized per binary path.
+ */
+export function getFingerprint(binary) {
+  let p = fingerprintCache.get(binary);
+  if (!p) {
+    p = new Promise((resolve, reject) => {
+      execFile(binary, ['--version', '--json'], { encoding: 'utf8', timeout: 30_000 }, (err, stdout) => {
+        const text = String(stdout ?? '').trim();
+        if (err || !text) {
+          reject(new KrapfliError(`could not run \`${binary} --version --json\`: ${err?.message ?? 'empty output'}`, 'KRAPFLI_BAD_BINARY', { cause: err }));
+          return;
+        }
+        try {
+          const info = JSON.parse(text);
+          resolve(typeof info.encoder_fingerprint === 'string' ? info.encoder_fingerprint : text);
+        } catch {
+          resolve(text);
+        }
+      });
+    });
+    p.catch(() => fingerprintCache.delete(binary));
+    fingerprintCache.set(binary, p);
+  }
+  return p;
+}
+
 function validateEffort(effort) {
   if (!Number.isInteger(effort) || effort < 1) {
     throw new TypeError(`effort must be a positive integer, got ${String(effort)}`);
@@ -118,10 +149,11 @@ function resolveCacheDir(cacheDir) {
   return path.resolve(cacheDir ?? DEFAULT_CACHE_DIR);
 }
 
-// Output does not depend on --threads, so the thread count is not part of the key.
-function cacheKey(data, version, effort) {
+// `fingerprint` is the encoder fingerprint (see getFingerprint). Output does not depend on
+// --threads, so the thread count is not part of the key.
+function cacheKey(data, fingerprint, effort) {
   return createHash('sha256')
-    .update(`krapfli-cache-v1\0${version}\0${effort}\0`)
+    .update(`krapfli-cache-v2\0${fingerprint}\0${effort}\0`)
     .update(data)
     .digest('hex');
 }
@@ -176,7 +208,7 @@ function runKrapfli(binary, args, data) {
  */
 export async function compressFile(input, output, options = {}) {
   const binary = findBinary(options);
-  const version = await getVersion(binary);
+  const version = await getFingerprint(binary);
   return compressOne(path.resolve(input), path.resolve(output), { ...options, binary, version });
 }
 
@@ -293,7 +325,7 @@ function summarize(results, skipped) {
  */
 export async function compressFiles(files, options = {}) {
   const binary = findBinary(options);
-  const version = await getVersion(binary);
+  const version = await getFingerprint(binary);
   const minSize = options.minSize ?? DEFAULT_MIN_SIZE;
   const concurrency = options.concurrency ?? defaultConcurrency();
   const opts = { ...options, binary, version };

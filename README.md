@@ -63,28 +63,44 @@ Linux and macOS are tested. Windows is untested.
 
 ```sh
 krapfli app.js                      # writes app.js.br at the default effort (5)
-krapfli --effort 1 -o out.br app.js # fastest preset
+krapfli app.js style.css            # several files, compressed in parallel
+krapfli -r --if-smaller dist        # every file under dist; skip files that would not shrink
+krapfli --effort 1 -o out.br app.js # fastest preset, chosen output name
 krapfli --effort 10 app.js          # about 3x slower, slightly smaller
-krapfli --recompress old.br -o new.br   # shrink an existing Brotli stream
+krapfli --recompress -o new.br old.br   # shrink an existing Brotli stream
 krapfli -c app.js > app.js.br       # write to standard output
+krapfli --json --quiet -r dist      # one JSON object per file, for scripts and agents
 ```
+
+Each file gets one line on standard error, such as
+`app.js -> app.js.br  184,220 -> 41,873 bytes (77.3% smaller; 1.9% smaller than brotli -q 11)`.
+Run `krapfli --help` for every option, or see [`docs/CLI.md`](docs/CLI.md) for the full
+reference: options, environment variables, exit codes, the `--json` schema, and advice for
+scripts and AI agents.
 
 Useful options:
 
 | Option | Meaning |
 | --- | --- |
 | `--effort N` | Presets 1, 5, 10, 100, 1000. A higher preset is never larger than a lower one. |
-| `--threads N` | Worker threads. Output does not depend on the thread count. |
+| `-r`, `-j N` | Walk directories; compress N files at once. Output does not depend on N. |
+| `-n`, `--if-smaller`, `--min-size SIZE` | Dry run; skip files that would not shrink, or small files. |
+| `--json`, `-q` | Newline-delimited JSON on standard output; errors only on standard error. |
+| `--threads N` | Threads per file. Output does not depend on the thread count. |
 | `--time-limit SECS` | Stop starting new work after this long and keep the best verified result. |
 | `--memory-limit SZ` | Memory budget such as `512M` or `2G`. |
 | `--lgwin N` | Largest window exponent to use, 10 to 24. |
 | `--seed N` | Seed for randomized decisions. Output is deterministic for a given seed. |
-| `--stats-json PATH` | Machine-readable statistics, including which baselines were candidates. |
+| `--stats-json PATH` | Detailed statistics for one file, including which baselines were candidates. |
+
+`KRAPFLI_EFFORT`, `KRAPFLI_THREADS`, `KRAPFLI_JOBS`, and `KRAPFLI_MEMORY_LIMIT` set defaults.
+`krapfli --completions bash|zsh|fish` prints a completion script, and
+[`docs/krapfli.1`](docs/krapfli.1) is the man page.
 
 ## Use it in a build
 
-krapfli compresses one file per run, so build tools drive it through small wrappers that add
-caching and parallelism. They live in [`integrations/`](integrations/) and are documented in
+krapfli can compress a whole directory itself (`krapfli -r --if-smaller dist`). Build tools
+drive it through small wrappers that add caching and file selection. They live in [`integrations/`](integrations/) and are documented in
 [`docs/integrations/`](docs/integrations/README.md):
 
 | Tool | How |
