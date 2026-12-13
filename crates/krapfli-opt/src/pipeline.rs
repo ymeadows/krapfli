@@ -18,14 +18,15 @@ use crate::dict::{DictIndex, DictTable};
 use crate::entropy::{exact_bits, optimize_entropy};
 use crate::meta::Stages;
 use crate::parse::{
-    CostMode, DictMatcher, MatchSource, ParseConfig, SourcedInputs, build_match_table, end_cache,
-    meta_block_len, rebase_start_cache, reparse_sourced,
+    CostMode, DictMatcher, MatchSource, ParseConfig, SourcedInputs, build_match_table,
+    cached_match_table, end_cache, meta_block_len, rebase_start_cache, reparse_sourced,
 };
 use crate::tier::{self, Tier};
 use crate::types::{Effort, Error, Optimized, Options};
 use krapfli::ir::{CompressedMetaBlock, MetaBlock, Stream};
 use krapfli::{Limits, MetaBlockEnv, SerializeOptions, stream_bits};
-use krapfli_lz::Config;
+use krapfli_lz::{Config, MatchTable};
+use std::sync::Arc;
 
 /// Largest input a 16-bit window covers.
 const SMALL_WINDOW_INPUT: usize = (1 << 16) - 16;
@@ -238,6 +239,20 @@ fn match_config(effort: &Effort) -> Config {
     }
 }
 
+/// The match table of a meta-block of `len` bytes, from the shared cache
+/// when there is one and no memory budget.
+fn match_table(
+    budget: &Budget,
+    env: &MetaBlockEnv<'_>,
+    len: usize,
+    config: Config,
+) -> Result<Arc<MatchTable>, Error> {
+    match &budget.tables {
+        Some(cache) if budget.memory_free() => cached_match_table(cache, env, len, config),
+        _ => build_match_table(env, len, config).map(Arc::new),
+    }
+}
+
 /// Parser settings of a tier under the memory budget.
 fn parse_config(effort: &Effort, tier: &Tier, budget: &Budget) -> ParseConfig {
     let config = ParseConfig::from_effort(&tier::at(effort, tier.parse_level));
@@ -283,7 +298,7 @@ pub(crate) fn optimize_block(
     rebase_start_cache(mb, env, start_cache)?;
     let len = meta_block_len(mb, env)?;
     let table = if ctx.budget.keeps_table(len) {
-        Some(build_match_table(env, len, match_config(effort))?)
+        Some(match_table(ctx.budget, env, len, match_config(effort))?)
     } else {
         None
     };
@@ -292,7 +307,7 @@ pub(crate) fn optimize_block(
     let dict_table = dict_table(ctx, env, len, several_parses(&tier, &config))?;
     let inputs = SourcedInputs {
         start_cache,
-        matches: table.as_ref().map_or(
+        matches: table.as_deref().map_or(
             MatchSource::Finder(match_config(effort)),
             MatchSource::Table,
         ),
