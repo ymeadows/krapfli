@@ -159,7 +159,7 @@ fn output_decodes_and_is_no_larger_than_reference_q11() {
         let ref_out = dir.path(&format!("{name}.ref.br"));
         let ref_size = ref_encode(&input, 11, &ref_out);
         let size = fs::metadata(&out).unwrap().len();
-        if cfg!(feature = "cref") {
+        if cfg!(feature = "seed") {
             assert!(size <= ref_size, "{name}: {size} > {ref_size}");
         }
     }
@@ -351,7 +351,7 @@ fn time_limit_zero_still_returns_a_valid_result() {
     assert_eq!(code(&run), 0, "{}", stderr(&run));
     assert_eq!(ref_decode(&out), fs::read(&input).unwrap());
     let ref_out = dir.path("ref.br");
-    if cfg!(feature = "cref") {
+    if cfg!(feature = "seed") {
         assert!(fs::metadata(&out).unwrap().len() <= ref_encode(&input, 11, &ref_out));
     }
 }
@@ -464,7 +464,7 @@ fn stats_json_is_valid_json_with_documented_fields() {
     assert_eq!(size("output_bytes"), fs::metadata(&out).unwrap().len());
     let ref_out = dir.path("ref.br");
     assert!(size("baseline_bytes") >= size("output_bytes"));
-    if cfg!(feature = "cref") {
+    if cfg!(feature = "seed") {
         assert_eq!(size("baseline_bytes"), ref_encode(&input, 11, &ref_out));
     }
     assert_eq!(size("effort"), 10);

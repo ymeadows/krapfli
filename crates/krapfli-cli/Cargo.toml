@@ -26,14 +26,21 @@ path = "src/main.rs"
 doc = false
 
 [features]
-default = ["cref"]
-# Use the unmodified Google C encoder for the baseline candidates. Without it the
-# tool still works in pure Rust, seeded from a trivial stream built by krapfli.
-cref = ["dep:krapfli-cref"]
+default = ["seed"]
+# Reference seeds (the baseline candidates, including the stock `brotli -q 11`
+# stream) from krapfli-seed, the safe Rust encoder whose output is
+# byte-identical to the Google C encoder v1.2.1 at qualities 10 and 11.
+# Without it the tool still works, seeded from a trivial stream built by
+# krapfli, and gives no "never larger than brotli -q 11" guarantee.
+seed = ["dep:krapfli-seed"]
+# Use the vendored Google C encoder for the reference seeds instead of
+# krapfli-seed (same bytes; for comparison). Links C code into the binary.
+cref = ["seed", "dep:krapfli-cref"]
 
 [dependencies]
 krapfli = { path = "../krapfli", version = "0.1.0" }
 krapfli-opt = { path = "../krapfli-opt", version = "0.1.0" }
+krapfli-seed = { path = "../krapfli-seed", version = "0.1.0", optional = true }
 krapfli-cref = { path = "../krapfli-cref", version = "0.1.0", optional = true }
 # Signal handling without `unsafe` in this crate (see src/signals.rs). Only the
 # `flag` module is used, so the default `iterator` feature stays off.
@@ -44,3 +51,8 @@ signal-hook = { version = "0.4.6", default-features = false }
 # `unsafe` in this crate, so a path component cannot be swapped between the
 # walk and the write (see src/fsio/sys_unix.rs). Only the `fs` API is used.
 rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+
+[dev-dependencies]
+# The C encoder as a test oracle: tests compare the seeds and the stock-size
+# guarantee with it. Not linked into the release binary unless `cref` is on.
+krapfli-cref = { path = "../krapfli-cref", version = "0.1.0" }

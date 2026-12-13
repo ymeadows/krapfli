@@ -3,8 +3,9 @@
 //! in-memory readers and writers.
 //!
 //! Compression reads the whole input, builds baseline candidates (the
-//! unmodified reference encoder at quality 11 as the stock `brotli -q 11 FILE`
-//! command line runs it, the lgwin 22 library default, and more at higher
+//! reference encoder at quality 11 as the stock `brotli -q 11 FILE` command
+//! line runs it, from krapfli-seed, whose output is byte-identical to the
+//! Google C encoder v1.2.1, the lgwin 22 library default, and more at higher
 //! effort), screens each distinct one with the cheapest optimizer tier, runs
 //! the remaining tiers on the best, verifies every candidate by decoding it,
 //! and writes the smallest verified stream. The unmodified baselines are
@@ -19,6 +20,11 @@
 //! `--jobs` files at once; see [`batch`]. Interrupts are handled in
 //! [`signals`]: temporary files are removed and no partial output is left.
 #![forbid(unsafe_code)]
+
+// `cref` implies `seed`, so every gate names `seed` alone. With `cref` the
+// seeds come from the C encoder and krapfli-seed is linked but unused.
+#[cfg(feature = "cref")]
+use krapfli_seed as _;
 
 pub mod args;
 pub mod batch;

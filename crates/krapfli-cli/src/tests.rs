@@ -120,7 +120,7 @@ fn single_file_success_prints_one_line_and_quiet_prints_none() {
         "{}",
         r.stderr
     );
-    assert!(r.stderr.contains("smaller than brotli -q 11") || !cfg!(feature = "cref"));
+    assert!(r.stderr.contains("smaller than brotli -q 11") || !cfg!(feature = "seed"));
     let r = run_with(&["-q", "-c", "-"], &data, false);
     assert_eq!(r.code, 0);
     assert_eq!(r.stderr, "");

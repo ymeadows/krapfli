@@ -99,6 +99,7 @@ dependencies = [
  "krapfli",
  "krapfli-cref",
  "krapfli-opt",
+ "krapfli-seed",
  "rustix",
  "signal-hook",
 ]

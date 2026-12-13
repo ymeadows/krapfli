@@ -132,7 +132,7 @@ fn krapfli(path: &Path, effort: &str) -> Vec<u8> {
     out.stdout
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn seed_zero_is_byte_identical_to_the_stock_command_line() {
     use krapfli_cli::seeds::{Role, SeedKind, plan, produce};
@@ -159,7 +159,7 @@ fn seed_zero_is_byte_identical_to_the_stock_command_line() {
     }
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn output_is_never_larger_than_stock_around_the_four_mib_boundary() {
     let dir = Scratch::new();
@@ -172,7 +172,7 @@ fn output_is_never_larger_than_stock_around_the_four_mib_boundary() {
     }
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn small_inputs_do_not_declare_a_large_window() {
     let dir = Scratch::new();
@@ -221,7 +221,7 @@ fn field(text: &str, key: &str) -> Option<usize> {
         .ok()
 }
 
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn stats_report_stock_baseline_and_lgwin22_sizes() {
     let dir = Scratch::new();
@@ -252,7 +252,7 @@ fn stats_report_stock_baseline_and_lgwin22_sizes() {
 /// derived stream must be byte-identical to what the encoder produces. Set
 /// `KRAPFLI_DERIVE_FILES` to a file listing more inputs (one path per line)
 /// to check them too.
-#[cfg(feature = "cref")]
+#[cfg(feature = "seed")]
 #[test]
 fn derived_windows_match_the_encoder() {
     use krapfli_cli::seeds::{SeedKind, covering_lgwin, produce};
@@ -283,14 +283,15 @@ fn derived_windows_match_the_encoder() {
     }
     let mut derived = 0;
     for (name, data) in &inputs {
-        let mut stock = krapfli_cref::Params::new(11, covering_lgwin(data.len())).unwrap();
+        let mut stock =
+            krapfli_cli::seeds::seed_encoder::Params::new(11, covering_lgwin(data.len())).unwrap();
         stock.size_hint = u64::try_from(data.len()).ok().filter(|&n| n > 0);
         let stock = produce(&SeedKind::Reference(Box::new(stock)), data, None).unwrap();
         for lgwin in [22u8, 24] {
             let Some(ours) = derive(&stock, lgwin, data, &Limits::default()) else {
                 continue;
             };
-            let params = krapfli_cref::Params::new(11, lgwin).unwrap();
+            let params = krapfli_cli::seeds::seed_encoder::Params::new(11, lgwin).unwrap();
             let encoded = produce(&SeedKind::Reference(Box::new(params)), data, None).unwrap();
             assert!(ours == encoded, "{name} lgwin {lgwin}");
             derived += 1;
