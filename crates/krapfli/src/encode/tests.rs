@@ -14,7 +14,7 @@ use super::*;
 use crate::bit_writer::BitCounter;
 use crate::context::ContextMode;
 use crate::distance::DistanceParams;
-use crate::encode::choose::{WORK_CODE_CAP, WORK_PER_BIT};
+use crate::encode::choose::{SMALL_INPUT, SMALL_INPUT_WORK_FACTOR, WORK_CODE_CAP, WORK_PER_BIT};
 use crate::encode::code_table::CodeTable;
 use crate::encode::plan::Kept;
 use crate::encode::plan::{Plan, Planner};
@@ -148,6 +148,28 @@ fn many_tree_block(data: &[u8]) -> CompressedMetaBlock {
     }
 }
 
+/// Work spent by the strongest search on `mb` over `data`, the bits of the
+/// fast plan, and whether the budget ran out; checks the plan's cost.
+fn search_work(mb: &CompressedMetaBlock, data: &[u8]) -> (u64, u64, bool) {
+    let env = MetaBlockEnv {
+        data,
+        start: 0,
+        window_bits: 16,
+    };
+    let fast = SerializeOptions::default();
+    let mut planner = Planner::new(mb, env, Work::unlimited());
+    let (_, default) = planner.choose(fast).unwrap();
+    let bits = default.bit_len();
+    let opts = SerializeOptions::strongest();
+    let mut planner = Planner::new(mb, env, Work::unlimited());
+    let (plan, cost) = planner.choose(opts).unwrap();
+    assert!(cost.bit_len() <= bits);
+    let mut sink = BitCounter::new(0);
+    write_compressed(&mut sink, mb, &env, &plan, false).unwrap();
+    assert_eq!(sink.bit_len(), cost.bit_len());
+    (planner.work.spent(), bits, planner.work.exhausted())
+}
+
 #[test]
 fn search_work_is_bounded_by_the_meta_block_size() {
     let mut seed = 1u64;
@@ -158,28 +180,19 @@ fn search_work_is_bounded_by_the_meta_block_size() {
         })
         .collect();
     let mb = many_tree_block(&data);
-    let env = MetaBlockEnv {
-        data: &data,
-        start: 0,
-        window_bits: 16,
-    };
-    let fast = SerializeOptions::default();
-    let mut planner = Planner::new(&mb, env, Work::unlimited());
-    let (_, default) = planner.choose(fast).unwrap();
-    let bits = default.bit_len();
-    let opts = SerializeOptions::strongest();
-    let mut planner = Planner::new(&mb, env, Work::unlimited());
-    let (plan, cost) = planner.choose(opts).unwrap();
-    assert!(planner.work.exhausted(), "the budget binds on this block");
-    let spent = planner.work.spent();
+    // The same block at the start of an input above the small-input size.
+    let mut long = data.clone();
+    long.resize(SMALL_INPUT + 1, b'a');
+    let (spent, bits, exhausted) = search_work(&mb, &long);
+    assert!(exhausted, "the budget binds on this block");
+    let bound = bits * WORK_PER_BIT + WORK_CODE_CAP;
+    assert!(spent <= bound, "{spent} units for {bits} bits");
+    let (spent, bits, _) = search_work(&mb, &data);
+    let bound = bits * WORK_PER_BIT + WORK_CODE_CAP;
     assert!(
-        spent <= bits * WORK_PER_BIT + WORK_CODE_CAP,
-        "{spent} units for {bits} bits"
+        spent <= bound * SMALL_INPUT_WORK_FACTOR,
+        "{spent} units for {bits} bits of a small input"
     );
-    assert!(cost.bit_len() <= bits);
-    let mut sink = BitCounter::new(0);
-    write_compressed(&mut sink, &mb, &env, &plan, false).unwrap();
-    assert_eq!(sink.bit_len(), cost.bit_len());
 }
 
 #[test]

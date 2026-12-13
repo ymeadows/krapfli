@@ -29,6 +29,18 @@ pub(crate) const WORK_CODE_CAP_PER_BIT: u64 = 900;
 /// so that many codes over few bits (as in adversarial input) cost little.
 pub(crate) const WORK_CODE_CAP: u64 = 400_000;
 
+/// Inputs up to this many bytes get [`SMALL_INPUT_WORK_FACTOR`] times the
+/// work budget. Their prefix code definitions are a large share of the
+/// output (about 9% of the bits below 16 KB, against under 2% on large
+/// files), and the search on their few small codes is cheap. Measured on
+/// 100 web files under 16 KB at effort 1: a factor of 4 already reaches
+/// the result of an unbounded search (0.19% fewer bytes) for 18% more CPU.
+/// The test is on the meta-block's data, which the serializer and the
+/// optimizers pass as the whole input.
+pub(crate) const SMALL_INPUT: usize = 16 << 10;
+/// See [`SMALL_INPUT`].
+pub(crate) const SMALL_INPUT_WORK_FACTOR: u64 = 8;
+
 /// The work budget of a meta-block whose default plan takes `bits` bits and
 /// has `codes` prefix codes (literal, command and distance trees):
 /// `WORK_PER_BIT * bits + min(WORK_PER_CODE * codes,
@@ -67,7 +79,7 @@ impl Planner<'_> {
         if opts.code_effort == CodeEffort::Fast {
             return Ok((default, cost));
         }
-        self.work = Work::new(work_budget(cost.bit_len(), tree_codes(&default)));
+        self.work = Work::new(self.scaled(work_budget(cost.bit_len(), tree_codes(&default))));
         let mut best = (default, cost);
         let effort = opts.code_effort;
         let mb = self.mb;
@@ -93,6 +105,16 @@ impl Planner<'_> {
             self.keep_cheaper(&mut best, plan)?;
         }
         Ok(best)
+    }
+
+    /// `budget` times [`SMALL_INPUT_WORK_FACTOR`] for an input of at most
+    /// [`SMALL_INPUT`] bytes.
+    fn scaled(&self, budget: u64) -> u64 {
+        if self.env.data.len() <= SMALL_INPUT {
+            budget.saturating_mul(SMALL_INPUT_WORK_FACTOR)
+        } else {
+            budget
+        }
     }
 
     /// Replaces `best` with `plan` if `plan` takes fewer bits.
