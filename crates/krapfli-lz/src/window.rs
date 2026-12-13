@@ -217,7 +217,7 @@ mod tests {
         let empty = w.heap_bytes();
         assert!(empty >= w.finder.heap_bytes());
         w.slide(0..1500).unwrap();
-        assert!(!w.matches.is_empty());
+        assert!(w.matches.len() > 100);
         let floor = w.finder.heap_bytes()
             + w.offsets.len() * core::mem::size_of::<u32>()
             + w.matches.len() * core::mem::size_of::<Match>();

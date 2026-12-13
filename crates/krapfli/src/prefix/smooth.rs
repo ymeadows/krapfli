@@ -164,7 +164,8 @@ fn flush_stride(counts: &mut [u32], end: usize, s: &Stride) {
 #[allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
-    clippy::cast_possible_truncation
+    clippy::cast_possible_truncation,
+    clippy::excessive_nesting
 )]
 mod tests {
     use super::*;
@@ -213,6 +214,11 @@ mod tests {
 
     /// A direct transliteration of `BrotliOptimizeHuffmanCountsForRle` (Google Brotli
     /// v1.2.1, `c/enc/entropy_encode.c`), kept in C style as an independent oracle.
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept in the shape of the C source so the two can be compared line by line"
+    )]
     fn reference(input: &[u32]) -> Option<Vec<u32>> {
         let mut counts = input.to_vec();
         let mut length = counts.len();
