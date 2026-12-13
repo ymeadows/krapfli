@@ -589,22 +589,6 @@ pub(crate) struct MetaBlockWriter {
 }
 
 impl MetaBlockWriter {
-    /// Counts the retained entropy and context-map scratch buffers.
-    pub(crate) fn retained_bytes(&self) -> usize {
-        self.tree.capacity() * size_of::<HuffmanNode>()
-            + self
-                .arena
-                .as_ref()
-                .map_or(0, |arena| arena.rle_symbols.capacity() * size_of::<u32>())
-            + self.literal_depth.capacity()
-            + self.command_depth.capacity()
-            + self.distance_depth.capacity()
-            + (self.literal_bits.capacity()
-                + self.command_bits.capacity()
-                + self.distance_bits.capacity())
-                * size_of::<u16>()
-    }
-
     /// Writes a meta-block with block splitting and context modelling.
     ///
     /// Mirrors `BrotliStoreMetaBlock`.

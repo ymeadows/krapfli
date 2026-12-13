@@ -106,17 +106,6 @@ impl ZopfliCostModel {
         }
     }
 
-    /// Returns the bytes this cost model keeps allocated.
-    pub(crate) fn retained_bytes(&self) -> usize {
-        (self.cost_cmd.capacity() + self.cost_dist.capacity() + self.literal_costs.capacity())
-            * size_of::<f32>()
-            + size_of_val(&*self.cost_literal)
-            + size_of_val(&*self.histogram_literal)
-            + size_of_val(&*self.histogram_cmd)
-            + size_of_val(&*self.histogram_dist)
-            + self.literal_arena.retained_bytes()
-    }
-
     /// Makes sure the model can price a block of `num_bytes` bytes.
     ///
     /// Growth is the only allocation the model ever does after construction,

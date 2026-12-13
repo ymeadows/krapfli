@@ -73,6 +73,7 @@ pub(crate) struct LiteralCostArena {
 }
 
 impl LiteralCostArena {
+    #[cfg(test)]
     /// Counts the histogram, block-copy and logarithm-tail allocations.
     pub(crate) fn retained_bytes(&self) -> usize {
         self.histogram.capacity() * size_of::<u32>()

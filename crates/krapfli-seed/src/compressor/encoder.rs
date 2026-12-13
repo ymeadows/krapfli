@@ -9,8 +9,6 @@ use super::dictionary::PreparedDictionary;
 use super::error::EncodeError;
 use super::session::{EncoderSession, StreamConfig};
 
-use crate::RetentionPolicy;
-
 /// A reusable Brotli encoder.
 ///
 /// A compressor owns its configuration, the instruction set it resolved once at
@@ -38,8 +36,6 @@ pub(crate) struct Compressor {
     backend: super::Backend,
     /// The validated configuration every operation runs under.
     config: EncoderConfig,
-    /// What to keep between operations.
-    retention: RetentionPolicy,
     /// The retained encoder.
     pub(crate) workspace: EncoderCache,
     /// Input accepted by a session but not yet handed to the encoder.
@@ -77,7 +73,6 @@ impl Compressor {
     pub(crate) const fn builder(config: EncoderConfig) -> CompressorBuilder {
         CompressorBuilder {
             config,
-            retention: RetentionPolicy::Aggressive,
             backend: None,
         }
     }
@@ -100,40 +95,6 @@ impl Compressor {
     ) -> Result<EncoderSession<'_, 'static>, EncodeError> {
         let limit = self.begin(None, stream)?;
         Ok(EncoderSession::new(self, None, limit, stream))
-    }
-
-    /// Returns how many bytes this compressor is keeping allocated.
-    ///
-    /// Counts the retained encoder — its window, match finder, command and
-    /// output buffers — together with the streaming staging buffers. It does
-    /// not count a dictionary, which the compressor does not own.
-    #[must_use]
-    pub(crate) fn retained_bytes(&self) -> usize {
-        self.workspace.retained_bytes() + self.staging.capacity() + self.pending.capacity()
-    }
-
-    /// Applies `policy` once, without changing the compressor's own policy.
-    pub(crate) fn trim(&mut self, policy: RetentionPolicy) {
-        let release = match policy {
-            RetentionPolicy::Aggressive | RetentionPolicy::CurrentConfig => false,
-            RetentionPolicy::Bounded { max_bytes } => {
-                // Storage kept for match finders of other plans goes first: it
-                // only speeds up a plan switch, and dropping it may keep the
-                // rest of the workspace within the bound.
-                if self.retained_bytes() > max_bytes {
-                    self.workspace.release_parked();
-                }
-                self.retained_bytes() > max_bytes
-            }
-            RetentionPolicy::ReleaseAll => true,
-        };
-        if release {
-            self.workspace.invalidate();
-            self.staging = Vec::new();
-            self.pending = Vec::new();
-            self.pending_end = 0;
-            self.served = 0;
-        }
     }
 
     /// Prepares the compressor for a new session and returns its block size.
@@ -232,10 +193,13 @@ impl Compressor {
         })
     }
 
-    /// Applies the retention policy once an operation has finished.
-    pub(crate) fn finish_operation(&mut self) {
-        self.trim(self.retention);
-    }
+    /// Ends an operation. mbrotli applied its retention policy here; krapfli-seed
+    /// always keeps the encoder (mbrotli's default policy), so there is nothing to do.
+    #[allow(
+        clippy::unused_self,
+        reason = "kept as the end-of-operation hook the session calls"
+    )]
+    pub(crate) const fn finish_operation(&mut self) {}
 }
 
 /// Builds a [`Compressor`], choosing what it keeps and which backend it uses.
@@ -243,8 +207,6 @@ impl Compressor {
 pub(crate) struct CompressorBuilder {
     /// The configuration the compressor will encode under.
     config: EncoderConfig,
-    /// What the compressor will keep between operations.
-    retention: RetentionPolicy,
     /// The backend to pin, when the caller chose one.
     backend: Option<super::Backend>,
 }
@@ -262,7 +224,6 @@ impl CompressorBuilder {
         Ok(Compressor {
             backend: self.backend.unwrap_or_default(),
             config: self.config,
-            retention: self.retention,
             workspace: EncoderCache::default(),
             staging: Vec::new(),
             pending: Vec::new(),

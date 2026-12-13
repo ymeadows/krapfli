@@ -150,16 +150,6 @@ impl<const INDEPENDENT: bool> Encoder<INDEPENDENT> {
             Self::Hq(encoder) => encoder.flush_block(input, attached),
         }
     }
-
-    /// Returns the bytes this encoder keeps allocated between blocks.
-    ///
-    /// Counts every owned heap allocation, including boxed state and retained
-    /// entropy scratch. Stack fields and borrowed dictionaries are excluded.
-    pub(crate) fn retained_bytes(&self) -> usize {
-        match self {
-            Self::Hq(encoder) => size_of::<HqEncoder<INDEPENDENT>>() + encoder.retained_bytes(),
-        }
-    }
 }
 
 /// A retained encoder, reused when the next call resolves to the same shape.
@@ -214,17 +204,6 @@ impl EncoderCache {
             // did not already hold one.
             None => Err(BrotliCompressError::BufferOverflow),
         }
-    }
-
-    /// Returns the bytes the retained encoder keeps allocated.
-    pub(crate) fn retained_bytes(&self) -> usize {
-        self.encoder.as_ref().map_or(0, Encoder::retained_bytes)
-    }
-
-    /// Drops what the retained encoder keeps only for match finders of other
-    /// plans, keeping the encoder itself.
-    pub(crate) fn release_parked(&mut self) {
-        // Only the greedy family (dropped in krapfli-seed) parks match finders.
     }
 
     /// Returns the retained encoder, if a call has already built one.
