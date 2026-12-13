@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 pub const HOME_URL: &str = "https://github.com/ymeadows/krapfli";
 
 /// Width of the option column in `--help`.
-pub const OPTION_COLUMN: usize = 24;
+pub const OPTION_COLUMN: usize = 25;
 
 const SUMMARY: &str = "krapfli: ultra-high-effort Brotli encoder (standard RFC 7932 output)";
 
@@ -40,8 +40,9 @@ Cores: --jobs files run at once, each on --threads threads. By default
 Environment: KRAPFLI_EFFORT, KRAPFLI_THREADS, KRAPFLI_JOBS, and
   KRAPFLI_MEMORY_LIMIT set defaults (flags win). NO_COLOR turns color off.
 Guarantees: the output decodes to the input, is never larger than stock
-  'brotli -q 11' (or the input stream, with --recompress), does not depend
-  on --jobs or --threads, and is never left partially written.
+  'brotli -q 11' (or the input stream, with --recompress), is never left
+  partially written, and depends only on the input, the options, and
+  --seed (not on --jobs or --threads), except under --time-limit.
 Exit codes: 0 success, 1 a file failed, 2 usage error, 130 interrupted.
 ";
 
