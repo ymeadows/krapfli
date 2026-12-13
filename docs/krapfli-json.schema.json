@@ -40,7 +40,7 @@
         "saved_bytes": { "type": ["integer", "null"], "description": "input_bytes minus output_bytes; negative when the output is larger." },
         "percent_saved": { "type": ["number", "null"], "description": "Saved bytes as a percent of input_bytes, two decimals." },
         "percent_saved_vs_baseline": { "type": ["number", "null"] },
-        "effort": { "type": "integer", "minimum": 1 },
+        "effort": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "elapsed_ms": { "type": "integer", "minimum": 0 },
         "time_limit_reached": { "type": "boolean" },
         "error": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/error_object" }] }

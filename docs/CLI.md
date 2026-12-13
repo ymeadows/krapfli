@@ -120,7 +120,7 @@ configuration file.
 
 | Option | Description |
 | --- | --- |
-| `--effort N` | Effort: 1, 5 (default), 10, 100, or 1000. Any positive integer is accepted. Levels 2 to 5, 6 to 10, and 11 to 100 each do the same work; a higher preset is never larger than a lower one. Default from KRAPFLI_EFFORT. |
+| `--effort N` | Effort: 1, 5 (default), 10, 100, or 1000. Any level from 1 to 1000 is accepted. Levels 2 to 5, 6 to 10, and 11 to 99 each do the same work; a higher preset is never larger than a lower one. Default from KRAPFLI_EFFORT. |
 | `--iterations N` | Passes of the top effort tier. |
 | `--threads N` | Threads per file (default: cores/jobs, max 8). Output never depends on the thread count. Default from KRAPFLI_THREADS. |
 | `--time-limit SECS` | Start no new work after SECS; keep the best. Checked between seeds, tiers, meta-blocks, rounds, and restarts. The output then depends on timing. |
