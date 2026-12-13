@@ -41,6 +41,10 @@ pub const EXIT_CODES: &[(&str, &str)] = &[
         "A usage error: unknown option, bad value, or conflicting options. Nothing was done.",
     ),
     (
+        "129",
+        "Hung up by SIGHUP (the terminal was closed). Temporary files were removed.",
+    ),
+    (
         "130",
         "Interrupted by SIGINT (Ctrl-C). Temporary files were removed.",
     ),
