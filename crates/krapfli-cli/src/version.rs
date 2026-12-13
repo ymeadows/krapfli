@@ -9,7 +9,7 @@ use crate::json::Json;
 /// vendored reference encoder, defaults that feed the encoder). Integrations
 /// cache compressed output under [`encoder_fingerprint`], so forgetting to
 /// bump it serves stale results. See CONTRIBUTING.md, "Output changes".
-pub const OUTPUT_EPOCH: u32 = 1;
+pub const OUTPUT_EPOCH: u32 = 2;
 
 /// The crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
