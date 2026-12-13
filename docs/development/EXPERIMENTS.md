@@ -431,3 +431,40 @@ of real application builds.
 
 **Decision.** Effort 5 is the default. The 3% median target is met on SVG, WebAssembly, JSON, and
 files under 4 KB, and not on the corpus as a whole.
+
+## E-009: small-file speed and size (December 13, 2026)
+
+Question: files under 16 KB are the most common web assets and gain the most. Can they be made
+cheaper and smaller?
+
+Profile of 1 to 3 KB inputs before the change: a 1-byte input cost 112 million instructions,
+almost all of it building the per-input dictionary index, which applied every transform to
+every dictionary word before filtering. Prefix code definitions are 9% of the output bits on
+small files (up to 28% for one file) against under 2% on large files, and their search was being
+stopped early by a work budget proportional to the block size.
+
+Changes kept:
+
+1. Speed, output unchanged: the dictionary index computes each transformed word's length and
+   first three bytes without running the transform and keeps only bodies whose every 3-byte
+   substring occurs in the input; three pure prefix code computations are memoized per thread;
+   package-merge stops once its merged list repeats. Measured by the sub-agent on 400 files
+   under 16 KB, interleaved with the previous binary, all outputs identical: 25% less CPU at
+   effort 1, 20% less at effort 5, 15% less at effort 10 (60 files), and 4% less on 40 files of
+   64 KB to 1 MB.
+2. Size: inputs up to 16 KiB get eight times the code search work budget. On the fixed 300-file
+   sample this saves 0.18% of bytes at effort 1 and 0.16% at effort 5, moves the median saving
+   over stock from 2.76% to 3.04% (effort 1) and from 3.15% to 3.56% (effort 5), and costs 25%
+   to 30% more CPU on those small files, which roughly cancels the speedup above. No file grew
+   at effort 1 or 5. At effort 10 one file of 60 grew by one byte against the previous version
+   while 37 shrank; it is still no larger than stock. `OUTPUT_EPOCH` is now 2.
+
+Lead's check after merging: workspace tests pass (685), and of 136 frozen comparison runs
+against the previous binary, 115 are identical and the differing ones are all inputs under
+16 KiB, none larger, all decoding correctly with the stock decoder.
+
+Tried and dropped: two extra parse restarts for small inputs (0.17% smaller at effort 5 for 73%
+more CPU), entropy or parse level 10 for small inputs (0.03% to 0.13%, some files larger), and
+the quality 10 seed at effort 5 (0.006%). A lesson for future search work: the optimizer's
+block cost and the final strongest serialization can rank two streams differently by a byte or
+two, so extra search must be accepted on the final serialization.
