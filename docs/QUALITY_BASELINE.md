@@ -151,7 +151,19 @@ python3 scripts/check_mutants.py out-*/mutants.out/outcomes.json --warn-only --l
 | krapfli | complete, idle machine, after the new tests | 1,541 | 1,378 | 25 | 12 | 126 | 98.23% |
 | krapfli-lz | complete, idle machine, after the new tests | 192 | 155 | 3 | 8 | 26 | 98.19% |
 | krapfli-opt | partial: 128 of 2,320 mutants, idle machine; stopped by the host for low memory | 128 | 85 | 18 | 0 | 25 | 82.52% of those tested |
+| krapfli-opt, seven most changed files (December 13, 2026, after the memory limit fix) | 528 | 380 | 97 | 9 | 42 | 80.04% |
 | krapfli (earlier) | complete, loaded machine, before the new tests | 1,541 | 1,105 | 299 | 11 | 126 | 78.87% |
+
+Targeted `krapfli-opt` run by file (caught including timeouts, missed, score): `dict/table.rs`
+9, 0, 100%; `dict/shape.rs` 84, 8, 91.3%; `parse/model.rs` 158, 23, 87.3%; `parse/dp.rs` 52, 9,
+85.2%; `budget.rs` 38, 10, 79.2%; `entropy/mod.rs` 28, 23, 54.9%; `parse/mod.rs` 20, 24, 45.5%.
+This is below the 90% goal. Most survivors change how good the search result is, not whether it
+is valid: effort tier selection, the candidate acceptance comparisons in `search`, segment
+sizing, cost model terms, and the perturbation hash. The tests check that outputs decode and are
+never larger than the seed, which every such mutant still satisfies. Killing them needs tests
+that pin exact output sizes for fixed inputs per effort tier, as `serialize_pins.rs` does for
+the serializer. Two survivors deserve attention first because they are not about quality:
+`build_match_table_capped` replaced by `Ok(None)` and `resolve_threads` replaced by 0 or 1.
 
 Notes:
 
