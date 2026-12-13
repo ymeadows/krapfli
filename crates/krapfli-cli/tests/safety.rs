@@ -1,0 +1,120 @@
+//! Integration tests for file safety rules checked through the binary.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "integration test helpers fail the test by panicking"
+)]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
+
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "krapfli-safety-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn file(&self, name: &str, data: &[u8]) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, data).unwrap();
+        path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+fn text() -> Vec<u8> {
+    b"the same line, again and again\n".repeat(50)
+}
+
+/// Runs krapfli at effort 1 with `args`, standard input from `stdin` (or
+/// nothing) and standard output to `stdout` (or a pipe).
+fn run(args: &[&OsStr], stdin: Option<fs::File>, stdout: Option<fs::File>) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_krapfli"))
+        .args(["--effort", "1"])
+        .args(args)
+        .stdin(stdin.map_or_else(Stdio::null, Stdio::from))
+        .stdout(stdout.map_or_else(Stdio::piped, Stdio::from))
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap()
+}
+
+fn os(path: &Path) -> &OsStr {
+    path.as_os_str()
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[cfg(unix)]
+fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[cfg(unix)]
+#[test]
+fn outputs_get_the_input_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Scratch::new();
+    for (name, bits) in [
+        ("private.txt", 0o600),
+        ("shared.txt", 0o644),
+        ("group.txt", 0o640),
+    ] {
+        let input = dir.file(name, &text());
+        fs::set_permissions(&input, fs::Permissions::from_mode(bits)).unwrap();
+        let out = run(&[os(&input)], None, None);
+        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+        assert_eq!(mode(&dir.0.join(format!("{name}.br"))), bits, "{name}");
+    }
+    // -f replaces an existing output and gives it the input's permissions too.
+    let input = dir.0.join("private.txt");
+    let existing = dir.0.join("private.txt.br");
+    fs::set_permissions(&existing, fs::Permissions::from_mode(0o644)).unwrap();
+    let out = run(&[OsStr::new("-f"), os(&input)], None, None);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(mode(&existing), 0o600);
+}
+
+#[cfg(unix)]
+#[test]
+fn standard_input_to_a_file_is_private() {
+    let dir = Scratch::new();
+    let input = dir.file("in.txt", &text());
+    let output = dir.0.join("out.br");
+    let stdin = fs::File::open(&input).unwrap();
+    let out = run(
+        &[OsStr::new("-o"), os(&output), OsStr::new("-")],
+        Some(stdin),
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(mode(&output), 0o600);
+}

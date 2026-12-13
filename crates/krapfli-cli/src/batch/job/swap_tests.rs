@@ -176,10 +176,12 @@ fn a_directory_replaced_by_another_directory_gets_no_output() {
 }
 
 #[test]
-fn an_unchanged_tree_is_compressed_in_place() {
+fn an_unchanged_tree_is_compressed_in_place_with_the_input_mode() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = scene();
     let tree = dir.join("tree");
     fs::write(tree.join("sub/zzz.txt"), b"some text some text some text").unwrap();
+    fs::set_permissions(tree.join("sub/zzz.txt"), fs::Permissions::from_mode(0o640)).unwrap();
     let (shared, jobs) = planned(&tree, &[]);
     let report = run(&shared, job_for(&jobs, "zzz.txt"), &AtomicU8::new(0));
     assert!(
@@ -187,6 +189,8 @@ fn an_unchanged_tree_is_compressed_in_place() {
         "{:?}",
         report.outcome
     );
+    let meta = fs::metadata(tree.join("sub/zzz.txt.br")).unwrap();
+    assert_eq!(meta.permissions().mode() & 0o777, 0o640);
     assert_eq!(names(&tree.join("sub")), ["zzz.txt", "zzz.txt.br"]);
     fs::remove_dir_all(dir).unwrap();
 }

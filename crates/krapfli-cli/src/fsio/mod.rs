@@ -112,6 +112,8 @@ pub struct Info {
     pub len: u64,
     /// Mode bits, where the platform has them.
     pub mode: Option<u32>,
+    /// Owning group, where the platform has one.
+    pub gid: Option<u32>,
 }
 
 /// Identity of the regular file that an open standard stream refers to.
@@ -149,6 +151,10 @@ pub struct InputData {
     pub id: Option<FileId>,
     /// Path of the input file, when it came from a file.
     pub path: Option<PathBuf>,
+    /// Permission bits of the input file, where known.
+    pub mode: Option<u32>,
+    /// Owning group of the input file, where known.
+    pub group: Option<u32>,
     /// The directory the input was opened in, for a file found by the walk:
     /// its output is created there.
     pub dir: Option<Arc<Dir>>,
@@ -162,6 +168,8 @@ impl InputData {
             bytes,
             id,
             path: None,
+            mode: None,
+            group: None,
             dir: None,
         }
     }
@@ -174,6 +182,10 @@ pub struct OutputGuard {
     pub input_id: Option<FileId>,
     /// Path of this job's input file.
     pub input_path: Option<PathBuf>,
+    /// Permission bits for the output: the input's, or none for standard input.
+    pub mode: Option<u32>,
+    /// Owning group for the output: the input's, where known.
+    pub group: Option<u32>,
     /// Whether an existing regular file may be replaced.
     pub force: bool,
 }
@@ -185,6 +197,8 @@ impl OutputGuard {
         Self {
             input_id: input.id,
             input_path: input.path.clone(),
+            mode: input.mode,
+            group: input.group,
             force,
         }
     }
@@ -235,6 +249,8 @@ pub fn inspect_input(os: &OsStr, walked: Option<&Walked>) -> Result<Inspected, R
             bytes: Vec::new(),
             id: Some(info.id),
             path: Some(path.to_path_buf()),
+            mode: info.mode,
+            group: info.gid,
             dir,
         },
     })
@@ -307,6 +323,8 @@ pub fn read_input(
         bytes,
         id: Some(info.id),
         path: Some(path.to_path_buf()),
+        mode: info.mode,
+        group: info.gid,
         dir,
     })
 }
@@ -359,5 +377,7 @@ pub fn write_stream(out: &mut dyn Write, data: &[u8]) -> Result<(), RunError> {
         .map_err(|e| RunError::io("write output", None, e))
 }
 
+#[cfg(test)]
+mod output_tests;
 #[cfg(test)]
 mod tests;

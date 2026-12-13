@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Permission bits of an output whose input has none (standard input):
+/// readable and writable by the owner only, as the `brotli` tool does.
+const PRIVATE_MODE: u32 = 0o600;
+
 /// Where an output goes: a name in an open directory.
 #[derive(Debug, Clone)]
 pub struct Dest {
@@ -177,8 +181,8 @@ impl Drop for TempFile {
     }
 }
 
-/// Creates a new temporary file in `dir` and registers it for removal on
-/// interrupt.
+/// Creates a new temporary file in `dir`, readable and writable by the owner
+/// only, and registers it for removal on interrupt.
 pub(super) fn create_temp(dir: &Arc<Dir>, shown: &str) -> Result<(File, TempFile), RunError> {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -220,10 +224,15 @@ pub(super) fn create_temp(dir: &Arc<Dir>, shown: &str) -> Result<(File, TempFile
 }
 
 /// Writes `data` to `dest` atomically: a temporary file in the destination
-/// directory is written and synced, then linked or renamed into place. The
+/// directory (owner-only while it is written) gets the data and its final
+/// permission bits, is synced, and is then linked or renamed into place. The
 /// temporary file is removed on every failure path. Without `--force` an
 /// existing destination is never replaced, even if it appears after the
 /// earlier check.
+///
+/// The final permission bits are the input's (`mode & 0o777`) and the group
+/// is the input's, as `gzip` and `brotli` do (if the group cannot be set, the
+/// group bits are dropped); for standard input the mode is 0600.
 ///
 /// # Errors
 ///
@@ -231,7 +240,9 @@ pub(super) fn create_temp(dir: &Arc<Dir>, shown: &str) -> Result<(File, TempFile
 pub fn write_atomic(dest: &Dest, data: &[u8], guard: &OutputGuard) -> Result<(), RunError> {
     let shown = dest.shown.as_str();
     let (mut file, mut temp) = create_temp(&dest.dir, shown)?;
+    let mode = guard.mode.map_or(PRIVATE_MODE, |m| m & 0o777);
     file.write_all(data)
+        .and_then(|()| super::sys::set_mode(&file, mode, guard.group))
         .and_then(|()| file.sync_all())
         .map_err(|e| RunError::io("write", Some(shown.to_string()), e))?;
     drop(file);
