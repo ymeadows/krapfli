@@ -41,7 +41,7 @@ Design rules, in priority order. Each is checkable (section 7 lists the tests).
 7. **Every optimization loop has a hard budget that is not tied to input-controlled quantities alone.** Raising upstream search limits removes upstream's worst-case bounds (section 4.1). Each new limit needs a documented worst-case complexity and an adversarial test.
 8. **The encoder never trusts its own output.** Verification uses a decoder that shares no code with the encoder's model, and CI differentially tests every candidate against the pinned reference decoder in a separate process (never linked into releases).
 9. **Panics are bugs, and are also contained.** Lints and fuzzing drive panics to zero. At the process boundary, a panic in a search worker is caught and the best already-validated candidate is still emitted (or a clean error is returned). No panic may unwind across an FFI boundary.
-10. **The single permitted FFI/unsafe component (the C baseline encoder) is treated as a hostile-input parser.** Section 4.4 gives the reasons: the upstream encoder has had attacker-reachable memory bugs too.
+10. **The single permitted FFI/unsafe component (the C baseline encoder) is treated as a hostile-input parser.** Section 4.4 gives the reasons: the upstream encoder has had attacker-reachable memory bugs too. Since December 13, 2026 it is out of the default release binary (section 4.4).
 11. **CLI output is data, not text.** Never print untrusted bytes (file names, stream contents) raw to a terminal; never overwrite input; atomic output only.
 12. **Security fixes can land silently.** The fix for CVE-2026-111497 sat on upstream master for about eight months under the commit message "Detect and report invalid stream earlier" (section 2.1). krapfli must track upstream correctness commits, not only advisories.
 
@@ -353,6 +353,17 @@ Crafted `.br` input to `--recompress`:
 Tests: truncated at every byte offset; each bit flipped; metablock count above cap; zero-bit-Huffman bombs; large-window header; metadata with an oversized skip length; trailing garbage; concatenated streams. Each must return a typed `Err` within a fixed time and memory limit, asserted by the test harness (run in a thread with a deadline and a counting allocator or the budget object).
 
 ### 4.4 The C baseline encoder and the unsafe boundary
+
+Status (December 13, 2026): the default release binary no longer contains the C encoder. Its
+seeds come from `krapfli-seed`, a safe Rust encoder adopted from mbrotli whose output is
+byte-identical to the C encoder v1.2.1 at qualities 10 and 11. The C encoder (`krapfli-cref`)
+is a dev-dependency used as the oracle in tests, fuzzing (`fuzz/fuzz_targets/seed_diff.rs`),
+and benchmarks, and is linked into the CLI only with the `cref` feature. The exposure described
+below therefore applies to that feature build and to the test infrastructure, not to the
+shipped binary. In its place, `krapfli-seed` brings a different exposure: adopted Rust that
+keeps the C encoder's indexing and arithmetic, so a bug there is a bounds-check or overflow
+panic (memory-safe, but a crash), not memory corruption. `docs/development/SEED_ENCODER_AUDIT.md`
+reviews it.
 
 The requirements permit exactly one FFI component: the unmodified upstream C encoder, as a subprocess or dedicated crate. This is the largest remaining memory-safety exposure, and the evidence is that the C encoder has had attacker-reachable defects (section 2.4): out-of-bounds write via crafted input in #1509 (an unreleased feature), use-after-free on a prepared dictionary (#1331), a debug-assertion-only bound in the OOM path (#1606), and a claimed 32-bit multiplication wrap (#1565, unverified).
 

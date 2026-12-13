@@ -21,8 +21,11 @@ and [Limitations](#limitations) for what is not done.
 
 ## How it works
 
-1. The unmodified Google C encoder (vendored, pinned to v1.2.1) produces quality 11 streams
-   at one or more window sizes. These are the seeds.
+1. `krapfli-seed`, a safe Rust encoder whose output is byte-identical to the Google C encoder
+   v1.2.1 at qualities 10 and 11, produces quality 11 streams at one or more window sizes (and
+   a quality 10 stream at higher effort). These are the seeds. It is adopted from mbrotli and
+   pruned to what the seeds need; the C encoder itself is vendored only as the oracle that
+   tests and fuzzing compare it with.
 2. Each seed is parsed into an intermediate representation of the Brotli format: meta-blocks,
    insert-and-copy commands, block splits, context maps, and prefix codes.
 3. Optimizers rewrite that representation. Every decision is scored in exact serialized bits,
@@ -197,7 +200,8 @@ type: some structured files gain more than 5%, and already-dense files gain well
 | `crates/krapfli-lz` | Match finding, including static dictionary matches. |
 | `crates/krapfli-opt` | Optimizers: parse, entropy, meta-block, effort tiers, budgets. |
 | `crates/krapfli-cli` | The `krapfli` command. |
-| `crates/krapfli-cref` | Safe wrapper around the unmodified Google C encoder. The only crate that may use `unsafe`. |
+| `crates/krapfli-seed` | The seed encoder: safe Rust, quality 10 and 11, byte-identical to the Google C encoder v1.2.1. Adopted from mbrotli; see its `PROVENANCE.md`. |
+| `crates/krapfli-cref` | Safe wrapper around the unmodified Google C encoder: the oracle for tests, fuzzing, and benchmarks, and the seed encoder only with the `cref` feature. The only crate that may use `unsafe`. |
 | `crates/krapfli-verified` | Small functions proven correct in Lean through Anneal. |
 | `verification/` | Lean specifications, proofs, and the container script that checks them. |
 | `fuzz/` | libFuzzer targets. |
@@ -208,9 +212,16 @@ type: some structured files gain more than 5%, and already-dense files gain well
 
 ## Safety and verification
 
-- Every crate except `krapfli-cref` is `#![forbid(unsafe_code)]`.
+- Every crate except `krapfli-cref` is `#![forbid(unsafe_code)]`. The default release binary
+  contains no C code: `krapfli-cref` is a dev-dependency, and the seeds come from `krapfli-seed`.
 - Lints deny indexing, unchecked arithmetic, `as` conversions, `unwrap`, `expect`, and panics.
-  Allocation of attacker-influenced sizes is fallible and bounded by explicit limits.
+  Allocation of attacker-influenced sizes is fallible and bounded by explicit limits. The
+  exception is `krapfli-seed`, adopted code that keeps the C encoder's indexing and arithmetic:
+  overflow checks stay on in release, and its panic freedom rests on review and fuzzing
+  (`docs/development/SEED_ENCODER_AUDIT.md`).
+- `krapfli-seed` is compared byte for byte with the C encoder on every seed configuration
+  krapfli uses: generated inputs, the conformance files, 456 corpus files (61,944 encodings,
+  all identical), and a differential fuzz target.
 - The decoder that verifies candidates is a separate module from the serializer. Tests and
   fuzzing also cross-check output against the C reference decoder, and a CLI test decodes
   krapfli output with every external decoder it finds (reference binary, Homebrew `brotli`,
@@ -266,6 +277,12 @@ and `docs/QUALITY_BASELINE.md`.
 - Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
   better trade for most uses.
 - Mutation testing is complete for three crates, with scores in `docs/QUALITY_BASELINE.md` section 3. There is no complete run for `krapfli-opt`.
+- `krapfli-seed` relaxes the panic-related lints (indexing, arithmetic, `as`) that every other
+  crate denies; see its `PROVENANCE.md` for the site counts and the audit for the argument.
+- The seed bytes equal the C encoder built with strict floating point (`-ffp-contract=off`,
+  which is also what x86-64 builds do). A C build that contracts multiply-adds (the clang and
+  GCC default on arm64) rounds some cost estimates differently and, on rare inputs, produces
+  a different stream.
 - Windows is not supported yet. Supporting it (build, tests, CI, and a release binary) is a
   planned future item.
 - The 3% median saving that the project first aimed for is not met. See decision D-002 in
