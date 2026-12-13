@@ -463,7 +463,7 @@ fn only_runs_above_effort_one_optimize_finalists() {
     assert!(low.reports.iter().all(|r| !r.finalist));
     let mid = pipeline_result(&data, 2, 1);
     let finalists: Vec<_> = mid.reports.iter().filter(|r| r.finalist).collect();
-    assert!(!finalists.is_empty());
+    assert!(mid.reports.iter().any(|r| r.finalist));
     for f in &finalists {
         assert!(f.screened_bytes.is_some());
         assert!(f.best_bytes <= f.screened_bytes);
