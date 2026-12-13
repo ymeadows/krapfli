@@ -305,9 +305,15 @@ pub(super) fn commit(
             Ok(())
         }
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(exists()),
-        Err(e) if e.kind() == io::ErrorKind::Unsupported => Err(RunError::NoExclusiveCreate {
-            path: shown.to_string(),
-        }),
+        // A missing temporary file is reported as itself, not as a missing feature.
+        Err(e)
+            if e.kind() == io::ErrorKind::Unsupported
+                && link_error.kind() != io::ErrorKind::NotFound =>
+        {
+            Err(RunError::NoExclusiveCreate {
+                path: shown.to_string(),
+            })
+        }
         Err(_) => Err(RunError::io("create", Some(shown.to_string()), link_error)),
     }
 }
