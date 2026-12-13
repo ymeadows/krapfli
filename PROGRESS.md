@@ -82,14 +82,25 @@ Living checkpoint so work can resume after a usage pause. Update it whenever sta
 - `a044eb3` profile-driven speed-ups with byte-identical output (about 3.5%, 5%, and 15% less CPU at
   efforts 1, 5, and 10 on a small file set); `aea09e6` full link-time optimization.
 
-## In flight
+## In flight (as of 8:20 pm, December 12, 2026)
 
-- Mutation run over the four library crates (`scratchpad/mut/run.sh`, outputs in `scratchpad/mut/out-*`).
-  Finished so far: `krapfli-lz` (4 missed of 163 viable) and `krapfli` (299 missed of 1,415 viable, most in
-  `prefix/optimize/local.rs` and `prefix/smooth.rs`). `krapfli-cli` and `krapfli-opt` are still running.
-- A sub-agent is writing tests for the core crate survivors in a separate worktree
-  (`scratchpad/mutfix`, branch `mutfix`). Its work needs review and a merge into main.
-- Final benchmark summary written: `bench/reports/FINAL.md`.
+- Mutation run (`scratchpad/mut/run.sh`, outputs in `scratchpad/mut/out-*`). Done: `krapfli-lz`
+  (4 missed, 151 caught, 8 timeouts), `krapfli` (299 missed, 1,105 caught, 11 timeouts), `krapfli-cli`
+  (56 missed, 379 caught, 6 timeouts). `krapfli-opt` (2,252 mutants) started at 6:41 pm and is running.
+- Tests killing 274 of the 299 core survivors are merged (`f178998`); the other 25 are judged equivalent
+  in the sub-agent's report. A fresh full mutation pass on the core crate has not been run. The CLI
+  survivors (56) have no new tests yet.
+- Performance round 2: sub-agent in worktree `scratchpad/perf2`, branch `perf2`. Output must stay
+  byte-identical. The owner now permits unsafe SIMD in one isolated crate when a case gains about 5% or
+  more; anything added needs an independent adversarial review before merge, then README, SECURITY.md
+  and CONTRIBUTING.md wording about unsafe must be updated.
+- Web corpus: sub-agent adding a `web` split (1,500 to 2,500 real web assets) to `corpus/manifest.toml`.
+  The benchmark on it (efforts 1 and 5, effort 10 on a sample) is still to be run and reported.
+- Done this evening: open source files and split workflows (`3a73ea3`), default effort 5, integrations
+  and guides (`171f820`), final benchmark summary (`bench/reports/FINAL.md`).
+- To do after the sub-agents finish: merge and review, move internal working documents from the
+  repository root into `docs/`, rerun `scripts/check.sh`, re-benchmark, record mutation scores in
+  `docs/QUALITY_BASELINE.md`, prune and rerun the `ir_build` fuzz corpus.
 
 ## Next
 

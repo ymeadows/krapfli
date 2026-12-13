@@ -78,10 +78,11 @@ def render(man: Manifest) -> str:
     by_split: dict[str, list[FileEntry]] = defaultdict(list)
     for e in man.entries:
         by_split[e.split].append(e)
+    splits = [s for s in ("dev", "heldout", "web") if by_split[s]]
     out.append("## Summary\n")
     out.append("| split | files | bytes | files (excluding large) | bytes (excluding large) |")
     out.append("|---|---:|---:|---:|---:|")
-    for split in ("dev", "heldout"):
+    for split in splits:
         es = by_split[split]
         small = [e for e in es if not e.large]
         out.append(
@@ -90,15 +91,19 @@ def render(man: Manifest) -> str:
         )
     out.append("")
     cats = sorted({e.category for e in man.entries})
-    out.append("| category | dev files | dev bytes | heldout files | heldout bytes |")
-    out.append("|---|---:|---:|---:|---:|")
+    head = "| category |"
+    rule = "|---|"
+    for split in splits:
+        head += f" {split} files | {split} bytes |"
+        rule += "---:|---:|"
+    out.append(head)
+    out.append(rule)
     for c in cats:
-        d = [e for e in by_split["dev"] if e.category == c and not e.large]
-        h = [e for e in by_split["heldout"] if e.category == c and not e.large]
-        out.append(
-            f"| {c} | {len(d)} | {_fmt(sum(e.size for e in d))} | {len(h)} "
-            f"| {_fmt(sum(e.size for e in h))} |"
-        )
+        row = f"| {c} |"
+        for split in splits:
+            es = [e for e in by_split[split] if e.category == c and not e.large]
+            row += f" {len(es)} | {_fmt(sum(e.size for e in es))} |"
+        out.append(row)
     out.append("\n(Counts exclude the large enwik8 file.)\n")
     out.append("## Files\n")
     out.append(

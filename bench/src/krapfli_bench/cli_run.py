@@ -25,7 +25,12 @@ def add_parsers(sub: SubParsers) -> None:
         help="built-in names (ref-q11, ref-q11-cli, ref-q11-w24, ref-best, ref-best-full), "
         "names from bench/encoders.toml, or cmd:[NAME=]TEMPLATE with {in} and {out}",
     )
-    r.add_argument("--split", choices=["dev", "heldout", "all"], default="dev")
+    r.add_argument(
+        "--split",
+        choices=["dev", "heldout", "web", "all"],
+        default="dev",
+        help="all = dev + heldout; web is the large web-asset split",
+    )
     r.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     r.add_argument(
         "--out", type=Path, required=True, help="results JSON path (CSV written beside it)"

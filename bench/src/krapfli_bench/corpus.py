@@ -21,6 +21,8 @@ from .manifest import FileEntry, Manifest
 
 USER_AGENT = "krapfli-bench/0.1 (compression research; corpus fetch)"
 ARCHIVE_DIR = ".archives"
+MAX_TAR_MEMBER_BYTES = 16 << 20
+MAX_TAR_MEMBERS = 500_000
 
 
 def sha256_file(path: Path) -> str:
@@ -35,8 +37,11 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def download(url: str, dest: Path, retries: int = 4) -> None:
-    """Download ``url`` to ``dest`` (atomic rename), retrying transient failures."""
+def download(url: str, dest: Path, retries: int = 4, max_bytes: int | None = None) -> None:
+    """Download ``url`` to ``dest`` (atomic rename), retrying transient failures.
+
+    ``max_bytes`` aborts (without retrying) when the response is larger than that.
+    """
     dest.parent.mkdir(parents=True, exist_ok=True)
     last: Exception | None = None
     for attempt in range(retries):
@@ -46,9 +51,17 @@ def download(url: str, dest: Path, retries: int = 4) -> None:
                 url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
             )
             with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as out:
-                shutil.copyfileobj(resp, out, 1 << 20)
+                total = 0
+                while chunk := resp.read(1 << 20):
+                    total += len(chunk)
+                    if max_bytes is not None and total > max_bytes:
+                        raise ValueError(f"{url} is larger than {max_bytes} bytes")
+                    out.write(chunk)
             tmp.replace(dest)
             return
+        except ValueError as exc:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"download failed for {url}: {exc}") from exc
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
             last = exc
             tmp.unlink(missing_ok=True)
@@ -62,7 +75,7 @@ def archive_kind(url: str) -> str:
     low = url.lower().split("?")[0]
     if low.endswith(".zip"):
         return "zip"
-    if low.endswith((".tar.gz", ".tgz")):
+    if low.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz")):
         return "tar"
     raise ValueError(f"unsupported archive type for {url}")
 
@@ -72,19 +85,36 @@ def archive_path(data_dir: Path, url: str) -> Path:
     return data_dir / ARCHIVE_DIR / name
 
 
-def extract_member(archive: Path, kind: str, member: str) -> bytes:
+def extract_member(
+    archive: Path, kind: str, member: str, max_size: int = MAX_TAR_MEMBER_BYTES
+) -> bytes:
+    """Read one archive member into memory.
+
+    Archives are untrusted: nothing is written to a path taken from the archive. For tar
+    archives (gzip, bzip2 or xz, detected from the content) only regular files qualify
+    (symlinks, hardlinks, devices and directories are ignored), the size is checked against
+    ``max_size`` from the header and again while reading, and the first member with the
+    requested name is returned.
+    """
     if kind == "zip":
         with zipfile.ZipFile(archive) as z:
             return z.read(member)
-    with tarfile.open(archive, "r:gz") as t:
-        names = {m.name.removeprefix("./"): m for m in t.getmembers()}
-        m = names.get(member)
-        if m is None:
-            raise KeyError(f"{member} not in {archive.name}: {sorted(names)[:20]}")
-        f = t.extractfile(m)
-        if f is None:
-            raise KeyError(f"{member} is not a regular file")
-        return f.read()
+    with tarfile.open(archive, "r:*") as t:
+        for count, m in enumerate(t):
+            if count >= MAX_TAR_MEMBERS:
+                break
+            if m.name.removeprefix("./") != member or not m.isreg():
+                continue
+            if m.size > max_size:
+                raise ValueError(f"{member} is {m.size} bytes, over the {max_size} byte cap")
+            f = t.extractfile(m)
+            if f is None:
+                break
+            data = f.read(max_size + 1)
+            if len(data) > max_size or len(data) != m.size:
+                raise ValueError(f"{member} does not match its header size")
+            return data
+    raise KeyError(f"{member} is not a regular file in {archive.name}")
 
 
 def dest_path(data_dir: Path, entry: FileEntry) -> Path:
