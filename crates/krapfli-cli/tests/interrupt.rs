@@ -17,7 +17,7 @@
 )]
 
 use krapfli_cli::error::RunError;
-use krapfli_cli::fsio::{OutputGuard, remove_temporaries_then, write_atomic};
+use krapfli_cli::fsio::{Dest, OutputGuard, remove_temporaries_then, write_atomic};
 use std::fs;
 
 #[test]
@@ -30,7 +30,7 @@ fn the_cleanup_runs_its_callback_and_refuses_new_temporary_files() {
         force: false,
     };
     let before = dir.join("before.br");
-    write_atomic(&before, b"first", &guard).unwrap();
+    write_atomic(&Dest::at_path(&before).unwrap(), b"first", &guard).unwrap();
     assert_eq!(fs::read(&before).unwrap(), b"first");
 
     let mut removed = None;
@@ -39,7 +39,7 @@ fn the_cleanup_runs_its_callback_and_refuses_new_temporary_files() {
 
     let after = dir.join("after.br");
     assert!(matches!(
-        write_atomic(&after, b"second", &guard),
+        write_atomic(&Dest::at_path(&after).unwrap(), b"second", &guard),
         Err(RunError::Interrupted)
     ));
     assert!(!after.exists());

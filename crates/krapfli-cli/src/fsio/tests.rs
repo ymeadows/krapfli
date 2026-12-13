@@ -3,13 +3,14 @@
     clippy::disallowed_macros,
     reason = "test code may use panicking and unbounded-allocation std APIs"
 )]
+use super::output::{TempFile, commit, create_temp};
 use super::*;
 use std::error::Error as _;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-fn scratch() -> PathBuf {
+pub(super) fn scratch() -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "krapfli-fsio-{}-{}",
         std::process::id(),
@@ -19,14 +20,27 @@ fn scratch() -> PathBuf {
     dir
 }
 
-fn guard_for(path: &Path, force: bool) -> OutputGuard {
+pub(super) fn guard_for(path: &Path, force: bool) -> OutputGuard {
     let data = read_input(
         &InputSpec::Path(path.as_os_str().to_owned()),
+        None,
         1 << 20,
         &mut io::empty(),
     )
     .unwrap();
     OutputGuard::new(&data, force)
+}
+
+pub(super) fn dest(path: &Path) -> Dest {
+    Dest::at_path(path).unwrap()
+}
+
+pub(super) fn open_dir(path: &Path) -> Arc<Dir> {
+    Arc::new(Dir::open(path).unwrap())
+}
+
+fn temp_path(dir: &Path, temp: &TempFile) -> PathBuf {
+    dir.join(&temp.name)
 }
 
 #[test]
@@ -59,7 +73,7 @@ fn directories_are_not_valid_inputs() {
     let dir = scratch();
     let spec = InputSpec::Path(dir.as_os_str().to_owned());
     assert!(matches!(
-        read_input(&spec, 1 << 20, &mut io::empty()),
+        read_input(&spec, None, 1 << 20, &mut io::empty()),
         Err(RunError::IsDirectory { .. })
     ));
     fs::remove_dir_all(dir).unwrap();
@@ -72,13 +86,13 @@ fn output_equal_to_input_is_rejected_even_with_force() {
     fs::write(&input, b"data").unwrap();
     let guard = guard_for(&input, true);
     assert!(matches!(
-        check_output(&input, &guard),
+        check_output(&dest(&input), &guard),
         Err(RunError::SameFile { .. })
     ));
     // A different spelling of the same path.
     let alias = dir.join(".").join("in.txt");
     assert!(matches!(
-        check_output(&alias, &guard),
+        check_output(&dest(&alias), &guard),
         Err(RunError::SameFile { .. })
     ));
     fs::remove_dir_all(dir).unwrap();
@@ -94,11 +108,11 @@ fn hard_link_and_symlink_aliases_are_rejected() {
     std::os::unix::fs::symlink(&input, dir.join("soft")).unwrap();
     let guard = guard_for(&input, true);
     assert!(matches!(
-        check_output(&dir.join("hard"), &guard),
+        check_output(&dest(&dir.join("hard")), &guard),
         Err(RunError::SameFile { .. })
     ));
     assert!(matches!(
-        check_output(&dir.join("soft"), &guard),
+        check_output(&dest(&dir.join("soft")), &guard),
         Err(RunError::OutputUnsafe { .. })
     ));
     fs::remove_dir_all(dir).unwrap();
@@ -112,11 +126,11 @@ fn existing_output_needs_force() {
     fs::write(&input, b"data").unwrap();
     fs::write(&output, b"old").unwrap();
     assert!(matches!(
-        check_output(&output, &guard_for(&input, false)),
+        check_output(&dest(&output), &guard_for(&input, false)),
         Err(RunError::OutputExists { .. })
     ));
-    assert!(check_output(&output, &guard_for(&input, true)).is_ok());
-    assert!(check_output(&dir.join("fresh.br"), &guard_for(&input, false)).is_ok());
+    assert!(check_output(&dest(&output), &guard_for(&input, true)).is_ok());
+    assert!(check_output(&dest(&dir.join("fresh.br")), &guard_for(&input, false)).is_ok());
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -126,7 +140,7 @@ fn directory_output_is_rejected() {
     let input = dir.join("in.txt");
     fs::write(&input, b"data").unwrap();
     assert!(matches!(
-        check_output(&dir, &guard_for(&input, true)),
+        check_output(&dest(&dir), &guard_for(&input, true)),
         Err(RunError::OutputUnsafe { .. })
     ));
     fs::remove_dir_all(dir).unwrap();
@@ -138,14 +152,14 @@ fn atomic_write_creates_replaces_and_cleans_up() {
     let input = dir.join("in.txt");
     let output = dir.join("out.br");
     fs::write(&input, b"data").unwrap();
-    write_atomic(&output, b"first", &guard_for(&input, false)).unwrap();
+    write_atomic(&dest(&output), b"first", &guard_for(&input, false)).unwrap();
     assert_eq!(fs::read(&output).unwrap(), b"first");
     assert!(matches!(
-        write_atomic(&output, b"second", &guard_for(&input, false)),
+        write_atomic(&dest(&output), b"second", &guard_for(&input, false)),
         Err(RunError::OutputExists { .. })
     ));
     assert_eq!(fs::read(&output).unwrap(), b"first");
-    write_atomic(&output, b"second", &guard_for(&input, true)).unwrap();
+    write_atomic(&dest(&output), b"second", &guard_for(&input, true)).unwrap();
     assert_eq!(fs::read(&output).unwrap(), b"second");
     let leftovers: Vec<_> = fs::read_dir(&dir)
         .unwrap()
@@ -161,11 +175,8 @@ fn missing_destination_directory_fails_cleanly() {
     let dir = scratch();
     let input = dir.join("in.txt");
     fs::write(&input, b"data").unwrap();
-    let dest = dir.join("nope").join("out.br");
-    assert!(matches!(
-        write_atomic(&dest, b"x", &guard_for(&input, false)),
-        Err(RunError::Io { .. })
-    ));
+    let missing = dir.join("nope").join("out.br");
+    assert!(matches!(Dest::at_path(&missing), Err(RunError::Io { .. })));
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -241,7 +252,7 @@ fn missing_input_file_names_the_escaped_path() {
     let dir = scratch();
     let missing = dir.join("no\u{1b}such");
     let spec = InputSpec::Path(missing.as_os_str().to_owned());
-    let (text, kind) = io_failure(read_input(&spec, 1 << 20, &mut io::empty()));
+    let (text, kind) = io_failure(read_input(&spec, None, 1 << 20, &mut io::empty()));
     assert!(text.starts_with("cannot open input '"), "{text}");
     assert!(
         text.contains("no\\x1bsuch") || !text.contains('\u{1b}'),
@@ -265,7 +276,7 @@ fn unreadable_input_file_reports_the_open_failure() {
         return;
     }
     let spec = InputSpec::Path(input.as_os_str().to_owned());
-    let (text, kind) = io_failure(read_input(&spec, 1 << 20, &mut io::empty()));
+    let (text, kind) = io_failure(read_input(&spec, None, 1 << 20, &mut io::empty()));
     assert!(text.starts_with("cannot open input '"), "{text}");
     assert!(text.contains("secret'"), "{text}");
     assert_eq!(kind, io::ErrorKind::PermissionDenied);
@@ -303,9 +314,12 @@ fn output_below_a_regular_file_cannot_be_inspected() {
     let dir = scratch();
     let input = dir.join("in.txt");
     fs::write(&input, b"data").unwrap();
-    let dest = input.join("child.br");
-    let (text, _) = io_failure(check_output(&dest, &guard_for(&input, true)));
-    assert!(text.starts_with("cannot inspect output '"), "{text}");
+    let below = input.join("child.br");
+    let (text, _) = io_failure(Dest::at_path(&below));
+    assert!(
+        text.starts_with("cannot open the directory of output '"),
+        "{text}"
+    );
     assert!(text.contains("child.br'"), "{text}");
     fs::remove_dir_all(dir).unwrap();
 }
@@ -318,14 +332,14 @@ fn unsafe_destination_found_after_the_temp_file_is_written_leaves_nothing_behind
     let before = fs::read_dir(&dir).unwrap().count();
     // The destination is the input itself: rejected by the post-write check.
     assert!(matches!(
-        write_atomic(&input, b"x", &guard_for(&input, true)),
+        write_atomic(&dest(&input), b"x", &guard_for(&input, true)),
         Err(RunError::SameFile { .. })
     ));
     // The destination is a directory.
     let sub = dir.join("sub");
     fs::create_dir(&sub).unwrap();
     assert!(matches!(
-        write_atomic(&sub, b"x", &guard_for(&input, true)),
+        write_atomic(&dest(&sub), b"x", &guard_for(&input, true)),
         Err(RunError::OutputUnsafe { .. })
     ));
     assert_eq!(fs::read(&input).unwrap(), b"data");
@@ -340,13 +354,13 @@ fn a_destination_that_appears_late_is_not_replaced_without_force() {
     let output = dir.join("out.br");
     fs::write(&input, b"data").unwrap();
     let guard = guard_for(&input, false);
-    let (mut file, mut temp) = create_temp(&dir, "out.br").unwrap();
+    let (mut file, mut temp) = create_temp(&open_dir(&dir), "out.br").unwrap();
     file.write_all(b"new").unwrap();
     drop(file);
     // The destination appears between the earlier check and the commit.
     fs::write(&output, b"raced").unwrap();
     assert!(matches!(
-        commit(&output, &mut temp, guard.force, "out.br"),
+        commit(OsStr::new("out.br"), &mut temp, guard.force, "out.br"),
         Err(RunError::OutputExists { .. })
     ));
     assert_eq!(fs::read(&output).unwrap(), b"raced");
@@ -358,18 +372,18 @@ fn commit_with_force_renames_over_the_destination_and_disarms_cleanup() {
     let dir = scratch();
     let output = dir.join("out.br");
     fs::write(&output, b"old").unwrap();
-    let (mut file, mut temp) = create_temp(&dir, "out.br").unwrap();
+    let (mut file, mut temp) = create_temp(&open_dir(&dir), "out.br").unwrap();
     file.write_all(b"new").unwrap();
     drop(file);
-    let temp_path = temp.path.clone();
-    commit(&output, &mut temp, true, "out.br").unwrap();
+    let temp_path = temp_path(&dir, &temp);
+    commit(OsStr::new("out.br"), &mut temp, true, "out.br").unwrap();
     assert!(!temp.armed);
     assert_eq!(fs::read(&output).unwrap(), b"new");
     assert!(!temp_path.exists());
     // A rename into a missing directory fails and reports the replace step.
-    let (file, mut temp) = create_temp(&dir, "x").unwrap();
+    let (file, mut temp) = create_temp(&open_dir(&dir), "x").unwrap();
     drop(file);
-    let (text, kind) = io_failure(commit(&dir.join("gone").join("x"), &mut temp, true, "x"));
+    let (text, kind) = io_failure(commit(OsStr::new("gone/x"), &mut temp, true, "x"));
     assert!(text.starts_with("cannot replace 'x': "), "{text}");
     assert_eq!(kind, io::ErrorKind::NotFound);
     assert!(temp.armed);
@@ -380,16 +394,16 @@ fn commit_with_force_renames_over_the_destination_and_disarms_cleanup() {
 #[test]
 fn temp_files_are_removed_on_drop_only_while_armed() {
     let dir = scratch();
-    let (file, temp) = create_temp(&dir, "x").unwrap();
+    let (file, temp) = create_temp(&open_dir(&dir), "x").unwrap();
     drop(file);
-    let path = temp.path.clone();
+    let path = temp_path(&dir, &temp);
     assert!(path.exists());
     drop(temp);
     assert!(!path.exists());
-    let (file, mut temp) = create_temp(&dir, "x").unwrap();
+    let (file, mut temp) = create_temp(&open_dir(&dir), "x").unwrap();
     drop(file);
     temp.armed = false;
-    let path = temp.path.clone();
+    let path = temp_path(&dir, &temp);
     drop(temp);
     assert!(path.exists());
     fs::remove_dir_all(dir).unwrap();
@@ -428,14 +442,19 @@ fn write_stream_writes_flushes_and_reports_failures() {
 }
 
 #[test]
-fn dir_of_and_canonical_dest_handle_bare_names() {
-    assert_eq!(dir_of(Path::new("out.br")), PathBuf::from("."));
-    assert_eq!(dir_of(Path::new("a/out.br")), PathBuf::from("a"));
-    assert_eq!(canonical_dest(Path::new("/")), None);
+fn destinations_need_a_file_name() {
+    assert!(matches!(
+        Dest::at_path(Path::new("/")),
+        Err(RunError::OutputUnsafe { .. })
+    ));
     let dir = scratch();
-    let canon = canonical_dest(&dir.join("x.br")).unwrap();
-    assert_eq!(canon, fs::canonicalize(&dir).unwrap().join("x.br"));
-    assert_eq!(canonical_dest(&dir.join("missing").join("x.br")), None);
+    let trailing = PathBuf::from(format!("{}/", dir.join("x.br").display()));
+    assert!(matches!(
+        Dest::at_path(&trailing),
+        Err(RunError::OutputUnsafe { .. })
+    ));
+    // A bare name lives in the current directory.
+    assert!(Dest::at_path(Path::new("x.br")).is_ok());
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -444,10 +463,10 @@ fn commit_without_force_reports_the_step_that_failed() {
     let dir = scratch();
     // The hard link cannot be made because the temporary file is gone. With no
     // destination the rename fallback runs, and its failure is what is reported.
-    let (file, mut temp) = create_temp(&dir, "x").unwrap();
+    let (file, mut temp) = create_temp(&open_dir(&dir), "x").unwrap();
     drop(file);
-    fs::remove_file(&temp.path).unwrap();
-    let (text, kind) = io_failure(commit(&dir.join("fresh.br"), &mut temp, false, "fresh.br"));
+    fs::remove_file(temp_path(&dir, &temp)).unwrap();
+    let (text, kind) = io_failure(commit(OsStr::new("fresh.br"), &mut temp, false, "fresh.br"));
     assert!(text.starts_with("cannot replace 'fresh.br': "), "{text}");
     assert_eq!(kind, io::ErrorKind::NotFound);
     assert!(temp.armed);
@@ -455,7 +474,7 @@ fn commit_without_force_reports_the_step_that_failed() {
     // error, there is no fallback, and the destination is left alone.
     let existing = dir.join("there.br");
     fs::write(&existing, b"keep").unwrap();
-    let (text, kind) = io_failure(commit(&existing, &mut temp, false, "there.br"));
+    let (text, kind) = io_failure(commit(OsStr::new("there.br"), &mut temp, false, "there.br"));
     assert!(text.starts_with("cannot create 'there.br': "), "{text}");
     assert_eq!(kind, io::ErrorKind::NotFound);
     assert_eq!(fs::read(&existing).unwrap(), b"keep");
@@ -471,11 +490,11 @@ fn commit_does_not_follow_a_symbolic_link_at_the_destination() {
     fs::write(&target, b"precious").unwrap();
     let link = dir.join("out.br");
     std::os::unix::fs::symlink(&target, &link).unwrap();
-    let (mut file, mut temp) = create_temp(&dir, "out.br").unwrap();
+    let (mut file, mut temp) = create_temp(&open_dir(&dir), "out.br").unwrap();
     file.write_all(b"new").unwrap();
     drop(file);
     assert!(matches!(
-        commit(&link, &mut temp, false, "out.br"),
+        commit(OsStr::new("out.br"), &mut temp, false, "out.br"),
         Err(RunError::OutputExists { .. })
     ));
     assert_eq!(fs::read(&target).unwrap(), b"precious");
@@ -489,7 +508,7 @@ fn a_successful_write_leaves_only_the_destination() {
     let input = dir.join("in.txt");
     fs::write(&input, b"data").unwrap();
     let output = dir.join("out.br");
-    write_atomic(&output, b"packed", &guard_for(&input, false)).unwrap();
+    write_atomic(&dest(&output), b"packed", &guard_for(&input, false)).unwrap();
     assert_eq!(fs::read(&output).unwrap(), b"packed");
     let mut names: Vec<_> = fs::read_dir(&dir)
         .unwrap()
@@ -504,13 +523,13 @@ fn a_successful_write_leaves_only_the_destination() {
 #[test]
 fn live_temp_files_are_registered_for_interrupt_cleanup_until_dropped() {
     let dir = scratch();
-    let (file_a, a) = create_temp(&dir, "a").unwrap();
-    let (file_b, b) = create_temp(&dir, "b").unwrap();
+    let (file_a, a) = create_temp(&open_dir(&dir), "a").unwrap();
+    let (file_b, b) = create_temp(&open_dir(&dir), "b").unwrap();
     drop((file_a, file_b));
-    let registered = |path: &Path| temps().paths.iter().any(|p| p == path);
-    assert!(registered(&a.path));
-    assert!(registered(&b.path));
-    let (path_a, path_b) = (a.path.clone(), b.path.clone());
+    let registered = |name: &OsStr| temps().entries.iter().any(|(_, n)| n == name);
+    assert!(registered(&a.name));
+    assert!(registered(&b.name));
+    let (path_a, path_b) = (a.name.clone(), b.name.clone());
     // Dropping one temporary file leaves the other one registered.
     drop(a);
     assert!(!registered(&path_a));
