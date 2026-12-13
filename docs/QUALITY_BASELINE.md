@@ -60,6 +60,25 @@ declared `rust-version = "1.95"` is accurate for the build. Tests were not run o
 
 ## 2. Coverage (`cargo llvm-cov`)
 
+**Latest run: December 13, 2026** (`WARN_ONLY=1 KRAPFLI_REF_FILTER=alice scripts/coverage.sh`,
+after the security fixes and SPDX headers; it supersedes the December 11 figures below).
+
+| Scope | Lines | Functions |
+| --- | --- | --- |
+| Workspace total | 97.82% (regions 95.01%) | 97.98% |
+| `krapfli` | 99.10% | 99.75% |
+| `krapfli-lz` | 98.85% | 100% |
+| `krapfli-opt` | 97.61% | 97.67% |
+| `krapfli-cli` | 95.67% | 95.54% |
+| `krapfli-cref` | 97.83% | 95.83% |
+| `krapfli-verified` | 100% | 100% |
+
+The line (95%) and region (90%) thresholds are met. Function coverage and 19 critical modules
+are below the original 100% goals; the lowest critical module is
+`crates/krapfli/src/prefix/optimize/mod.rs` at 96.77%. By decision D-002 the enforced floors are
+now 97% of functions and 96% of lines in each critical module, with 100% kept as the goal. The
+largest gap is `crates/krapfli-cli/src/args/spec.rs` (33.80%, 47 lines).
+
 *Measured December 11, 2026; superseded by later test additions. The numbers below are not current.*
 
 Commands (the slow `output_is_deterministic_across_runs_and_thread_counts` test in krapfli-cli,

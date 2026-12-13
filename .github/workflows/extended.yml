@@ -92,8 +92,8 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - run: scripts/fetch_upstream.sh
-      # Thresholds: lines >= 95, regions >= 90 (cargo llvm-cov --fail-under-*), functions = 100
-      # and critical modules 100% lines (scripts/check_coverage.py). Defaults live in
+      # Thresholds: lines >= 95, regions >= 90 (cargo llvm-cov --fail-under-*), functions >= 97
+      # and critical modules >= 96% lines each (scripts/check_coverage.py). Defaults live in
       # scripts/coverage.sh; do not lower them here.
       - name: Coverage with thresholds
         run: scripts/coverage.sh

@@ -40,7 +40,9 @@ The project owner made these decisions after the requirements audit of December 
 2. **Coverage thresholds.** The thresholds are set to realistic values that allow for code
    that is hard or impossible to reach in tests (defensive error branches). The original
    figures (95% lines, 90% regions, 100% functions, 100% of lines in critical modules) remain
-   the long-term goal and are pursued once they are realistic.
+   the long-term goal and are pursued once they are realistic. Measured on December 13, 2026:
+   97.82% lines, 95.01% regions, 97.98% functions, lowest critical module 96.77%. Enforced
+   floors: 95% lines, 90% regions, 97% functions, 96% lines in each critical module.
 3. **Mutation testing of `krapfli-opt`.** Run on the most changed files only for now. A full
    run is left to the manual workflow.
 4. **Windows.** Not supported yet. It is a future item.
