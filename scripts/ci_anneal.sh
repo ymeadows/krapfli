@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Anneal verification gate for x86-64 Linux CI (PROJECT_REQUIREMENTS.md 8.1, VERIFICATION.md 4).
+# Anneal verification gate for x86-64 Linux CI (docs/development/PROJECT_REQUIREMENTS.md 8.1, docs/development/VERIFICATION.md 4).
 #
 # PLACEHOLDER: the published cargo-anneal alpha is the only supported route on Linux x86-64.
 # The script discovers every proof request under verification/**/proofs/*/request.json, runs
@@ -8,7 +8,7 @@
 #
 # Environment:
 #   ANNEAL_VERSION   cargo-anneal release to install (default: 0.2.0-alpha.18, as pinned in
-#                    VERIFICATION.md section 2)
+#                    docs/development/VERIFICATION.md section 2)
 #   ANNEAL_OUT       receipt output directory (default: target/anneal)
 #   ANNEAL_ROOT      directory to search for proofs (default: verification)
 set -euo pipefail

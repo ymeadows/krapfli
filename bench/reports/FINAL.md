@@ -1,6 +1,6 @@
 # Final benchmark summary (snapshot 6)
 
-Snapshot 6 is commit `aea09e6`. The numbers come from experiment E-007 in `EXPERIMENTS.md`.
+Snapshot 6 is commit `aea09e6`. The numbers come from experiment E-007 in `docs/development/EXPERIMENTS.md`.
 The baseline is `ref-q11-cli`: the unmodified Google Brotli 1.2.1 command-line tool at quality 11
 with its default window. Both stock baselines were timed in the same batch as krapfli, on an
 Apple M5 with six concurrent jobs. Effort 10 was measured only on files up to 4 MiB.

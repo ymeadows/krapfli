@@ -5,7 +5,7 @@ be formally verified with [Anneal](https://github.com/google/anneal) and Lean 4.
 The crate has no dependencies, is `#![no_std]` and `#![forbid(unsafe_code)]`,
 and `krapfli` depends on it: the three Anneal-verified functions and most of
 the Lean-modeled ones run on krapfli's decode and serialize paths (section 13
-of `VERIFICATION.md` lists every call site and the functions that are not
+of `docs/development/VERIFICATION.md` lists every call site and the functions that are not
 used). `tests/cross_check.rs` checks the functions against krapfli (a
 dev-dependency) exhaustively where the input space is small and with proptest
 elsewhere; where krapfli now calls the verified function, that comparison is
@@ -25,7 +25,7 @@ proofs: each proof restates the compiled code.
 | `tables` | `*_encode`, `*_decode` for insert lengths, copy lengths, block counts | `tables::{INSERT_LENGTH, COPY_LENGTH, BLOCK_LENGTH, find_code}` |
 
 What is proven about each function, and at which level, is in the status table
-of `VERIFICATION.md` at the repository root. The proofs live in
+of `docs/development/VERIFICATION.md` at the repository root. The proofs live in
 `verification/proofs/`.
 
 ## Writing code for this crate
@@ -82,4 +82,4 @@ Why these are still TODO: Anneal's bundled symbolic executor does not support
 dynamic indexing into a local or constant array (the context tables), and the
 loops in `kraft.rs` and `tables.rs` need hand-written loop invariants in Anneal's
 MIR semantics, which cost hundreds of Lean lines per loop. See
-`VERIFICATION.md` for the measured cost and the recommendation.
+`docs/development/VERIFICATION.md` for the measured cost and the recommendation.

@@ -1,4 +1,4 @@
-# MATH_SURVEY.md: Recent mathematical and algorithmic advances, assessed for krapfli
+# docs/development/MATH_SURVEY.md: Recent mathematical and algorithmic advances, assessed for krapfli
 
 Prepared December 11, 2026. Scope: results published or announced from roughly mid-2025 through December 2026, checked against current sources (arXiv, conference proceedings, GitHub, lab and vendor announcements, Quanta, phys.org). Every citation below was located during this survey. Where I could only see an abstract or a secondary report, I say so. Where I could not verify a claim, I say that too.
 

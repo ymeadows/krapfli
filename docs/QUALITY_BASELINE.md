@@ -1,6 +1,6 @@
 # Quality baseline (December 11, 2026)
 
-Measured state of the quality gates before any effort to reach the PROJECT_REQUIREMENTS.md
+Measured state of the quality gates before any effort to reach the docs/development/PROJECT_REQUIREMENTS.md
 thresholds. Nothing here is a target. The source tree was changing while these numbers were
 taken (other work was in progress in crates/krapfli and crates/krapfli-opt), so treat them as a
 snapshot, not a release measurement.

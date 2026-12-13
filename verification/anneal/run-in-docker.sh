@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run Anneal verification for krapfli on an Apple Silicon Mac via a native
-# arm64 Linux container. See VERIFICATION.md ("How to run") for background.
+# arm64 Linux container. See docs/development/VERIFICATION.md ("How to run") for background.
 #
 # Why this exists: Anneal 0.2.0-alpha only ships an x86_64 Linux toolchain,
 # its MIR capture refuses to run on macOS, and Docker Desktop's QEMU x86_64

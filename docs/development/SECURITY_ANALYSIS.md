@@ -2,7 +2,7 @@
 
 Status: draft 1, written December 11, 2026. Author role: security researcher for the krapfli project.
 
-This document analyzes the security history of Brotli implementations, explains the root cause of each issue at code level, and states how krapfli's Rust design prevents, bounds, or fails to prevent each bug class. It then lists the classes Rust does not prevent, with concrete mitigations and tests. It is written against the "Security requirements" section of `PROJECT_REQUIREMENTS.md`.
+This document analyzes the security history of Brotli implementations, explains the root cause of each issue at code level, and states how krapfli's Rust design prevents, bounds, or fails to prevent each bug class. It then lists the classes Rust does not prevent, with concrete mitigations and tests. It is written against the "Security requirements" section of `docs/development/PROJECT_REQUIREMENTS.md`.
 
 ## 0. Method and evidence legend
 

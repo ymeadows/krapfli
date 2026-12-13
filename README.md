@@ -36,7 +36,7 @@ and [Limitations](#limitations) for what is not done.
    before it can be chosen. The smallest verified candidate is written. If nothing beats the seed, the
    seed is written, which is why the output is never larger than the baseline.
 
-The design decision and the experiments behind it are recorded in `EXPERIMENTS.md`.
+The design decision and the experiments behind it are recorded in `docs/development/EXPERIMENTS.md`.
 
 ## Install
 
@@ -145,7 +145,7 @@ stock `brotli -q 11`. The geometric mean of per-file CPU ratios is lower: about 
 | Held-out, all files | 5 | 3.86% | 1.82% | 11.9x |
 | Held-out, files up to 4 MiB | 10 | 7.46% | 1.94% | 40.7x |
 
-These numbers are from experiment E-007 in `EXPERIMENTS.md`. In those runs there were zero
+These numbers are from experiment E-007 in `docs/development/EXPERIMENTS.md`. In those runs there were zero
 failures, zero files larger than stock, and no file grew when the effort was raised. The
 held-out aggregate at effort 10 is dominated by one synthetic file (`counter-u32-1m`); without it
 the aggregate is 1.96%. The median is the better summary. Effort 5 is the best trade for most uses: effort 10 adds a
@@ -182,6 +182,8 @@ type: some structured files gain more than 5%, and already-dense files gain well
 | `fuzz/` | libFuzzer targets. |
 | `bench/` | Benchmark harness, encoder definitions, results. |
 | `scripts/` | Quality gate (`check.sh`), coverage, mutation, and upstream fetch scripts. |
+| `integrations/` | npm packages for build tools: Node API, Vite plugin, webpack plugin. |
+| `docs/` | Command reference, integration guides, quality reports, and design history (`docs/development/`). |
 
 ## Safety and verification
 
@@ -198,8 +200,8 @@ type: some structured files gain more than 5%, and already-dense files gain well
 - Three functions on the decode path (`update_cache`, `resolve_short_code`, `peek_bits`) are
   proven with Anneal and Lean against compiler output captured from their Rust source on
   Linux. The receipts are marked experimental, and correspondence between that output and
-  the shipped binary is not proven. See `VERIFICATION.md`.
-- `SECURITY_ANALYSIS.md` reviews recent Brotli vulnerabilities and how each class is ruled
+  the shipped binary is not proven. See `docs/development/VERIFICATION.md`.
+- `docs/development/SECURITY_ANALYSIS.md` reviews recent Brotli vulnerabilities and how each class is ruled
   out here. `SECURITY.md` describes how to report a problem.
 
 ## Development
@@ -212,7 +214,7 @@ cargo test --release --workspace                            # full reference mat
 scripts/fetch_upstream.sh        # fetch and build the reference CLI for benchmarks
 ```
 
-Requirements, quality thresholds, and their current status are in `PROJECT_REQUIREMENTS.md`
+Requirements, quality thresholds, and their current status are in `docs/development/PROJECT_REQUIREMENTS.md`
 and `docs/QUALITY_BASELINE.md`.
 
 ## Limitations

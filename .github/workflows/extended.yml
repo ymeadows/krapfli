@@ -220,7 +220,7 @@ jobs:
       - name: Check thresholds
         run: python3 scripts/check_mutants.py mutants-results/*/outcomes.json
 
-  # Anneal verification (PROJECT_REQUIREMENTS.md 8.1): authoritative result is an unpatched,
+  # Anneal verification (docs/development/PROJECT_REQUIREMENTS.md 8.1): authoritative result is an unpatched,
   # pinned Anneal release on x86-64 Linux. The alpha toolchain download has not yet been
   # exercised on a hosted runner, so treat a first failure here as a setup problem to fix.
   anneal:

@@ -15,7 +15,7 @@ categories.workspace = true
 workspace = true
 
 [dependencies]
-# Formally verified building blocks (see VERIFICATION.md section 13).
+# Formally verified building blocks (see docs/development/VERIFICATION.md section 13).
 krapfli-verified = { path = "../krapfli-verified", version = "0.1.0" }
 
 [dev-dependencies]

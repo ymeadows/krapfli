@@ -7,7 +7,7 @@ recalled. Where this document estimates compression upside, the number is labele
 **(estimate)** and has not been measured yet; Phase 3 benchmarks will replace estimates
 with measurements.
 
-Foundation decision (Phase 2 brief): recorded as D-001 in `EXPERIMENTS.md`. krapfli is
+Foundation decision (Phase 2 brief): recorded as D-001 in `docs/development/EXPERIMENTS.md`. krapfli is
 built on a Rust IR of a Brotli stream (commands, literals, block splits, context modes,
 context maps, distance parameters, prefix codes), seeded from the C encoder's q11 output
 and optimized by IR-to-IR passes measured in exact serialized bits. This analysis is

@@ -8,7 +8,7 @@ allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-dbg-in-tests = false
 
-# Panicking and unbounded-allocation std APIs (SECURITY_ANALYSIS.md section 4.2 lint gaps;
+# Panicking and unbounded-allocation std APIs (docs/development/SECURITY_ANALYSIS.md section 4.2 lint gaps;
 # measured in docs/QUALITY_BASELINE.md section 7). Both lints are denied through
 # `all = "deny"` in [workspace.lints.clippy]. clippy.toml cannot exempt test code for these
 # lists, so test modules, integration tests, and examples carry

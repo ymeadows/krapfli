@@ -2,7 +2,7 @@
 
 krapfli is an ultra-high-effort Brotli encoder written in Rust, with a decoder used for round-trip verification and for the `--recompress` mode. Security is a design goal, not a later hardening pass. This document gives the threat model, the security properties we aim to provide, and how to report a vulnerability.
 
-The background research behind these rules, with sources, is in [SECURITY_ANALYSIS.md](SECURITY_ANALYSIS.md).
+The background research behind these rules, with sources, is in [docs/development/SECURITY_ANALYSIS.md](docs/development/SECURITY_ANALYSIS.md).
 
 ## Reporting a vulnerability
 
@@ -71,7 +71,7 @@ Out of scope as security vulnerabilities (they are still welcome as normal bug r
 
 ## Security properties we aim to provide
 
-These are goals backed by enforced rules and tests, not guarantees. Each is derived from a specific incident in the Brotli ecosystem, documented in SECURITY_ANALYSIS.md.
+These are goals backed by enforced rules and tests, not guarantees. Each is derived from a specific incident in the Brotli ecosystem, documented in docs/development/SECURITY_ANALYSIS.md.
 
 Memory safety and control flow
 

@@ -27,7 +27,7 @@ warnings = "warn"
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
-# Restriction lints required by PROJECT_REQUIREMENTS.md (security section).
+# Restriction lints required by docs/development/PROJECT_REQUIREMENTS.md (security section).
 arithmetic_side_effects = "deny"
 as_conversions = "deny"
 indexing_slicing = "deny"

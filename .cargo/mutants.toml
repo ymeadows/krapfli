@@ -1,8 +1,8 @@
-# cargo-mutants configuration (PROJECT_REQUIREMENTS.md, 8.2).
+# cargo-mutants configuration (docs/development/PROJECT_REQUIREMENTS.md, 8.2).
 # Thresholds: at least 90% of viable mutants caught across the library, at least 95% in the
 # critical modules (scripts/critical_modules.txt); see scripts/check_mutants.py.
 #
-# Every entry in exclude_re needs a reason comment and a reviewed decision in EXPERIMENTS.md.
+# Every entry in exclude_re needs a reason comment and a reviewed decision in docs/development/EXPERIMENTS.md.
 # Do not add an entry to hide a surviving mutant that a test could kill.
 
 # Mutate library code only; the CLI main, the C-encoder wrapper, and test helpers are out of scope.

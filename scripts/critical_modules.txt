@@ -1,7 +1,7 @@
-# Correctness-critical modules (PROJECT_REQUIREMENTS.md, 8.2): 100% line coverage and a 95%
+# Correctness-critical modules (docs/development/PROJECT_REQUIREMENTS.md, 8.2): 100% line coverage and a 95%
 # mutation score. One fnmatch glob per line, matched against repo-relative paths. Review this
 # list whenever modules are added or renamed; do not shrink it without a decision recorded in
-# EXPERIMENTS.md.
+# docs/development/EXPERIMENTS.md.
 # Bit I/O
 crates/krapfli/src/bit_reader.rs
 crates/krapfli/src/bit_writer.rs
