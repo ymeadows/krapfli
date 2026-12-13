@@ -48,8 +48,8 @@ dbg_macro = "deny"
 [profile.release]
 overflow-checks = true
 debug = 1
-lto = "thin"
-codegen-units = 4
+lto = "fat"
+codegen-units = 1
 panic = "unwind"
 
 [profile.dev]
