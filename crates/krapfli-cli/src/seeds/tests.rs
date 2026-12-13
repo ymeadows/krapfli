@@ -397,14 +397,23 @@ fn builtin_plans_list_the_stock_default_and_largest_windows() {
             ),
         ]
     );
-    assert_eq!(
-        at(2),
+    // Seeds of group 5 are only optimized from effort 5 on.
+    let group_5 = |optimize| {
         [
             ("builtin lgwin13".to_string(), Role::StockCli, true, 1),
-            ("builtin lgwin22".to_string(), Role::LibraryDefault, true, 5),
-            ("builtin lgwin24".to_string(), Role::Extra, true, 5),
+            (
+                "builtin lgwin22".to_string(),
+                Role::LibraryDefault,
+                optimize,
+                5,
+            ),
+            ("builtin lgwin24".to_string(), Role::Extra, optimize, 5),
         ]
-    );
+    };
+    assert_eq!(at(2), group_5(false));
+    assert_eq!(at(4), group_5(false));
+    assert_eq!(at(5), group_5(true));
+    assert_eq!(at(100), group_5(true));
     // The cap bounds every window, and a duplicate window is listed once.
     let capped = plan(5000, 2, 16, None);
     let labels: Vec<_> = capped.iter().map(|s| s.label.as_str()).collect();
