@@ -90,3 +90,15 @@ description = "krapfli snapshot 4, effort 10"
 [encoders.krapfli5-e10]
 cmd = "{root}/third_party/build/krapfli-snap5/krapfli --effort 10 --threads 1 --force -o {out} {in}"
 description = "krapfli snapshot 5, effort 10 (efforts 1 and 5 are the same as snapshot 4)"
+
+[encoders.krapfli6-e1]
+cmd = "{root}/third_party/build/krapfli-snap6/krapfli --effort 1 --threads 1 --force -o {out} {in}"
+description = "krapfli snapshot 6 (commit aea09e6), effort 1"
+
+[encoders.krapfli6-e5]
+cmd = "{root}/third_party/build/krapfli-snap6/krapfli --effort 5 --threads 1 --force -o {out} {in}"
+description = "krapfli snapshot 6, effort 5"
+
+[encoders.krapfli6-e10]
+cmd = "{root}/third_party/build/krapfli-snap6/krapfli --effort 10 --threads 1 --force -o {out} {in}"
+description = "krapfli snapshot 6, effort 10"
