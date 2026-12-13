@@ -54,6 +54,9 @@ Security fixes are listed under a "Security" heading in plain language.
   `output 'app.js.br' already exists; pass --force to replace it`, and no longer include
   `(os error N)`.
 - A directory given without `-r` is reported as such, with a hint to pass `-r`.
+- `--effort` and `KRAPFLI_EFFORT` accept 1 to 1000; a higher value is a usage error. Every
+  effort tier already topped out at 1000, and levels above it ran fewer optimizer passes than
+  1000 itself, so they were never a stronger setting. Output for levels 1 to 1000 is unchanged.
 - Compressed output is unchanged.
 
 ### Security
@@ -68,3 +71,34 @@ Security fixes are listed under a "Security" heading in plain language.
   memory (1.7 GB down to 0.26 GB for 4 MiB of zeros).
 - The optimizer's memory budget no longer depends on `--threads`, so neither does the output
   under `--memory-limit`.
+- `-r` no longer follows a file or directory that is swapped for a symbolic link while a batch
+  runs. Before, a local user who could write to the tree could, during the seconds a batch ran,
+  make krapfli read a file outside the tree into a `.br` file inside it, or create (and with
+  `-f`, replace) `.br` files in another directory. Now each directory is opened relative to its
+  parent and each file relative to its directory, both must still be the ones the walk found,
+  and the `.br` file is created in that same directory. A file whose path changed during the
+  run fails with the new error code `input_changed`. Outputs named on the command line have
+  their directory resolved once, before compression starts.
+- Outputs no longer get default permissions. A `.br` file of a private (0600) input used to be
+  created readable by everyone (0644 with the usual umask), and the temporary file was
+  world-readable while being written. Now the temporary file is owner-only, and the output gets
+  the input's permission bits and group, as `brotli` and `gzip` do (group bits are dropped if
+  the group cannot be set). Output written from standard input is 0600.
+- With `-f`, an output could replace another input of the same run (`krapfli -f a a.br`
+  replaced the input `a.br` with the compressed `a`). Every input's identity is now collected
+  before any work starts, and an output that is any input is refused with `same_file`.
+- `krapfli -c a.txt >> a.txt` appended compressed data to its own input, because only standard
+  input's identity was checked. Standard output redirected to any input file is now refused
+  before any work starts, as `cat` does.
+- On file systems without hard links, an output created without `--force` could replace a file
+  of the same name that appeared during the run, because the fallback checked and then renamed.
+  It now uses an atomic rename that refuses to replace (Linux and macOS), and elsewhere fails
+  with a message suggesting `--force`.
+- Closing the terminal (SIGHUP) left temporary files behind. SIGHUP is now handled like
+  SIGTERM: temporary files are removed and the exit status is 129. If the thread that handles
+  signals cannot start, the first signal now ends the process at once instead of being
+  ignored.
+- In `--json` output, a file name that is not valid UTF-8 was shown only in a lossy form, so two
+  different files could get identical records. Such records now also carry the exact name bytes
+  in base64 (`input_path_b64`, `output_path_b64`). The fields are absent for UTF-8 names, so
+  existing consumers see no change.

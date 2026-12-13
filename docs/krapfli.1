@@ -41,7 +41,7 @@ Skip inputs smaller than SIZE, e.g. 1K.
 .SS Compression
 .TP
 .B \-\-effort N
-Effort: 1, 5 (default), 10, 100, or 1000. Any positive integer is accepted. Levels 2 to 5, 6 to 10, and 11 to 100 each do the same work; a higher preset is never larger than a lower one. Default from KRAPFLI_EFFORT.
+Effort: 1, 5 (default), 10, 100, or 1000. Any level from 1 to 1000 is accepted. Levels 2 to 5, 6 to 10, and 11 to 99 each do the same work; a higher preset is never larger than a lower one. Default from KRAPFLI_EFFORT.
 .TP
 .B \-\-iterations N
 Passes of the top effort tier.
@@ -121,6 +121,9 @@ A runtime error: at least one file failed. The other files were still processed.
 .TP
 .B 2
 A usage error: unknown option, bad value, or conflicting options. Nothing was done.
+.TP
+.B 129
+Hung up by SIGHUP (the terminal was closed). Temporary files were removed.
 .TP
 .B 130
 Interrupted by SIGINT (Ctrl\-C). Temporary files were removed.

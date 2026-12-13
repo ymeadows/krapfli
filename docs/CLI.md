@@ -36,15 +36,30 @@ exits with status 2 (a usage error), so a script that forgets its arguments fail
 ## How inputs and outputs work
 
 - Each `INPUT` is compressed to `INPUT.br` next to it. An existing output is never replaced
-  without `--force`, and the input itself is never replaced, even with `--force` (including
-  through hard links, symbolic links, or a different spelling of the same path).
+  without `--force`, and no input of the run is ever replaced, even with `--force` (including
+  through hard links, symbolic links, or a different spelling of the same path). For example,
+  `krapfli -f a a.br` compresses `a.br` to `a.br.br` but refuses to write `a.br` for `a`,
+  because `a.br` is an input too (`same_file`).
 - `-o FILE` and `-c` (standard output) need exactly one input.
 - `INPUT` `-` reads standard input and, unless `-o` is given, writes standard output. It must be
   the only input. krapfli refuses to write compressed data to a terminal.
+- If standard output is redirected to a file that is one of the inputs (`krapfli -c a >> a`, or
+  `krapfli --json a b >> a`), krapfli refuses the run before doing any work, as `cat` does,
+  with `same_file` and exit status 1. Nothing is written to standard output in that case, not
+  even a JSON `error` record, since it would change the input.
 - A directory needs `-r`. With `-r`, krapfli visits the files under each directory in sorted
   path order. It never follows symbolic links (to files or directories), and it skips files
   whose names end in `.br` and its own temporary files (`.krapfli-*.tmp`). Hidden files are
   compressed like any other file.
+- Files found by `-r` stay safe while the tree changes under a running batch. Each directory
+  is opened relative to its parent, and each file relative to its directory, without following
+  symbolic links, and both must still be the ones the walk found (same device and inode) when
+  the file's turn comes. The `.br` file is created and moved into place in that same open
+  directory. A file or directory that was replaced, moved, or swapped for a symbolic link in
+  the meantime fails with `input_changed`; it is never followed. The directory named on the
+  command line, and files named on the command line, are opened by their path, so a symbolic
+  link given there is followed. On platforms other than Unix krapfli falls back to path-based
+  checks, which do not detect such a swap during the run.
 - `--skip-existing` skips an input whose output file already exists, reporting it as
   `skipped` with `skip_reason` `output_exists` (exit status 0 if nothing failed). The rule is
   existence only, as with `rsync --ignore-existing` and `cp -n`: modification times are not
@@ -58,6 +73,17 @@ exits with status 2 (a usage error), so a script that forgets its arguments fail
   removed in that case. Skipped files count as success.
 - Outputs are written to a temporary file in the destination directory, synced, and then
   renamed or linked into place, so a crash or interrupt never leaves a partial output.
+  Without `--force` the temporary file is hard-linked to the output name, which fails if a file
+  of that name appeared in the meantime. On a file system without hard links krapfli uses an
+  atomic rename that also refuses to replace a file (Linux `renameat2` with
+  `RENAME_NOREPLACE`, macOS `renameatx_np` with `RENAME_EXCL`); where neither is available it
+  fails with `io_error` and suggests `--force`, which replaces atomically.
+- The temporary file is readable and writable by its owner only while it is written. The
+  output then gets the input's permission bits (`mode & 0777`, without setuid, setgid, or
+  sticky bits) and the input's group, as `brotli` and `gzip` do; if the group cannot be set,
+  the group permission bits are dropped. An output written from standard input gets mode
+  0600, as with `brotli`. `--stats-json FILE` gets the same permissions as the output. On
+  platforms other than Unix the platform defaults apply.
 - `-n` / `--dry-run` checks every input and output as a real run would (missing files, existing
   outputs without `--force`, unsafe paths) and reports what would happen, including inputs
   `--skip-existing` would skip, but reads no file contents and writes nothing.
@@ -100,7 +126,7 @@ configuration file.
 
 | Option | Description |
 | --- | --- |
-| `--effort N` | Effort: 1, 5 (default), 10, 100, or 1000. Any positive integer is accepted. Levels 2 to 5, 6 to 10, and 11 to 100 each do the same work; a higher preset is never larger than a lower one. Default from KRAPFLI_EFFORT. |
+| `--effort N` | Effort: 1, 5 (default), 10, 100, or 1000. Any level from 1 to 1000 is accepted. Levels 2 to 5, 6 to 10, and 11 to 99 each do the same work; a higher preset is never larger than a lower one. Default from KRAPFLI_EFFORT. |
 | `--iterations N` | Passes of the top effort tier. |
 | `--threads N` | Threads per file (default: cores/jobs, max 8). Output never depends on the thread count. Default from KRAPFLI_THREADS. |
 | `--time-limit SECS` | Start no new work after SECS; keep the best. Checked between seeds, tiers, meta-blocks, rounds, and restarts. The output then depends on timing. |
@@ -146,6 +172,7 @@ configuration file.
 | 0 | Success: every file was written, skipped on purpose, or (with --dry-run) checked. |
 | 1 | A runtime error: at least one file failed. The other files were still processed. |
 | 2 | A usage error: unknown option, bad value, or conflicting options. Nothing was done. |
+| 129 | Hung up by SIGHUP (the terminal was closed). Temporary files were removed. |
 | 130 | Interrupted by SIGINT (Ctrl-C). Temporary files were removed. |
 | 143 | Terminated by SIGTERM. Temporary files were removed. |
 <!-- END GENERATED OPTIONS -->
@@ -239,7 +266,11 @@ compressed data too. The machine-readable schema is
 real output against it.
 
 Every record has `"schema": 1` and a `type`. Paths are given as passed on the command line (or
-as found by `-r`); bytes that are not valid UTF-8 become U+FFFD.
+as found by `-r`); bytes that are not valid UTF-8 become U+FFFD. Because two different names can
+then look the same, a `file` record for such a name also carries the exact bytes in base64 (see
+`input_path_b64` and `output_path_b64` below). Those two fields are absent for names that are
+valid UTF-8, so a consumer must not require them. Only Unix names are plain bytes; on other
+platforms the fields never appear.
 
 `file` record:
 
@@ -247,6 +278,8 @@ as found by `-r`); bytes that are not valid UTF-8 become U+FFFD.
 | --- | --- | --- |
 | `input` | string | Input path; `-` for standard input. |
 | `output` | string | Output path; `-` for standard output. Present even if nothing was written. |
+| `input_path_b64` | string, optional | Only when the input name is not valid UTF-8: its exact bytes in standard base64 (RFC 4648, padded). |
+| `output_path_b64` | string, optional | Only when the output name is not valid UTF-8: its exact bytes in standard base64. |
 | `status` | string | `written`, `skipped`, `failed`, or `planned` (dry run). |
 | `skip_reason` | string or null | `not_smaller` (`--if-smaller`), `below_min_size` (`--min-size`), or `output_exists` (`--skip-existing`). |
 | `input_bytes` | integer or null | Input size. |
@@ -302,23 +335,26 @@ $ krapfli --json --quiet --effort 1 app.js missing.js
 | `io_error` | file | Another I/O failure. |
 | `not_regular_file` | file | The input is a device, socket, or similar. |
 | `is_directory` | file | A directory was given without `-r`. |
-| `same_file` | file | The output would replace the input. |
+| `same_file` | file | The output would replace the input or another input of the run, or standard output is an input file. |
 | `output_exists` | file | The output exists; pass `--force` to replace it, or `--skip-existing` to keep it. |
 | `output_unsafe` | file | The output is a symbolic link or not a regular file. |
+| `input_changed` | file | A file or directory found by `-r` was replaced or moved during the run; the file was not compressed. |
 | `input_too_large` | file | The input exceeds the size limit (1 GiB by default, or a smaller `--memory-limit`). |
 | `memory_limit` | file | The estimated working set exceeds `--memory-limit`. |
 | `invalid_stream` | file | `--recompress` input is not a valid, acceptable Brotli stream. |
 | `out_of_memory` | file | Memory ran out while reading the input. |
-| `interrupted` | run | SIGINT or SIGTERM arrived. |
+| `interrupted` | run | SIGINT, SIGTERM, or SIGHUP arrived. |
 | `internal` | file | A bug; please report it. |
 
 ## Interrupts
 
-On SIGINT (Ctrl-C) or SIGTERM, krapfli stops within a fraction of a second, removes the
-temporary files of outputs still being written, prints one line to standard error (plus an
-`error` record with `--json`), and exits with 130 (SIGINT) or 143 (SIGTERM). Outputs that were
-already complete stay; no partial output is ever left. A second Ctrl-C exits immediately
-without cleanup.
+On SIGINT (Ctrl-C), SIGTERM, or SIGHUP (the terminal was closed), krapfli stops within a
+fraction of a second, removes the temporary files of outputs still being written, prints one
+line to standard error (plus an `error` record with `--json`), and exits with 130 (SIGINT), 143
+(SIGTERM), or 129 (SIGHUP). Outputs that were already complete stay; no partial output is ever
+left. A second signal exits immediately without cleanup, and so does the first one in the rare
+case that krapfli could not start the thread that handles signals. SIGQUIT keeps its default
+action (exit with a core dump), so, like SIGKILL, it can leave a `.krapfli-*.tmp` file behind.
 
 ## Using krapfli from scripts and AI agents
 

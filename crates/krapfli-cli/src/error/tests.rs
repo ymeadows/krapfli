@@ -211,3 +211,38 @@ fn sources_and_codes() {
         (1, 2, 130, 143)
     );
 }
+
+#[test]
+fn race_and_alias_messages() {
+    let cases: Vec<(RunError, &str, &str)> = Vec::from([
+        (
+            RunError::OtherInput { output: "o".into() },
+            "output 'o' is another input of this run; krapfli never replaces an input, so choose \
+             another output name or leave that file out",
+            "same_file",
+        ),
+        (
+            RunError::StdoutIsInput { input: "i".into() },
+            "standard output is the input file 'i'; writing there would change the input, so \
+             redirect standard output to another file",
+            "same_file",
+        ),
+        (
+            RunError::Changed { path: "p".into() },
+            "'p' was replaced or moved after krapfli found it (a file or directory on its path \
+             changed); it was not compressed, so check the directory and retry",
+            "input_changed",
+        ),
+        (
+            RunError::NoExclusiveCreate { path: "o".into() },
+            "cannot create output 'o' safely: this file system supports neither hard links nor \
+             an exclusive rename, so a file created meanwhile could be replaced; pass --force to \
+             replace any existing file",
+            "io_error",
+        ),
+    ]);
+    for (error, text, code) in cases {
+        assert_eq!(error.to_string(), text);
+        assert_eq!(error.code(), code);
+    }
+}

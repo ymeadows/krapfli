@@ -14,7 +14,7 @@ pub mod plan;
 pub mod records;
 
 use crate::Io;
-use crate::args::{InputSpec, Options};
+use crate::args::{InputSpec, Options, StatsTarget};
 use crate::error::{CliError, EXIT_RUNTIME, RunError, UsageError};
 use crate::fsio;
 use crate::pipeline::Stage;
@@ -235,6 +235,36 @@ fn failed_report(error: CliError) -> Report {
     }
 }
 
+/// Whether anything at all is written to standard output.
+fn uses_stdout(opts: &Options) -> bool {
+    opts.writes_to_stdout() || opts.json || opts.stats_json == Some(StatsTarget::Stdout)
+}
+
+/// Refuses a run whose standard output is redirected to one of its input
+/// files (`krapfli -c a >> a`), as `cat` does, before any work starts.
+fn stdout_guard(
+    opts: &Options,
+    io: &Io<'_>,
+    planned: &[Planned],
+    inputs: &fsio::InputSet,
+) -> Result<(), RunError> {
+    let Some(out) = io.stdout_id.filter(|id| inputs.contains(*id)) else {
+        return Ok(());
+    };
+    if !uses_stdout(opts) {
+        return Ok(());
+    }
+    let input = planned
+        .iter()
+        .filter_map(|p| match p {
+            Planned::Job(job) => Some(job),
+            Planned::Failed(..) => None,
+        })
+        .find(|job| plan::job_id(job, io.stdin_id) == Some(out))
+        .map_or_else(|| "(standard input)".to_string(), Job::shown_input);
+    Err(RunError::StdoutIsInput { input })
+}
+
 /// Runs a compression and returns the exit code.
 ///
 /// # Errors
@@ -245,7 +275,10 @@ pub fn execute(opts: &Options, io: &mut Io<'_>, style: Style) -> Result<u8, CliE
     if opts.writes_to_stdout() && io.stdout_is_terminal && !opts.dry_run {
         return Err(UsageError::TerminalOutput.into());
     }
-    let (jobs, slots) = split(plan::plan(opts));
+    let planned = plan::plan(opts);
+    let inputs = plan::input_set(&planned, io.stdin_id);
+    stdout_guard(opts, io, &planned, &inputs)?;
+    let (jobs, slots) = split(planned);
     let (workers, threads) = parallelism(opts.jobs, opts.threads, jobs.len(), cores());
     let per_job = opts.memory_limit.map(|m| {
         m.checked_div(u64::try_from(workers).unwrap_or(1))
@@ -266,6 +299,7 @@ pub fn execute(opts: &Options, io: &mut Io<'_>, style: Style) -> Result<u8, CliE
         threads,
         budget,
         stdin_id: io.stdin_id,
+        inputs: Arc::new(inputs),
         stdin_data: Mutex::new(stdin_data),
     });
     let progress = Progress::new(io.stderr_is_terminal && !opts.quiet && !console::is_dumb(io.env));

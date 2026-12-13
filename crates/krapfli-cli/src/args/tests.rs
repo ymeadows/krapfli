@@ -337,6 +337,7 @@ fn environment_supplies_defaults_and_flags_win() {
 fn invalid_environment_values_name_the_variable() {
     for (var, value) in [
         ("KRAPFLI_EFFORT", "0"),
+        ("KRAPFLI_EFFORT", "1001"),
         ("KRAPFLI_THREADS", "many"),
         ("KRAPFLI_JOBS", "-1"),
         ("KRAPFLI_MEMORY_LIMIT", "5T"),
@@ -434,6 +435,8 @@ fn invalid_values() {
         &["--effort", "-1", "in"],
         &["--effort", "abc", "in"],
         &["--effort", "99999999999", "in"],
+        &["--effort", "1001", "in"],
+        &["--effort", "4294967295", "in"],
         &["--iterations", "0", "in"],
         &["--threads", "0", "in"],
         &["--threads", "x", "in"],

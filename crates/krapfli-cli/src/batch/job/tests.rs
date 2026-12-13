@@ -40,6 +40,7 @@ fn shared(args: &[&str], stdin: Option<Vec<u8>>) -> Shared {
         threads: 1,
         budget: Budget::new(None),
         stdin_id: None,
+        inputs: Arc::default(),
         stdin_data: Mutex::new(stdin.map(Ok)),
     }
 }
@@ -53,6 +54,7 @@ fn dry_run_and_min_size_never_read_or_write() {
     let job = Job {
         input: InputSpec::Path(input.clone().into_os_string()),
         target: Target::File(dir.join("in.txt.br")),
+        walked: None,
     };
     let cell = AtomicU8::new(0);
     let r = run(&shared(&["-n", "x"], None), &job, &cell);
@@ -76,6 +78,7 @@ fn if_smaller_skips_incompressible_input_without_writing() {
     let job = Job {
         input: InputSpec::Stdin,
         target: Target::Stdout,
+        walked: None,
     };
     let cell = AtomicU8::new(0);
     let s = shared(&["--effort", "1", "-"], Some(b"q".to_vec()));
@@ -103,6 +106,7 @@ fn skip_existing_decides_before_compressing() {
     let job = Job {
         input: InputSpec::Path(input.clone().into_os_string()),
         target: Target::File(out.clone()),
+        walked: None,
     };
     let cell = AtomicU8::new(0);
     let skip = shared(&["--skip-existing", "x"], None);
@@ -132,6 +136,7 @@ fn skip_existing_decides_before_compressing() {
     let stdin_job = Job {
         input: InputSpec::Stdin,
         target: Target::File(out.clone()),
+        walked: None,
     };
     let r = run(
         &shared(&["--skip-existing", "-o", "y", "-"], Some(b"abc".to_vec())),
@@ -146,6 +151,7 @@ fn skip_existing_decides_before_compressing() {
     let same = Job {
         input: InputSpec::Path(input.clone().into_os_string()),
         target: Target::File(input.clone()),
+        walked: None,
     };
     let r = run(&skip, &same, &cell);
     assert!(matches!(r.outcome, Outcome::Failed(_)), "{:?}", r.outcome);

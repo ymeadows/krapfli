@@ -59,6 +59,10 @@ pub struct Io<'a> {
     /// Identity of the file standard input is redirected from, if any (see
     /// [`fsio::stdin_id`]); the output must not replace that file.
     pub stdin_id: Option<fsio::FileId>,
+    /// Identity of the file standard output is redirected to, if any (see
+    /// [`fsio::stdout_id`]); a run refuses to write to a file that is one of
+    /// its inputs.
+    pub stdout_id: Option<fsio::FileId>,
     /// Environment lookup (for defaults, `NO_COLOR`, and `TERM`).
     pub env: Env<'a>,
     /// Signal flag from [`signals::install`]; when set, a watcher thread
@@ -123,7 +127,9 @@ fn fail(io: &mut Io<'_>, error: &CliError, json: bool, style: Style) -> u8 {
     if matches!(error, CliError::Usage(_)) {
         say(io.stderr, "Try 'krapfli --help' for usage.\n");
     }
-    if json {
+    // Standard output is an input file: a record there would change it.
+    let stdout_is_input = matches!(error, CliError::Run(error::RunError::StdoutIsInput { .. }));
+    if json && !stdout_is_input {
         let text = error.to_string();
         say(
             io.stdout,
