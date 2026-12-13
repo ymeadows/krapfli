@@ -301,3 +301,62 @@ fn compressed_wins_a_size_tie_against_uncompressed() {
     assert!(ties > 0, "no tie found; widen the sweep");
     assert!(raw_wins > 0);
 }
+
+fn planner_over<'a>(mb: &'a CompressedMetaBlock, data: &'a [u8]) -> Planner<'a> {
+    let env = MetaBlockEnv {
+        data,
+        start: 0,
+        window_bits: 16,
+    };
+    Planner::new(mb, env, Work::unlimited())
+}
+
+#[test]
+fn equal_cost_candidates_keep_the_optimal_code() {
+    // The optimal code and the code of the smoothed histogram cost the same: the first stays.
+    let hist: [u32; 40] = [
+        0, 1, 0, 1, 0, 5, 5, 5, 6, 6, 1, 1, 1, 1, 1, 1, 3, 3, 4, 3, 4, 3, 3, 4, 3, 3, 4, 4, 3, 3,
+        1, 1, 0, 1, 41, 40, 40, 40, 6, 6,
+    ];
+    let want = vec![
+        0u8, 8, 0, 8, 0, 5, 5, 5, 5, 5, 8, 8, 8, 8, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+        7, 7, 0, 7, 3, 3, 3, 3, 5, 5,
+    ];
+    let data = sample();
+    let mb = two_tree_block(&data);
+    let mut planner = planner_over(&mb, &data);
+    for effort in [CodeEffort::Fast, CodeEffort::Exact] {
+        let table = planner.best_table(&hist, 40, effort).unwrap();
+        assert_eq!(
+            table.code(),
+            &PrefixCode::Lengths(want.clone()),
+            "{effort:?}"
+        );
+    }
+}
+
+#[test]
+fn searched_tables_are_cached_per_histogram() {
+    let data = sample();
+    let mb = two_tree_block(&data);
+    let mut hist = vec![0u32; 64];
+    for (i, h) in hist.iter_mut().enumerate() {
+        *h = 1 + (i as u32 * 7) % 23;
+    }
+    let mut planner = planner_over(&mb, &data);
+    let first = planner.best_table(&hist, 64, CodeEffort::Search).unwrap();
+    let spent = planner.work.spent();
+    assert!(spent > 0);
+    // The second request is answered from the cache and spends nothing.
+    let second = planner.best_table(&hist, 64, CodeEffort::Search).unwrap();
+    assert_eq!(planner.work.spent(), spent);
+    assert_eq!(first.code(), second.code());
+    // A different alphabet, effort, or histogram is a different entry.
+    planner.best_table(&hist, 65, CodeEffort::Search).unwrap();
+    assert!(planner.work.spent() > spent);
+    // Without a cache hit every Fast request recomputes but never charges work.
+    let spent = planner.work.spent();
+    planner.best_table(&hist, 64, CodeEffort::Fast).unwrap();
+    planner.best_table(&hist, 64, CodeEffort::Fast).unwrap();
+    assert_eq!(planner.work.spent(), spent);
+}
