@@ -79,6 +79,11 @@ pub fn grouped(n: u64) -> String {
     out
 }
 
+/// `1 byte` or `1,024 bytes`.
+fn byte_count(n: u64) -> String {
+    format!("{} {}", grouped(n), if n == 1 { "byte" } else { "bytes" })
+}
+
 /// `12.3% smaller` or `2.0% larger`, from `from` to `to` bytes.
 fn change(from: u64, to: u64) -> Option<String> {
     let h = percent_hundredths(from, to)?;
@@ -98,8 +103,8 @@ fn change(from: u64, to: u64) -> Option<String> {
 
 fn sizes(report: &Report) -> String {
     match (report.input_bytes, report.output_bytes) {
-        (Some(i), Some(o)) => format!("{} -> {} bytes", grouped(i), grouped(o)),
-        (Some(i), None) => format!("{} bytes", grouped(i)),
+        (Some(i), Some(o)) => format!("{} -> {}", grouped(i), byte_count(o)),
+        (Some(i), None) => byte_count(i),
         _ => String::new(),
     }
 }
@@ -153,7 +158,7 @@ pub fn file_line(style: Style, job: &Job, report: &Report, recompress: bool) -> 
         Outcome::Planned => {
             let size = report
                 .input_bytes
-                .map_or_else(String::new, |n| format!(" ({} bytes)", grouped(n)));
+                .map_or_else(String::new, |n| format!(" ({})", byte_count(n)));
             format!("would compress {input} -> {}{size}\n", job.shown_output())
         }
         Outcome::Failed(_) => return None,

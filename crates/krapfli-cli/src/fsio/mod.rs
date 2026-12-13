@@ -207,8 +207,7 @@ pub fn read_input(
     };
     let shown = escape_os(os);
     let path = Path::new(os);
-    let pre =
-        fs::metadata(path).map_err(|e| RunError::io("open input", Some(shown.clone()), e))?;
+    let pre = fs::metadata(path).map_err(|e| RunError::io("open input", Some(shown.clone()), e))?;
     if pre.is_dir() {
         return Err(RunError::IsDirectory { path: shown });
     }

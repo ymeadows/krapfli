@@ -90,6 +90,12 @@ fn skipped_planned_and_failed_lines() {
         file_line(PLAIN, &job(), &r, false).unwrap(),
         "would compress app.js -> app.js.br (2,048 bytes)\n"
     );
+    let r = report(Outcome::Planned, Some(1), None, None);
+    assert!(
+        file_line(PLAIN, &job(), &r, false)
+            .unwrap()
+            .ends_with("(1 byte)\n")
+    );
     let err = CliError::Run(RunError::OutputExists {
         path: "app.js.br".into(),
     });
