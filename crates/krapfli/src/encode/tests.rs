@@ -425,7 +425,7 @@ fn kept_codes_must_code_every_category() {
         PrefixCode::Single(s) => *s,
         PrefixCode::Lengths(l) => u16::try_from(l.iter().position(|&x| x != 0).unwrap()).unwrap(),
     };
-    bad.command[0] = PrefixCode::Single(if used == 0 { 1 } else { 0 });
+    bad.command[0] = PrefixCode::Single(u16::from(used == 0));
     assert!(kept_from(&mb, data, &bad).is_none(), "command");
     let mut bad = good.clone();
     bad.distance[0] = PrefixCode::Single(0);

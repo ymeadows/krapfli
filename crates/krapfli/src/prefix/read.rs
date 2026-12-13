@@ -293,7 +293,7 @@ mod tests {
         // Eight zero lengths leave the Kraft space untouched. The reader must stop at the
         // alphabet end and report the space error, not try to read a ninth code.
         let mut budget = Budget::new(usize::MAX);
-        let decoder = Decoder::new(&PrefixCode::Lengths(vec![1, 1]), &mut budget).unwrap();
+        let decoder = Decoder::new(&PrefixCode::Lengths(Vec::from([1u8, 1])), &mut budget).unwrap();
         let mut r = BitReader::new(&[0x00]);
         assert_eq!(
             read_symbol_lengths(&mut r, &decoder, 8, &mut budget),

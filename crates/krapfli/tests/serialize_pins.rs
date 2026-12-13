@@ -14,7 +14,8 @@
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
-    clippy::cast_possible_truncation
+    clippy::cast_possible_truncation,
+    clippy::excessive_nesting
 )]
 #![allow(
     clippy::disallowed_methods,
@@ -258,16 +259,16 @@ fn digest(stream: &Stream) -> u64 {
 /// `(seed, digest)` for seeds whose output depends on how ties between equally large plans are
 /// resolved: equal-size plans can differ in their bytes, so this pins which of them wins.
 const DIGESTS: [(u64, u64); 10] = [
-    (3, 0x2cd88a9ddb465809),
-    (7, 0x3ef6e2f632819ff5),
-    (9, 0x46ffa882ee2ca38d),
-    (17, 0xf417099e8e705b8d),
-    (19, 0x716e2524923d7d4d),
-    (27, 0x8bb33685d9bae9bb),
-    (35, 0x794cb0770d40b935),
-    (39, 0xbd29ea4ac083411d),
-    (41, 0x11bc7fefb338462f),
-    (57, 0x3bfb832e8648953d),
+    (3, 0x2cd8_8a9d_db46_5809),
+    (7, 0x3ef6_e2f6_3281_9ff5),
+    (9, 0x46ff_a882_ee2c_a38d),
+    (17, 0xf417_099e_8e70_5b8d),
+    (19, 0x716e_2524_923d_7d4d),
+    (27, 0x8bb3_3685_d9ba_e9bb),
+    (35, 0x794c_b077_0d40_b935),
+    (39, 0xbd29_ea4a_c083_411d),
+    (41, 0x11bc_7fef_b338_462f),
+    (57, 0x3bfb_832e_8648_953d),
 ];
 
 #[test]

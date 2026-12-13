@@ -234,7 +234,7 @@ fn compensating_a_lengthened_symbol_frees_space() {
     assert!(!s.compensate(1 << 16, &mut undo));
     assert!(!s.compensate(-(1 << 16), &mut undo));
     assert!(s.pending.is_none());
-    assert!(undo.is_empty());
+    assert_eq!(undo.len(), 0);
 }
 
 #[test]
@@ -249,7 +249,15 @@ fn a_half_chunk_pair_replaces_a_missing_whole_chunk() {
     assert!(s.compensate(weight(1) - weight(2), &mut undo));
     assert_eq!(kraft(&s.len), Some(1 << 15));
     assert_eq!(s.len[0], 1);
-    assert_eq!(s.len.iter().filter(|&&l| l == 3).count(), 2);
+    assert_eq!(
+        s.len
+            .iter()
+            .copied()
+            .map(u32::from)
+            .filter(|&l| l == 3)
+            .sum::<u32>(),
+        6
+    );
     assert_eq!(undo.len(), 3);
     // A third level of splitting still works; a fourth does not.
     let hist = [10u32, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
