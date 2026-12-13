@@ -4,3 +4,7 @@ target/
 .venv/
 __pycache__/
 corpus/data/
+# The two paths below are also listed without a trailing slash so that a symlink with the same
+# name (as used in scratch worktrees) is ignored too and can never be committed.
+/third_party
+/corpus/data
