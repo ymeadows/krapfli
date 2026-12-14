@@ -12,6 +12,7 @@
 use super::constants::{CODE_LENGTH_CODES, REPEAT_ZERO_CODE_LENGTH};
 use super::fast_log::fast_log2;
 use super::histogram::{Histogram, bits_entropy};
+use crate::cast::{f64_to_u8_saturating, u32_to_usize, usize_to_f64};
 
 /// Cost of a histogram with a single used symbol (`kOneSymbolHistogramCost`).
 const ONE_SYMBOL_HISTOGRAM_COST: f64 = 12.0;
@@ -88,7 +89,7 @@ pub(crate) fn population_cost<const N: usize>(histogram: &Histogram<N>, data_siz
 
     match count {
         1 => return ONE_SYMBOL_HISTOGRAM_COST,
-        2 => return TWO_SYMBOL_HISTOGRAM_COST + histogram.total_count as f64,
+        2 => return TWO_SYMBOL_HISTOGRAM_COST + usize_to_f64(histogram.total_count),
         3 => {
             let counts = [data[used[0]], data[used[1]], data[used[2]]];
             let sum = counts[0] + counts[1] + counts[2];
@@ -118,15 +119,15 @@ pub(crate) fn population_cost<const N: usize>(histogram: &Histogram<N>, data_siz
     let mut bits = 0f64;
     let mut index = 0usize;
     while index < data.len() {
-        let value = data[index] as usize;
+        let value = u32_to_usize(data[index]);
         if value > 0 {
             // `-log2(P(symbol))`, which the reference rounds to the nearest
             // integer to approximate the depth the tree would give it.
             let log2p = log2total - fast_log2(value);
             // `log2p` lies in `0..=64`, so narrowing through a byte loses
             // nothing and skips the range guards a `usize` cast carries.
-            let depth = usize::from(((log2p + 0.5) as u8).min(15));
-            bits += value as f64 * log2p;
+            let depth = usize::from(f64_to_u8_saturating(log2p + 0.5).min(15));
+            bits += usize_to_f64(value) * log2p;
             if depth > max_depth {
                 max_depth = depth;
             }
@@ -143,7 +144,7 @@ pub(crate) fn population_cost<const N: usize>(histogram: &Histogram<N>, data_siz
                 reps += 1;
                 scan += 1;
             }
-            index += reps as usize;
+            index += u32_to_usize(reps);
             if index == data.len() {
                 // A trailing zero run is implicit, so it costs nothing.
                 break;
@@ -163,7 +164,7 @@ pub(crate) fn population_cost<const N: usize>(histogram: &Histogram<N>, data_siz
     }
     // The estimated cost of storing the code-length code histogram, then its
     // own entropy.
-    bits += (18 + 2 * max_depth) as f64;
+    bits += usize_to_f64(18 + 2 * max_depth);
     bits += bits_entropy(&depth_histo);
     bits
 }
