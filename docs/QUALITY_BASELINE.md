@@ -271,11 +271,102 @@ fuzz/Cargo.lock (cargo-fuzz and libfuzzer-sys) was not audited by this baseline.
   passes, 17 tests in 196 s, no findings. Integration tests that use large inputs (for example
   krapfli-lz tests/edge.rs periodic_patterns) did not finish in 8 minutes, so CI runs `--lib` only.
   krapfli and krapfli-opt unit tests were not timed under Miri.
-* Fuzz: not run in this baseline (a benchmark was running). `.github/workflows/ci.yml` runs a 60 second
-  smoke per target on pull requests. `.github/workflows/extended.yml` runs each target for 600 seconds
-  by default, only when started by hand. On December 13, 2026 a 5 minute `ir_build` run only
-  replayed its 2,159-input corpus, at about 1.4 seconds per input, and found no crash. That target
-  is too slow to fuzz effectively as configured.
+* Fuzz: see the subsection below.
+
+### Fuzzing (measured December 13, 2026)
+
+`.github/workflows/ci.yml` runs a 60 second smoke per target on pull requests;
+`.github/workflows/extended.yml` runs each target for 600 seconds by default, only when started by
+hand. Both go through `fuzz/run_target.sh`, which passes the writable corpus `fuzz/corpus/<target>`
+(git-ignored), the committed seeds `fuzz/seeds/<target>` as a second, read-only corpus directory,
+and a per-target `-max_len` (decode and diff_ref 65,536; roundtrip and ir_mutate 16,384;
+gen_stream and ir_build 4,096; seed_diff 2,050). All runs use `cargo fuzz run -O -a` (address
+sanitizer, debug assertions) on an Apple silicon laptop, one core per target.
+
+Why `ir_build` was too slow. On December 13, 2026 a 5 minute run only replayed its 2,159-input
+corpus: 2,160 executions in 2,963 seconds (about 1.4 s per input, 0.7 exec/s), peak RSS about
+2 GB, six `slow-unit` artifacts (8 to 33 s each), no crash. The cost was in the target, not in one
+library bug:
+
+* Every input was serialized under 3 option sets in each of 2 rounds, plus
+  `assert_strongest_not_larger` (two more serializations, one at `CodeEffort::Search`). Each
+  serialization was followed by `stream_bits` and one `meta_block_cost` per meta-block, and each of
+  those repeats the whole encoding plan: about 24 planning passes per input.
+* `CodeEffort::Search` (the header-aware code search) is one to two orders of magnitude slower than
+  `Fast` and its cost follows the number of block types and trees, not the output size. The
+  artifact `slow-unit-f0c5ec2e...` (3,800 bytes, now `fuzz/seeds/ir_build/f0c5ec2e4c9fd01a6834f0973f08ee8b71f26caa`)
+  decodes to 260 bytes but takes about 0.9 s per `Search` serialization in the fuzz build, with 256
+  block types in each of two meta-blocks. Profile: 62 percent of samples in
+  `context_map::refine` and `context_map::runs::run_table`.
+* Inputs up to 8,192 bytes could decode to 16 MB, and the reference decoder buffer was allocated at
+  the 8 MB cap on every call.
+* Instrumentation overhead: with sanitizer coverage, ASan, and debug assertions the same code runs
+  roughly 5 to 10 times slower than a plain release build. That is the price of the `-a` runs and is
+  kept.
+
+What changed, by target (all in `fuzz/`; the library is untouched):
+
+* `ir_build`: returns early above 4,096 input bytes; decoded size capped at 256 KiB (was 16 MB);
+  one pass over a small option set instead of two rounds (`quick_options_for`: `Fast` with
+  `keep_codes` false, which writes the codes that are then adopted, `Fast` with `keep_codes` true,
+  so the kept-codes path is still checked, one rotating `Fast` or `Exact` combination for half of
+  the inputs); `Search` only on streams with at most 16 block types per kind, a decoded size of at
+  most 64 KiB, and about one input in 32; `stream_bits` and `meta_block_cost` checks on one input in
+  8; `assert_strongest_not_larger` on one input in 16 under the same `Search` conditions; streams
+  with more than 2,048 context map entries get only the two baseline option sets; the reference
+  decoder buffer is sized to the expected output. Coverage targets are kept: the code classes the
+  generator reaches (256 block types and trees, all context modes, NPOSTFIX and NDIRECT extremes,
+  every transform, cache codes, long copies and inserts) are all still generated.
+* `roundtrip` and `ir_mutate`: the same option, cap, and deep-check changes (`options_for_stream`),
+  input limit 16,384 bytes, decoded size cap 1 MiB.
+* `seed_diff`: input cap 2 KiB (was 64 KiB). About 90 percent of its time is the Rust quality 10 and
+  11 encoder under instrumentation (`histogram_combine`, `population_cost`); at 2 KiB coverage is
+  the same as at 4 KiB (4,979 edges at 2 KiB in a 40 second run against 4,970 at 4 KiB in 60 seconds) and speed doubles.
+* `decode`, `diff_ref`, `gen_stream`: no code change (already fast); they now take the seeds and
+  `-max_len` through `run_target.sh`.
+
+Executions per second, 60 second runs. "Before" used the large local corpora (860 to 3,850 inputs
+each) on the unchanged targets; "after" starts from the committed seeds only, as CI does.
+
+| Target | Before (exec/s) | After (exec/s) | After: cov / ft / corpus | Seeds (files, bytes) |
+| :--- | ---: | ---: | :--- | ---: |
+| decode | 395 | 785 | 2,051 / 6,086 / 516 | 189, 236 KB |
+| diff_ref | 755 | 825 | 1,722 / 6,104 / 553 | 192, 269 KB |
+| gen_stream | 1,532 | 2,437 | 3,339 / 15,320 / 1,221 | 200, 7 KB |
+| ir_build | 0.7 | 144 | 7,358 / 37,180 / 1,153 | 200, 35 KB |
+| ir_mutate | about 26 (replaying its corpus, 1.7 GB RSS) | 709 | 7,807 / 36,918 / 1,629 | 199, 60 KB |
+| roundtrip | 73 at 512 inputs, then under 2 (did not reach 1,024 inputs in 5.5 minutes) | 1,319 | 6,657 / 30,603 / 964 | 186, 67 KB |
+| seed_diff | 53 | 135 | 4,945 / 21,614 / 1,077 | 197, 69 KB |
+
+The decode, diff_ref, and gen_stream "before" rates differ from "after" because of the corpora
+(larger inputs before), not because of code changes.
+
+Five minute `ir_build` run (corpus minimized with the faster target, 451 files, started from
+`cmin`): 45,911 executions, 152 exec/s, cov 7,433, ft 42,193, corpus grew to 2,330 inputs, peak RSS
+1.4 GB, no crash, no `slow-unit`. Slowest single input over 2,325 corpus files: 459 ms (process
+wall time, uncontended). The four original artifacts that fit under 4,096 bytes are kept as
+regression seeds in `fuzz/seeds/ir_build/` and now take 7 to 27 ms each. The two larger artifacts
+(`slow-unit-37467d9b...`, 6,026 bytes, 33 s with the old target, and `slow-unit-cc56101e...`,
+4,481 bytes) are above the new size cap and stay in the git-ignored `fuzz/artifacts/ir_build/`.
+
+Possible library performance issue, not fixed here: encoding a context map under `Exact` costs
+about 0.6 microseconds per entry in a plain release build (10 ms for a 16,384-entry map, which 256
+literal block types produce) and `Search` about 24 ms for the same map. The `run_table` dynamic
+program is rerun for every variant and round, and (from reading the code) `Work::charge` counts one
+unit per map value per round while `run_table` does work proportional to the longest zero run times
+the run-length symbol count. Scaling probes in a plain release build showed linear growth in map size, not super-linear
+growth, so this is a constant-factor and budget-accounting question; the 0.9 s per serialization of
+the artifact above was measured only in the instrumented fuzz build and was not isolated in a plain
+release build.
+
+Seeds. `fuzz/seeds/<target>/` holds at most 200 files and under 300 KB per target (about 743 KB in all),
+chosen by `fuzz/select_seeds.py` (greedy edge coverage over the local corpora, with required inputs
+copied first). The decoder-side targets (decode, diff_ref, roundtrip) include every
+`tests/conformance/google-brotli/*.compressed*` file under 64 KiB (40 files; 36 of them also fit
+under roundtrip's and ir_mutate's 16 KiB limit, and ir_mutate gets them with its 2 byte length
+header). seed_diff holds the previous six seeds and 2 KiB prefixes of the conformance originals with
+configuration bytes. The seeds cover 86 to 98 percent of the code edges that the full local corpora cover (ir_build 94,
+seed_diff 97, roundtrip 92, ir_mutate 87, decode 86, gen_stream 86, diff_ref 85). Regenerate with `fuzz/select_seeds.py` (see its header).
 
 ## 6. Reproduce
 
