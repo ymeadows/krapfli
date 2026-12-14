@@ -287,3 +287,78 @@ const PARSE_PINS: &[&str] = &[
     "(\"mixed\", \"one start\", 8038, 7898, 0x27ea0b69bc0c31c),",
     "(\"mixed\", \"iterations 4\", 8038, 7923, 0xdb563174cd127942),",
 ];
+
+/// Mixed content of a few KB (with repeated and constant stretches when `extras`) on which a
+/// later iteration of the parser, or another path of the program, can tie with the best one in
+/// exact bits while being a different parse.
+fn tie_input(k: u32, extras: bool) -> Vec<u8> {
+    let u = (k % 4) + 1;
+    let n = |count: u32| usize::try_from(count).unwrap();
+    let mut data = text(n(800 + 300 * u), 31 + k);
+    data.extend((0u32..60 * u).flat_map(|i| (i * (7 + u)).to_le_bytes()));
+    data.extend(
+        noise(n(200 * u), 5 + k)
+            .into_iter()
+            .map(|b| b'a' + b % u8::try_from(3 + u).unwrap()),
+    );
+    data.extend(text(n(300 * u), 32 + k));
+    data.extend((0..400 * u).map(|i| ((i * i * (k + 1)) >> 3) as u8));
+    if extras && k.is_multiple_of(3) {
+        data.extend_from_within(..1500);
+    }
+    if extras && k.is_multiple_of(5) {
+        data.extend(core::iter::repeat_n(b'x', 300));
+        data.extend(b"abababababab".repeat(40));
+    }
+    data
+}
+
+/// Cases where one choice among equally cheap parses decides the result (the first one found
+/// must win in each): `(name, input, extras, level, segment, iterations)`. The first two are a
+/// later iteration tying with an earlier one; then the end of the last segment and the end of
+/// an inner segment. Pins (see `parse_results_are_pinned`).
+#[test]
+fn ties_keep_the_first_parse_found() {
+    let cases: [(&str, u32, bool, u32, usize, u32); 4] = [
+        ("iterations a", 7, false, 2, DEFAULT_SEGMENT, 5),
+        ("iterations b", 15, false, 2, DEFAULT_SEGMENT, 5),
+        ("finish", 15, true, 2, 300, 2),
+        ("commit", 0, true, 1, 97, 1),
+    ];
+    let mut actual = Vec::new();
+    for (name, k, extras, level, segment, iterations) in cases {
+        let data = tie_input(k, extras);
+        let (mb, window_bits) = reference_block(&data);
+        let env = MetaBlockEnv {
+            data: &data,
+            start: 0,
+            window_bits,
+        };
+        let len = meta_block_len(&mb, &env).unwrap();
+        let table = build_match_table(&env, len, Config::practical()).unwrap();
+        let cfg = ParseConfig {
+            iterations,
+            segment,
+            ..ParseConfig::from_effort(&Effort { level, seed: 0 })
+        };
+        let (out, outcome) = reparsed(&mb, &env, &cfg, MatchSource::Table(&table));
+        actual.push(format!(
+            "(\"{name}\", {}, {}, {:#x}),",
+            outcome.bits_before,
+            outcome.bits_after,
+            digest(&out)
+        ));
+    }
+    assert!(
+        actual.join("\n") == TIE_PINS.join("\n"),
+        "actual pins:\n{}",
+        actual.join("\n")
+    );
+}
+
+const TIE_PINS: &[&str] = &[
+    "(\"iterations a\", 12043, 10422, 0xc6d212d1e20555a3),",
+    "(\"iterations b\", 11263, 9757, 0x1717cc2664a142c6),",
+    "(\"finish\", 11376, 10173, 0xe3bf6252ad859f0c),",
+    "(\"commit\", 8547, 8216, 0x992e43c0171e6e5c),",
+];

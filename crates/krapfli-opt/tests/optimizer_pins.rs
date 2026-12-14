@@ -149,7 +149,7 @@ fn entropy_results_are_pinned() {
         v
     };
     let mut actual = Vec::new();
-    for seed in [2u64, 6, 16, 26, 40, 53] {
+    for seed in [2u64, 6, 16, 26, 40, 53, 102, 466] {
         let (stream, _) = ir_gen::stream(seed);
         for (name, level, passes) in &settings {
             let effort = Effort {
@@ -245,36 +245,24 @@ fn varied_input() -> Vec<u8> {
     data
 }
 
-/// The entropy optimizer on a re-parsed realistic block, at several tiers and pass sets.
+/// A 23 KB input of text, counters, a small alphabet, and noise: the from-scratch literal
+/// context map clustering that ends an entropy run at level 5 and up finds a smaller context map
+/// than the earlier search steps on it (36797 bits instead of 38073).
+fn clustered_input() -> Vec<u8> {
+    let u = 7usize;
+    let mut data = text(1500 + 700 * u, 58);
+    data.extend((0u32..120 * 7).flat_map(|i| (i * 14).to_le_bytes()));
+    data.extend(noise(500 * u, 32).into_iter().map(|b| b'a' + b % 10));
+    data.extend(text(500 * u, 59));
+    data.extend(noise(100 * u, 36));
+    data.extend((0..800u32 * 7).map(|i| ((i * i * 28) >> 3) as u8));
+    data
+}
+
+/// The entropy optimizer on re-parsed realistic blocks, at several tiers and pass sets.
 #[test]
-fn entropy_results_on_a_realistic_block_are_pinned() {
-    let data = varied_input();
-    let stream = reference(&data);
-    let (out, traces) = krapfli::interpret::execute(&stream, &Limits::unlimited()).unwrap();
-    assert_eq!(out, data);
-    let (Some(MetaBlock::Compressed(first)), Some(trace)) =
-        (stream.meta_blocks.first(), traces.first())
-    else {
-        panic!("expected a compressed meta-block");
-    };
-    let env = MetaBlockEnv {
-        data: &out,
-        start: trace.start,
-        window_bits: stream.window_bits,
-    };
-    let mut seed_block: CompressedMetaBlock = (**first).clone();
-    seed_block.codes = None;
-    let len = krapfli_opt::parse::meta_block_len(&seed_block, &env).unwrap();
-    let table =
-        krapfli_opt::parse::build_match_table(&env, len, krapfli_lz::Config::practical()).unwrap();
-    let inputs = krapfli_opt::parse::ParseInputs {
-        start_cache: [4, 11, 15, 16],
-        matches: &table,
-        dict: None,
-    };
-    let cfg = krapfli_opt::parse::ParseConfig::from_effort(&Effort { level: 1, seed: 0 });
-    krapfli_opt::parse::reparse_with(&mut seed_block, &env, &cfg, &inputs).unwrap();
-    let settings: [(u32, Passes); 9] = [
+fn entropy_results_on_realistic_blocks_are_pinned() {
+    let all = [
         (1, Passes::all()),
         (4, Passes::all()),
         (5, Passes::all()),
@@ -286,17 +274,48 @@ fn entropy_results_on_a_realistic_block_are_pinned() {
         (50, only(Pass::DistanceParams)),
     ];
     let mut actual = Vec::new();
-    for (i, (level, passes)) in settings.into_iter().enumerate() {
-        let mut mb = seed_block.clone();
-        let effort = Effort { level, seed: 7 };
-        let options = EntropyOptions { passes, threads: 2 };
-        let outcome = optimize_entropy_opts(&mut mb, &env, &effort, options).unwrap();
-        let mut digest = Fnv::new();
-        digest.block(&mb);
-        actual.push(format!(
-            "({i}, {level}, {}, {}, {:#x}),",
-            outcome.bits_before, outcome.bits_after, digest.0
-        ));
+    for (name, data, settings) in [
+        ("varied", varied_input(), &all[..]),
+        ("clustered", clustered_input(), &all[2..3]),
+    ] {
+        let stream = reference(&data);
+        let (out, traces) = krapfli::interpret::execute(&stream, &Limits::unlimited()).unwrap();
+        assert_eq!(out, data);
+        let (Some(MetaBlock::Compressed(first)), Some(trace)) =
+            (stream.meta_blocks.first(), traces.first())
+        else {
+            panic!("expected a compressed meta-block");
+        };
+        let env = MetaBlockEnv {
+            data: &out,
+            start: trace.start,
+            window_bits: stream.window_bits,
+        };
+        let mut seed_block: CompressedMetaBlock = (**first).clone();
+        seed_block.codes = None;
+        let len = krapfli_opt::parse::meta_block_len(&seed_block, &env).unwrap();
+        let table =
+            krapfli_opt::parse::build_match_table(&env, len, krapfli_lz::Config::practical())
+                .unwrap();
+        let inputs = krapfli_opt::parse::ParseInputs {
+            start_cache: [4, 11, 15, 16],
+            matches: &table,
+            dict: None,
+        };
+        let cfg = krapfli_opt::parse::ParseConfig::from_effort(&Effort { level: 1, seed: 0 });
+        krapfli_opt::parse::reparse_with(&mut seed_block, &env, &cfg, &inputs).unwrap();
+        for (i, &(level, passes)) in settings.iter().enumerate() {
+            let mut mb = seed_block.clone();
+            let effort = Effort { level, seed: 7 };
+            let options = EntropyOptions { passes, threads: 2 };
+            let outcome = optimize_entropy_opts(&mut mb, &env, &effort, options).unwrap();
+            let mut digest = Fnv::new();
+            digest.block(&mb);
+            actual.push(format!(
+                "(\"{name}\", {i}, {level}, {}, {}, {:#x}),",
+                outcome.bits_before, outcome.bits_after, digest.0
+            ));
+        }
     }
     assert!(
         actual.join("\n") == REALISTIC_ENTROPY_PINS.join("\n"),
@@ -306,15 +325,16 @@ fn entropy_results_on_a_realistic_block_are_pinned() {
 }
 
 const REALISTIC_ENTROPY_PINS: &[&str] = &[
-    "(0, 1, 48609, 45334, 0x74913f6333ad338b),",
-    "(1, 4, 48609, 45334, 0x74913f6333ad338b),",
-    "(2, 5, 48609, 45285, 0x110fed0ddf146c5e),",
-    "(3, 49, 48609, 45285, 0x110fed0ddf146c5e),",
-    "(4, 50, 48609, 43769, 0x37b9dc432f988d78),",
-    "(5, 5, 48609, 47630, 0xbe4f32f6b1196ffb),",
-    "(6, 50, 48609, 46421, 0xd8735c3a6e29057a),",
-    "(7, 50, 48609, 48454, 0xe7d87823bd4b1cda),",
-    "(8, 50, 48609, 48467, 0x5e40b9f9c8dfbd63),",
+    "(\"varied\", 0, 1, 48609, 45334, 0x74913f6333ad338b),",
+    "(\"varied\", 1, 4, 48609, 45334, 0x74913f6333ad338b),",
+    "(\"varied\", 2, 5, 48609, 45285, 0x110fed0ddf146c5e),",
+    "(\"varied\", 3, 49, 48609, 45285, 0x110fed0ddf146c5e),",
+    "(\"varied\", 4, 50, 48609, 43769, 0x37b9dc432f988d78),",
+    "(\"varied\", 5, 5, 48609, 47630, 0xbe4f32f6b1196ffb),",
+    "(\"varied\", 6, 50, 48609, 46421, 0xd8735c3a6e29057a),",
+    "(\"varied\", 7, 50, 48609, 48454, 0xe7d87823bd4b1cda),",
+    "(\"varied\", 8, 50, 48609, 48467, 0x5e40b9f9c8dfbd63),",
+    "(\"clustered\", 0, 5, 41573, 36797, 0x56a63f9d0ce69e7b),",
 ];
 
 const ENTROPY_PINS: &[&str] = &[
@@ -384,6 +404,28 @@ const ENTROPY_PINS: &[&str] = &[
     "(53, \"distances only, level 5\", 0, 0, 0xcbf29ce484222325),",
     "(53, \"distance params only, level 5\", 0, 0, 0xcbf29ce484222325),",
     "(53, \"no fresh, level 50\", 0, 0, 0xcbf29ce484222325),",
+    "(102, \"level 0\", 1447, 1447, 0x66bdb1202e7f853e),",
+    "(102, \"level 1\", 1447, 1368, 0x37e642715d26caf2),",
+    "(102, \"level 4\", 1447, 1368, 0x37e642715d26caf2),",
+    "(102, \"level 5\", 1447, 1367, 0x37e644715d26ce58),",
+    "(102, \"level 49\", 1447, 1367, 0x37e644715d26ce58),",
+    "(102, \"level 50\", 1447, 1367, 0x37e644715d26ce58),",
+    "(102, \"literals only, level 5\", 1447, 1447, 0x66bdb1202e7f853e),",
+    "(102, \"commands only, level 5\", 1447, 1447, 0x66bdb1202e7f853e),",
+    "(102, \"distances only, level 5\", 1447, 1378, 0x37e992715d2988b9),",
+    "(102, \"distance params only, level 5\", 1447, 1367, 0x37e644715d26ce58),",
+    "(102, \"no fresh, level 50\", 1447, 1367, 0x37e644715d26ce58),",
+    "(466, \"level 0\", 4980, 4980, 0xea5345b9b930ef9b),",
+    "(466, \"level 1\", 4980, 3971, 0x61903917af6c87ff),",
+    "(466, \"level 4\", 4980, 3971, 0x61903917af6c87ff),",
+    "(466, \"level 5\", 4980, 3953, 0x5ee26e297ff498fd),",
+    "(466, \"level 49\", 4980, 3953, 0x5ee26e297ff498fd),",
+    "(466, \"level 50\", 4980, 3953, 0x5ee26b297ff493e4),",
+    "(466, \"literals only, level 5\", 4980, 4253, 0xdfe1a7c7b3f745ea),",
+    "(466, \"commands only, level 5\", 4980, 4887, 0x868ec5d552f7376),",
+    "(466, \"distances only, level 5\", 4980, 4848, 0x23a83aecc13d1b03),",
+    "(466, \"distance params only, level 5\", 4980, 4773, 0x4fe7728e4db3ba5),",
+    "(466, \"no fresh, level 50\", 4980, 3953, 0x5ee26b297ff493e4),",
 ];
 
 /// Text-like bytes with near and far repeats.
