@@ -9,6 +9,10 @@
 use super::distance::{DistanceParams, NUM_DISTANCE_SHORT_CODES};
 use super::fast_log::log2_floor_non_zero;
 use super::format::{COPY_BASE, COPY_EXTRA, INS_BASE, INS_EXTRA};
+use crate::cast::{
+    i8_to_i32, u8_to_u32, u16_to_u32, u16_to_usize, u32_low_u16, u32_to_u64, u32_to_usize,
+    usize_low_u16, usize_low_u32,
+};
 
 /// Mask of the copy length inside [`Command::copy_len`].
 const COPY_LEN_MASK: u32 = 0x1FF_FFFF;
@@ -22,13 +26,14 @@ const DIST_CODE_MASK: u16 = 0x3FF;
 /// Returns the prefix code of an insert length (`GetInsertLengthCode`).
 #[inline(always)]
 pub(crate) const fn insert_length_code(insertlen: usize) -> u16 {
+    // Every branch's code is below 24, so the narrowing casts keep it whole.
     if insertlen < 6 {
-        insertlen as u16
+        usize_low_u16(insertlen)
     } else if insertlen < 130 {
         let nbits = log2_floor_non_zero(insertlen - 2) - 1;
-        ((nbits << 1) + ((insertlen as u32 - 2) >> nbits) + 2) as u16
+        u32_low_u16((nbits << 1) + ((usize_low_u32(insertlen) - 2) >> nbits) + 2)
     } else if insertlen < 2114 {
-        (log2_floor_non_zero(insertlen - 66) + 10) as u16
+        u32_low_u16(log2_floor_non_zero(insertlen - 66) + 10)
     } else if insertlen < 6210 {
         21
     } else if insertlen < 22594 {
@@ -45,10 +50,11 @@ const COPY_LENGTH_CODES: [u8; 2118] = {
     let mut length = 2;
     let mut code = 0;
     while length < codes.len() {
-        if length >= COPY_BASE[code + 1] as usize {
+        if length >= u32_to_usize(COPY_BASE[code + 1]) {
             code += 1;
         }
-        codes[length] = code as u8;
+        // `code` stays below 24, so it fits a byte.
+        codes[length] = crate::cast::low_u8(code);
         length += 1;
     }
     codes
@@ -57,10 +63,11 @@ const COPY_LENGTH_CODES: [u8; 2118] = {
 /// Returns the prefix code of a copy length (`GetCopyLengthCode`).
 #[inline(always)]
 pub(crate) const fn copy_length_code(copylen: usize) -> u16 {
+    // Both table branches stay below 24, so the narrowing keeps the value.
     if copylen < 10 {
-        (copylen - 2) as u16
+        usize_low_u16(copylen - 2)
     } else if copylen < COPY_LENGTH_CODES.len() {
-        COPY_LENGTH_CODES[copylen] as u16
+        u16::from_le_bytes([COPY_LENGTH_CODES[copylen], 0])
     } else {
         23
     }
@@ -80,9 +87,10 @@ pub(crate) const fn combine_length_codes(
     if use_last_distance && inscode < 8 && copycode < 16 {
         if copycode < 8 { bits64 } else { bits64 | 64 }
     } else {
-        let offset = 2u32 * ((copycode as u32 >> 3) + 3 * (inscode as u32 >> 3));
+        let offset = 2u32 * ((u16_to_u32(copycode) >> 3) + 3 * (u16_to_u32(inscode) >> 3));
         let offset = (offset << 5) + 0x40 + ((0x52_0D40u32 >> offset) & 0xC0);
-        (offset as u16) | bits64
+        // `offset` is at most 0x2C0 for the 24 x 24 codes, so it fits u16.
+        u32_low_u16(offset) | bits64
     }
 }
 
@@ -99,12 +107,14 @@ const COMMAND_EXTRAS: [u64; 1024] = {
     while insert < 24 {
         let mut copy = 0;
         while copy < 24 {
-            let fields = (INS_BASE[insert] as u64)
-                | ((COPY_BASE[copy] as u64) << 16)
-                | ((INS_EXTRA[insert] as u64) << 32)
-                | (((INS_EXTRA[insert] + COPY_EXTRA[copy]) as u64) << 40);
-            entries[combine_length_codes(insert as u16, copy as u16, false) as usize] = fields;
-            entries[combine_length_codes(insert as u16, copy as u16, true) as usize] = fields;
+            let fields = u32_to_u64(INS_BASE[insert])
+                | (u32_to_u64(COPY_BASE[copy]) << 16)
+                | (u32_to_u64(INS_EXTRA[insert]) << 32)
+                | (u32_to_u64(INS_EXTRA[insert] + COPY_EXTRA[copy]) << 40);
+            // `insert` and `copy` stay below 24, so they fit u16.
+            let (ins16, copy16) = (usize_low_u16(insert), usize_low_u16(copy));
+            entries[u16_to_usize(combine_length_codes(ins16, copy16, false))] = fields;
+            entries[u16_to_usize(combine_length_codes(ins16, copy16, true))] = fields;
             copy += 1;
         }
         insert += 1;
@@ -132,23 +142,29 @@ pub(crate) const fn prefix_encode_copy_distance(
     num_direct_codes: u32,
     postfix_bits: u32,
 ) -> (u16, u32) {
-    if distance_code < (NUM_DISTANCE_SHORT_CODES + num_direct_codes) as usize {
-        return (distance_code as u16, 0);
+    if distance_code < u32_to_usize(NUM_DISTANCE_SHORT_CODES + num_direct_codes) {
+        // Below the short and direct codes, so below the 10-bit symbol range.
+        return (usize_low_u16(distance_code), 0);
     }
     let dist = (1usize << (postfix_bits + 2))
-        + (distance_code - NUM_DISTANCE_SHORT_CODES as usize - num_direct_codes as usize);
+        + (distance_code - u32_to_usize(NUM_DISTANCE_SHORT_CODES) - u32_to_usize(num_direct_codes));
     let bucket = log2_floor_non_zero(dist) - 1;
     let postfix_mask = (1usize << postfix_bits) - 1;
     let postfix = dist & postfix_mask;
     let prefix = (dist >> bucket) & 1;
     let offset = (2 + prefix) << bucket;
     let nbits = bucket - postfix_bits;
-    let code = ((nbits as usize) << 10)
-        | (NUM_DISTANCE_SHORT_CODES as usize
-            + num_direct_codes as usize
-            + ((2 * (nbits as usize - 1) + prefix) << postfix_bits)
+    let code = (u32_to_usize(nbits) << 10)
+        | (u32_to_usize(NUM_DISTANCE_SHORT_CODES)
+            + u32_to_usize(num_direct_codes)
+            + ((2 * (u32_to_usize(nbits) - 1) + prefix) << postfix_bits)
             + postfix);
-    (code as u16, ((dist - offset) >> postfix_bits) as u32)
+    // As in C, the code is stored in 16 bits and the extra bits in 32; valid
+    // distances keep both in range, and truncation matches C otherwise.
+    (
+        usize_low_u16(code),
+        usize_low_u32((dist - offset) >> postfix_bits),
+    )
 }
 
 /// One insert-and-copy command, with its prefix codes already resolved.
@@ -184,7 +200,9 @@ impl Command {
         copylen_code_delta: i32,
         distance_code: usize,
     ) -> Self {
-        let delta = (copylen_code_delta as i8) as u8 as u32;
+        // The low byte of the two's-complement delta, as C's `(uint8_t)(int8_t)`.
+        let [delta_byte, ..] = copylen_code_delta.to_le_bytes();
+        let delta = u8_to_u32(delta_byte);
         // Values 32..=63 cannot describe a normal static-word length delta.
         // Reserve them for the absolute base-word length of long RFC 9841
         // transforms, retaining the reference layout for ordinary commands.
@@ -192,12 +210,14 @@ impl Command {
             prefix_encode_copy_distance(distance_code, dist.num_direct, dist.postfix_bits);
         let cmd_prefix = length_code(
             insertlen,
-            (copylen as i64 + copylen_code_delta as i64) as usize,
+            // The i64 sum of C, cut to `usize`: the same bits as this wrapping sum.
+            copylen.wrapping_add(crate::cast::i32_to_usize(copylen_code_delta)),
             (dist_prefix & DIST_CODE_MASK) == 0,
         );
         Self {
-            insert_len: insertlen as u32,
-            copy_len: (copylen as u32) | (delta << COPY_LEN_CODE_SHIFT),
+            // Lengths are bounded by the window, so they fit u32 as in C.
+            insert_len: usize_low_u32(insertlen),
+            copy_len: usize_low_u32(copylen) | (delta << COPY_LEN_CODE_SHIFT),
             dist_extra,
             cmd_prefix,
             dist_prefix,
@@ -212,11 +232,12 @@ impl Command {
     #[inline(always)]
     pub(crate) const fn insert_only(insertlen: usize) -> Self {
         Self {
-            insert_len: insertlen as u32,
+            // Lengths are bounded by the window, so they fit u32 as in C.
+            insert_len: usize_low_u32(insertlen),
             copy_len: 4 << COPY_LEN_CODE_SHIFT,
             dist_extra: 0,
             cmd_prefix: length_code(insertlen, 4, false),
-            dist_prefix: NUM_DISTANCE_SHORT_CODES as u16,
+            dist_prefix: u32_low_u16(NUM_DISTANCE_SHORT_CODES),
         }
     }
 
@@ -230,8 +251,12 @@ impl Command {
     #[inline(always)]
     pub(crate) const fn copy_len_code(&self) -> u32 {
         let modifier = self.copy_len >> COPY_LEN_CODE_SHIFT;
-        let delta = ((modifier | ((modifier & 0x40) << 1)) as u8) as i8 as i32;
-        ((self.copy_len & COPY_LEN_MASK) as i32 + delta) as u32
+        // The low byte reinterpreted as a signed delta, as C's `(int8_t)`.
+        let [low, ..] = (modifier | ((modifier & 0x40) << 1)).to_le_bytes();
+        let delta = i8_to_i32(i8::from_le_bytes([low]));
+        // The masked length is below 2^25, so the i32 sum in C cannot overflow
+        // and its bits equal this wrapping sum.
+        (self.copy_len & COPY_LEN_MASK).wrapping_add_signed(delta)
     }
 
     /// Returns the distance code without its extra-bit count.
@@ -243,7 +268,7 @@ impl Command {
     /// Returns how many extra bits the distance code carries.
     #[inline(always)]
     pub(crate) const fn distance_extra_bits(&self) -> u32 {
-        (self.dist_prefix >> 10) as u32
+        u16_to_u32(self.dist_prefix >> 10)
     }
 
     /// Returns whether this command emits a distance symbol at all.
@@ -261,7 +286,7 @@ impl Command {
         let r = self.cmd_prefix >> 6;
         let c = self.cmd_prefix & 7;
         if (r == 0 || r == 2 || r == 4 || r == 7) && c <= 2 {
-            c as usize
+            u16_to_usize(c)
         } else {
             3
         }
@@ -273,11 +298,11 @@ impl Command {
     /// when it re-encodes distances under different parameters.
     #[inline(always)]
     pub(crate) const fn restore_distance_code(&self, dist: &DistanceParams) -> u32 {
-        let dcode = (self.dist_prefix & DIST_CODE_MASK) as u32;
+        let dcode = u16_to_u32(self.dist_prefix & DIST_CODE_MASK);
         if dcode < NUM_DISTANCE_SHORT_CODES + dist.num_direct {
             return dcode;
         }
-        let nbits = (self.dist_prefix >> 10) as u32;
+        let nbits = u16_to_u32(self.dist_prefix >> 10);
         let extra = self.dist_extra;
         let postfix_mask = (1u32 << dist.postfix_bits) - 1;
         let base = dcode - dist.num_direct - NUM_DISTANCE_SHORT_CODES;
@@ -294,11 +319,13 @@ impl Command {
     /// their bases and widths without recomputing the length classes.
     #[inline(always)]
     pub(crate) const fn extra_bits(&self) -> (u32, u64) {
-        let fields = COMMAND_EXTRAS[self.cmd_prefix as usize & 1023];
-        let insert_width = ((fields >> 32) & 31) as u32;
-        let width = ((fields >> 40) & 63) as u32;
-        let insert_extra = (self.insert_len - (fields as u16 as u32)) as u64;
-        let copy_extra = (self.copy_len_code() - ((fields >> 16) as u16 as u32)) as u64;
+        let fields = COMMAND_EXTRAS[u16_to_usize(self.cmd_prefix) & 1023];
+        let insert_width = crate::cast::low_u32((fields >> 32) & 31);
+        let width = crate::cast::low_u32((fields >> 40) & 63);
+        let insert_base = u16_to_u32(crate::cast::low_u16(fields));
+        let copy_base = u16_to_u32(crate::cast::low_u16(fields >> 16));
+        let insert_extra = u32_to_u64(self.insert_len - insert_base);
+        let copy_extra = u32_to_u64(self.copy_len_code() - copy_base);
         (width, (copy_extra << insert_width) | insert_extra)
     }
 }
@@ -344,7 +371,7 @@ pub(crate) fn extend_last_command<S: crate::simd::Simd>(simd: S, input: CommandE
     let last_copy_len = u64::from(command.copy_len());
     let last_processed_pos = last_processed_pos - last_copy_len;
     let max_distance = last_processed_pos.min(max_backward_distance);
-    let cmd_dist = u64::from(last_distance as u32);
+    let cmd_dist = u64::from(u32::from_le_bytes(last_distance.to_le_bytes()));
     let distance_code = command.restore_distance_code(dist);
 
     if u64::from(distance_code) < u64::from(NUM_DISTANCE_SHORT_CODES)
@@ -352,20 +379,21 @@ pub(crate) fn extend_last_command<S: crate::simd::Simd>(simd: S, input: CommandE
     {
         if cmd_dist <= max_distance {
             while span.bytes != 0 {
-                let here = span.position as usize & mask;
-                let there = (u64::from(span.position) - cmd_dist) as usize & mask;
+                let here = u32_to_usize(span.position) & mask;
+                let there = crate::cast::u64_low_usize(u64::from(span.position) - cmd_dist) & mask;
                 // Bound both contiguous slices at the physical wrap point.
                 // Re-entering the loop handles either side wrapping first.
-                let count = (span.bytes as usize)
+                let count = u32_to_usize(span.bytes)
                     .min(mask - here + 1)
                     .min(mask - there + 1);
-                let matched =
-                    super::match_len::find_match_length(simd, ringbuffer, here, there, count)
-                        as u32;
+                // At most `count`, which is at most `span.bytes`, so it fits.
+                let matched = usize_low_u32(super::match_len::find_match_length(
+                    simd, ringbuffer, here, there, count,
+                ));
                 command.copy_len += matched;
                 span.bytes -= matched;
                 span.position += matched;
-                if matched as usize != count {
+                if u32_to_usize(matched) != count {
                     break;
                 }
             }
@@ -373,8 +401,8 @@ pub(crate) fn extend_last_command<S: crate::simd::Simd>(simd: S, input: CommandE
         // Rebuild from the encoded length, including signed dictionary
         // deltas and experimental absolute-length tags, even without growth.
         command.cmd_prefix = length_code(
-            command.insert_len as usize,
-            command.copy_len_code() as usize,
+            u32_to_usize(command.insert_len),
+            u32_to_usize(command.copy_len_code()),
             command.distance_code() == 0,
         );
     }

@@ -15,6 +15,7 @@
 //! keep that filter for each code they visit; the reference's order of visits
 //! and its decisions are unchanged.
 
+use crate::cast::{i32_bits_u32, i32_to_usize, low_u16, usize_low_u32};
 use crate::simd::{Simd, u8x16, u32x16};
 
 /// The short distance code each byte lane tests.
@@ -60,7 +61,7 @@ const CODE_OFFSETS: [u32; 16] = {
     let mut offsets = [0u32; 16];
     let mut code = 0;
     while code < 16 {
-        offsets[code] = SIGNED[code] as u32;
+        offsets[code] = i32_bits_u32(SIGNED[code]);
         code += 1;
     }
     offsets
@@ -74,11 +75,11 @@ const CODE_OFFSETS: [u32; 16] = {
 #[inline(always)]
 pub(crate) fn derived_distances<S: Simd>(simd: S, remembered: &[i32; 4]) -> u32x16<S> {
     let slots = u32x16::load_array(simd, CODE_SLOTS);
-    let mut distances = u32x16::splat(simd, remembered[0] as u32);
+    let mut distances = u32x16::splat(simd, i32_bits_u32(remembered[0]));
     for (slot, &distance) in remembered.iter().enumerate().skip(1) {
         distances = slots
-            .simd_eq(u32x16::splat(simd, slot as u32))
-            .select(u32x16::splat(simd, distance as u32), distances);
+            .simd_eq(u32x16::splat(simd, usize_low_u32(slot)))
+            .select(u32x16::splat(simd, i32_bits_u32(distance)), distances);
     }
     distances + u32x16::load_array(simd, CODE_OFFSETS)
 }
@@ -125,9 +126,12 @@ impl ProbeSite<'_> {
         debug_assert!(self.max_distance < 1 << 31);
         // The scalar `backward.wrapping_sub(1) < max_distance`, lane by lane:
         // a zero distance wraps below the bound and a negative one above it.
-        let valid = (distances - u32x16::splat(simd, 1))
-            .simd_lt(u32x16::splat(simd, self.max_distance as u32))
-            .to_bitmask() as u16;
+        let valid = low_u16(
+            (distances - u32x16::splat(simd, 1))
+                // `max_distance` is below 2^31 and a 16-lane mask has 16 bits.
+                .simd_lt(u32x16::splat(simd, usize_low_u32(self.max_distance)))
+                .to_bitmask(),
+        );
 
         let (low, low_forced) = self.run(remembered[0], remembered[2], best_len, continuation);
         let (high, high_forced) = if WIDE {
@@ -139,13 +143,14 @@ impl ProbeSite<'_> {
             (u64::from(second) << 24 | u64::from(fourth) << 56, 0)
         };
         let bytes = (u128::from(high) << 64 | u128::from(low)).to_le_bytes();
-        let lanes = u8x16::load_array(simd, bytes)
-            .simd_eq(u8x16::splat(simd, continuation))
-            .to_bitmask() as u16
-            | low_forced
+        let lanes = low_u16(
+            u8x16::load_array(simd, bytes)
+                .simd_eq(u8x16::splat(simd, continuation))
+                .to_bitmask(),
+        ) | low_forced
             | high_forced << 8;
         Candidates {
-            agree: LANE_CODE_BITS[0][usize::from(lanes as u8)]
+            agree: LANE_CODE_BITS[0][usize::from(lanes & 0xFF)]
                 | LANE_CODE_BITS[1][usize::from(lanes >> 8)],
             valid,
         }
@@ -160,7 +165,7 @@ impl ProbeSite<'_> {
         // masked position is `start + i`, the scalar probe's own.
         let start = self
             .cur_ix
-            .wrapping_sub((nudged as isize).wrapping_add(3) as usize)
+            .wrapping_sub(i32_to_usize(nudged).wrapping_add(3))
             & self.mask;
         let single = self.byte(single, best_len, continuation);
         // Positions are ring offsets taken modulo 2^64. Below a 32-bit mask
@@ -184,8 +189,8 @@ impl ProbeSite<'_> {
     /// cannot agree when there is none.
     #[inline(always)]
     fn byte(self, distance: i32, best_len: usize, continuation: u8) -> u8 {
-        let at = (self.cur_ix.wrapping_sub(distance as isize as usize) & self.mask)
-            .wrapping_add(best_len);
+        let at =
+            (self.cur_ix.wrapping_sub(i32_to_usize(distance)) & self.mask).wrapping_add(best_len);
         self.window.get(at).copied().unwrap_or(!continuation)
     }
 }

@@ -13,6 +13,7 @@
 use super::constants::{NUM_COMMAND_SYMBOLS, NUM_LITERAL_SYMBOLS};
 use super::distance::NUM_HISTOGRAM_DISTANCE_SYMBOLS;
 use super::fast_log::fast_log2;
+use crate::cast::{u32_to_usize, usize_low_u32, usize_to_f64};
 
 /// Occurrence counts over an alphabet of `N` symbols.
 #[derive(Clone, Debug)]
@@ -107,7 +108,7 @@ pub(crate) type HistogramDistance = Histogram<NUM_HISTOGRAM_DISTANCE_SYMBOLS>;
 /// order the terms are summed in changes the last bits of the result, and the
 /// block splitter compares those results against thresholds.
 pub(crate) fn bits_entropy(population: &[u32]) -> f64 {
-    bits_entropy_of(population.iter().map(|&count| count as usize))
+    bits_entropy_of(population.iter().map(|&count| u32_to_usize(count)))
 }
 
 /// The shared accumulation of [`bits_entropy`] over `counts`.
@@ -121,14 +122,14 @@ fn bits_entropy_of(counts: impl Iterator<Item = usize>) -> f64 {
     let mut retval = 0f64;
     for count in counts {
         sum += count;
-        retval -= count as f64 * fast_log2(count);
+        retval -= usize_to_f64(count) * fast_log2(count);
     }
     if sum != 0 {
-        retval += sum as f64 * fast_log2(sum);
+        retval += usize_to_f64(sum) * fast_log2(sum);
     }
-    if retval < sum as f64 {
+    if retval < usize_to_f64(sum) {
         // A prefix code cannot spend less than one bit on a symbol.
-        retval = sum as f64;
+        retval = usize_to_f64(sum);
     }
     retval
 }
@@ -207,10 +208,12 @@ pub(crate) fn optimize_huffman_counts_for_rle(
 
     // Collapse the remaining runs. The arithmetic is 24.8 fixed point.
     let mut stride = 0usize;
-    let mut limit = 256 * (counts[0] as usize + counts[1] as usize + counts[2] as usize) / 3 + 420;
+    let mut limit =
+        256 * (u32_to_usize(counts[0]) + u32_to_usize(counts[1]) + u32_to_usize(counts[2])) / 3
+            + 420;
     let mut sum = 0usize;
     for i in 0..=length {
-        let count_i = counts.get(i).copied().unwrap_or(0) as usize;
+        let count_i = u32_to_usize(counts.get(i).copied().unwrap_or(0));
         if i == length
             || good_for_rle[i] != 0
             || (i != 0 && good_for_rle[i - 1] != 0)
@@ -228,15 +231,19 @@ pub(crate) fn optimize_huffman_counts_for_rle(
                     // A run of zeros must not be promoted to ones.
                     count = 0;
                 }
-                counts[i - stride..i].fill(count as u32);
+                // The rounded mean of u32 counts, so it fits u32.
+                counts[i - stride..i].fill(usize_low_u32(count));
             }
             stride = 0;
             sum = 0;
             limit = if i + 2 < length {
-                256 * (counts[i] as usize + counts[i + 1] as usize + counts[i + 2] as usize) / 3
+                256 * (u32_to_usize(counts[i])
+                    + u32_to_usize(counts[i + 1])
+                    + u32_to_usize(counts[i + 2]))
+                    / 3
                     + 420
             } else if i < length {
-                256 * counts[i] as usize
+                256 * u32_to_usize(counts[i])
             } else {
                 0
             };
