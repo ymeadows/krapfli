@@ -106,7 +106,7 @@ impl Compressor {
             self.check_dictionary()?;
         }
 
-        let params = self.stream_params(stream, stream.input_size().hint())?;
+        let params = self.config.lower(Some(stream.input_size().hint()));
         let limit = match self.workspace.acquire(self.backend, &params, 0) {
             Ok(encoder) => encoder.block_size_limit(),
             Err(error) => {
@@ -128,17 +128,6 @@ impl Compressor {
         Ok(limit)
     }
 
-    /// Lowers the configuration for `stream`, expecting `size_hint` bytes.
-    fn stream_params(
-        &self,
-        stream: StreamConfig,
-        size_hint: usize,
-    ) -> Result<super::internal::CompressParams, EncodeError> {
-        let params = self.config.lower(Some(size_hint));
-        let _ = stream;
-        Ok(params)
-    }
-
     /// Refuses to start anything while an abandoned session is unaccounted for.
     const fn ensure_available(&self) -> Result<(), EncodeError> {
         if self.active {
@@ -156,14 +145,6 @@ impl Compressor {
             quality: self.config.quality(),
         })
     }
-
-    /// Ends an operation. mbrotli applied its retention policy here; krapfli-seed
-    /// always keeps the encoder (mbrotli's default policy), so there is nothing to do.
-    #[allow(
-        clippy::unused_self,
-        reason = "kept as the end-of-operation hook the session calls"
-    )]
-    pub(crate) const fn finish_operation(&mut self) {}
 }
 
 #[cfg(test)]

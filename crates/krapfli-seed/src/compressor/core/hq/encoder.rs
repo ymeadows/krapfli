@@ -298,7 +298,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let context_mode = {
             let data = self.ringbuffer.buffer();
             let mask = self.ringbuffer.mask();
-            self.params.choose_context_mode(
+            HqParams::choose_context_mode(
                 data,
                 wrap_position(self.last_flush_pos) as usize,
                 mask,

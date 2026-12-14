@@ -140,7 +140,6 @@ impl OperationState {
         compressor.pending_end = 0;
         compressor.served = 0;
         compressor.active = false;
-        compressor.finish_operation();
     }
 }
 

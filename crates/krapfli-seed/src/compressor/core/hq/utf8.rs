@@ -329,14 +329,14 @@ mod tests {
                 reference_answer(&data),
                 "round {round}: {data:?}"
             );
-            let mut ring = vec![0u8; 128];
-            let mask = ring.len() - 1;
+            let mut wrapped = vec![0u8; 128];
+            let mask = wrapped.len() - 1;
             let start = (next() % 128) as usize;
             for (offset, &byte) in data.iter().enumerate() {
-                ring[(start + offset) & mask] = byte;
+                wrapped[(start + offset) & mask] = byte;
             }
             assert_eq!(
-                is_mostly_utf8(&ring, start, mask, data.len()),
+                is_mostly_utf8(&wrapped, start, mask, data.len()),
                 reference_answer(&data),
                 "round {round}, start {start}"
             );

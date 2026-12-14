@@ -107,13 +107,13 @@ impl BackwardMatch {
 
     /// Returns how many bytes this match copies (`BackwardMatchLength`).
     #[inline(always)]
-    pub(crate) const fn length(&self) -> usize {
+    pub(crate) const fn length(self) -> usize {
         (self.length_and_code >> 5) as usize
     }
 
     /// Returns the length the decoder reconstructs (`BackwardMatchLengthCode`).
     #[inline(always)]
-    pub(crate) const fn length_code(&self) -> usize {
+    pub(crate) const fn length_code(self) -> usize {
         let code = self.length_and_code & 31;
         if code != 0 {
             code as usize
@@ -834,7 +834,7 @@ mod tests {
             // claiming a match it does not have. It may legitimately report
             // *more*, because the short backward scan also reaches positions
             // the range store never kept.
-            let found = out.last().map_or(0, BackwardMatch::length);
+            let found = out.last().copied().map_or(0, BackwardMatch::length);
             assert!(
                 found >= expected,
                 "position {position}: found {found}, brute force {expected}"

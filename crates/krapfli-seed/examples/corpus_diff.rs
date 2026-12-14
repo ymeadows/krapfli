@@ -62,7 +62,7 @@ fn main() {
     let done = std::sync::atomic::AtomicUsize::new(0);
     let failures = common::run_parallel(&jobs, common::threads(), |(i, config)| {
         let data = std::fs::read(&files[*i]).unwrap();
-        let result = common::compare(&data, config);
+        let result = common::compare(&data, *config);
         {
             let mut t = tally.lock().unwrap();
             let entry = t.entry(config.label()).or_default();

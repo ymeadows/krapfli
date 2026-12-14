@@ -358,10 +358,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
     let max_distance = cur_ix.min(ctx.max_backward_limit);
     // Without an attached prefix the gap is a compile-time zero.
     let gap = if ENABLE_PREFIX { ctx.gap } else { 0 };
-    let dictionary_start = ctx
-        .params
-        .logical_position(cur_ix)
-        .min(ctx.max_backward_limit);
+    let dictionary_start = cur_ix.min(ctx.max_backward_limit);
     let max_len = ctx.num_bytes - pos;
     // The addressable ring: a probe past its mask is the reference's
     // out-of-window test, and a shorter buffer is never probed past
@@ -381,7 +378,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
     let mut result = 0usize;
 
     evaluate_node(
-        ctx.params.logical_position(ctx.block_start),
+        ctx.block_start,
         pos,
         ctx.max_backward_limit,
         gap,
@@ -663,9 +660,7 @@ fn create_commands(
 
         let distance = next.copy_distance() as usize;
         let len_code = next.length_code() as usize;
-        let dictionary_start = params
-            .logical_position(block_start + pos)
-            .min(max_backward_limit);
+        let dictionary_start = (block_start + pos).min(max_backward_limit);
         let is_dictionary = distance > dictionary_start + gap;
         let dist_code = next.distance_code() as usize;
 
@@ -755,7 +750,7 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
                     break;
                 }
                 evaluate_node(
-                    params.logical_position(position),
+                    position,
                     i,
                     ctx.max_backward_limit,
                     gap,
@@ -834,7 +829,7 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
     while i + HASH_TYPE_LENGTH - 1 < num_bytes {
         let pos = position + i;
         let max_distance = pos.min(max_backward_limit);
-        let dictionary_start = params.logical_position(pos).min(max_backward_limit);
+        let dictionary_start = pos.min(max_backward_limit);
 
         scratch.clear();
         let dictionary_distance = if INDEPENDENT {
@@ -891,7 +886,7 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
                     break;
                 }
                 evaluate_node(
-                    params.logical_position(position),
+                    position,
                     i,
                     max_backward_limit,
                     gap,
@@ -1017,7 +1012,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
     while i + HASH_TYPE_LENGTH - 1 < num_bytes {
         let pos = position + i;
         let max_distance = pos.min(max_backward_limit);
-        let dictionary_start = params.logical_position(pos).min(max_backward_limit);
+        let dictionary_start = pos.min(max_backward_limit);
         let max_length = num_bytes - i;
 
         let cur_match_pos = workspace.arena.len();

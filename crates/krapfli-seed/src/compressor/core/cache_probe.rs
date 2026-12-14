@@ -281,7 +281,7 @@ mod tests {
             rng
         };
         // Few byte values, so continuation bytes agree often.
-        let ring: Vec<u8> = (0..256).map(|_| (next() % 3) as u8).collect();
+        let window: Vec<u8> = (0..256).map(|_| (next() % 3) as u8).collect();
         let around =
             |anchor: i64, next: &mut dyn FnMut() -> u64| (anchor + (next() % 13) as i64 - 6) as i32;
         let rounds = if cfg!(miri) { 150 } else { 20_000 };
@@ -296,7 +296,7 @@ mod tests {
                 let cur_ix = (next() % 600) as usize;
                 let max_distance = cur_ix.min((next() % 200) as usize);
                 let site = ProbeSite {
-                    window: &ring[..len],
+                    window: &window[..len],
                     cur_ix,
                     mask: 255,
                     max_distance,
