@@ -169,6 +169,16 @@ that pin exact output sizes for fixed inputs per effort tier, as `serialize_pins
 the serializer. Two survivors deserve attention first because they are not about quality:
 `build_match_table_capped` replaced by `Ok(None)` and `resolve_threads` replaced by 0 or 1.
 
+Follow-up the same day: pinned-output tests and unit tests of the pure helpers were added for
+these files (`crates/krapfli-opt/tests/optimizer_pins.rs`, `src/parse/pin_tests.rs`,
+`src/parse/model_tests.rs`, and others). Reruns of the previously missed mutants give, as
+caught and missed: `parse/mod.rs` 43, 1; `entropy/mod.rs` 48, 3; `budget.rs` 48, 0;
+`parse/dp.rs` 59, 2; `parse/model.rs` 179, 2; `dict/shape.rs` 89, 3; `dict/table.rs` 9, 0. That
+is 475 caught and 11 missed, 97.7%, including both survivors named above. These figures merge
+several partial reruns with the earlier full run; they are not one clean run. The 11 remaining
+survivors were each judged equivalent by the test author with a stated reason and are not yet
+excluded in `.cargo/mutants.toml`.
+
 Notes:
 
 - krapfli-opt has no complete run. A run on December 12 was stopped after about 9.5 hours on an
