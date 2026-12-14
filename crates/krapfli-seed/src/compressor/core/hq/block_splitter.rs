@@ -228,7 +228,7 @@ fn refine_entropy_codes<const N: usize>(
 ) {
     let length = data.len();
     let mut iters = ITER_MUL_FOR_REFINING * length / stride + MIN_ITERS_FOR_REFINING;
-    iters = iters.div_ceil(num_histograms) * num_histograms;
+    iters = crate::checked::div_ceil(iters, num_histograms) * num_histograms;
     let mut seed = Rand(7);
     for iter in 0..iters {
         tmp.clear();
@@ -268,7 +268,7 @@ fn assign_blocks_scalar(input: BlockCosts<'_>) {
         block_id,
     } = input;
     let num_histograms = cost.len();
-    let bitmap_len = num_histograms.div_ceil(8);
+    let bitmap_len = crate::checked::div_ceil(num_histograms, 8);
     for (byte_ix, &symbol) in data.iter().enumerate() {
         let ix = byte_ix * bitmap_len;
         let symbol = usize::from(symbol);
@@ -313,7 +313,7 @@ pub(crate) fn assign_blocks<S: Simd>(simd: S, input: BlockCosts<'_>) {
         block_id,
     } = input;
     let num_histograms = cost.len();
-    let bitmap_len = num_histograms.div_ceil(8);
+    let bitmap_len = crate::checked::div_ceil(num_histograms, 8);
     let vector_end = num_histograms / 8 * 8;
     for (byte_ix, &symbol) in data.iter().enumerate() {
         let row = &insert_cost[usize::from(symbol) * num_histograms..][..num_histograms];
@@ -412,7 +412,7 @@ fn find_blocks<const N: usize>(
     block_id: &mut [u8],
 ) -> usize {
     let length = data.len();
-    let bitmap_len = num_histograms.div_ceil(8);
+    let bitmap_len = crate::checked::div_ceil(num_histograms, 8);
     let mut num_blocks = 1usize;
 
     if num_histograms <= 1 {
@@ -433,11 +433,13 @@ fn find_blocks<const N: usize>(
     for (total, histogram) in totals.iter_mut().zip(histograms) {
         *total = fast_log2(histogram.total_count);
     }
-    for (symbol, row) in insert_cost[..alphabet_size * lanes]
-        .chunks_exact_mut(lanes)
-        .enumerate()
+    for (symbol, row) in
+        crate::checked::chunks_exact_mut(&mut insert_cost[..alphabet_size * lanes], lanes)
+            .enumerate()
     {
-        let (row, padding) = row.split_at_mut(num_histograms);
+        let Some((row, padding)) = row.split_at_mut_checked(num_histograms) else {
+            continue;
+        };
         for ((slot, &total), histogram) in row.iter_mut().zip(&totals).zip(histograms) {
             *slot = total - bit_cost(histogram.data[symbol]);
         }
@@ -552,9 +554,10 @@ fn cluster_blocks<const N: usize>(
         *block_length = run.len() as u32;
     }
 
-    let expected_num_clusters = CLUSTERS_PER_BATCH * num_blocks.div_ceil(HISTOGRAMS_PER_BATCH);
-    arena.all_histograms.reserve(expected_num_clusters);
-    arena.cluster_size.reserve(expected_num_clusters);
+    let expected_num_clusters =
+        CLUSTERS_PER_BATCH * crate::checked::div_ceil(num_blocks, HISTOGRAMS_PER_BATCH);
+    crate::checked::reserve(&mut arena.all_histograms, expected_num_clusters);
+    crate::checked::reserve(&mut arena.cluster_size, expected_num_clusters);
 
     let mut num_clusters = 0usize;
     let mut pos = 0usize;
@@ -739,7 +742,7 @@ fn split_byte_vector<const N: usize>(
     // `find_blocks` writes every id, cost, insertion cost and switch bit it
     // reads, and `remap_block_ids` every new id, so a buffer kept from an
     // earlier block needs sizing, not clearing.
-    let bitmaplen = num_histograms.div_ceil(8);
+    let bitmaplen = crate::checked::div_ceil(num_histograms, 8);
     arena.block_ids.resize(length, 0);
     arena
         .insert_cost
@@ -887,6 +890,10 @@ impl BlockSplitter {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
 

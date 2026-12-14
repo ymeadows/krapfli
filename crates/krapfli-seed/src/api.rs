@@ -278,7 +278,7 @@ pub fn compress(input: &[u8], params: &Params) -> Result<Vec<u8>, Error> {
         full: false,
         pending: false,
     };
-    for chunk in input.chunks(INPUT_CHUNK) {
+    for chunk in crate::checked::chunks(input, INPUT_CHUNK) {
         let mut remaining = chunk;
         while !remaining.is_empty() {
             remaining = driver.call(remaining)?;

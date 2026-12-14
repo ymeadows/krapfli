@@ -181,9 +181,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             // buffer is carried over; the rest is freed first.
             self.storage.truncate(self.output_len);
             self.storage.shrink_to_fit();
-            let mut fresh = vec![0u8; reserve];
+            let mut fresh = crate::checked::filled(0u8, reserve);
             if let Some(target) = fresh.get_mut(..self.storage.len()) {
-                target.copy_from_slice(&self.storage);
+                crate::checked::copy(target, &self.storage);
             }
             self.storage = fresh;
         }
@@ -287,8 +287,8 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let needed = self.commands.len() + span.bytes as usize / 2 + 1;
         if self.commands.capacity() < needed {
             // Exactly the reference's size: `reserve` would double instead.
-            self.commands
-                .reserve_exact(needed + span.bytes as usize / 4 + 16 - self.commands.len());
+            let additional = needed + span.bytes as usize / 4 + 16 - self.commands.len();
+            crate::checked::reserve_exact(&mut self.commands, additional);
         }
 
         self.prepare_matcher(span.position as usize, span.bytes as usize, is_last);
@@ -578,7 +578,7 @@ fn should_compress(
     }
     let mut literal_histo = HistogramLiteral::default();
     let bit_cost_threshold = bytes as f64 * MIN_ENTROPY / f64::from(SAMPLE_RATE);
-    let samples = bytes.div_ceil(SAMPLE_RATE as usize);
+    let samples = crate::checked::div_ceil(bytes, SAMPLE_RATE as usize);
     let mut pos = last_flush_pos as u32;
     for _ in 0..samples {
         literal_histo.add(usize::from(

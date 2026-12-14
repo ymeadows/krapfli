@@ -12,7 +12,10 @@ use alloc::boxed::Box;
 /// Allocates a fixed-size table filled with `initial`.
 #[inline(always)]
 pub(crate) fn fixed_table<T: Copy, const N: usize>(initial: T) -> Box<[T; N]> {
-    let Ok(table) = vec![initial; N].into_boxed_slice().try_into() else {
+    let Ok(table) = crate::checked::filled(initial, N)
+        .into_boxed_slice()
+        .try_into()
+    else {
         unreachable!("table was created with exactly N entries");
     };
     table

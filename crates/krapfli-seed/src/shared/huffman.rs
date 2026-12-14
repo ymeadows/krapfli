@@ -168,7 +168,11 @@ const fn count_bucket(count: u32) -> usize {
     if (count as usize) < EXACT_COUNT_BUCKETS {
         count as usize
     } else {
-        EXACT_COUNT_BUCKETS + (count.ilog2() - EXACT_COUNT_BUCKETS.trailing_zeros()) as usize
+        let log2 = match count.checked_ilog2() {
+            Some(log2) => log2,
+            None => 0,
+        };
+        EXACT_COUNT_BUCKETS + (log2 - EXACT_COUNT_BUCKETS.trailing_zeros()) as usize
     }
 }
 
@@ -195,7 +199,10 @@ fn sort_leaves<'a>(
     super::scan::for_each_nonzero_u32(&data[..length], |_, count| {
         rank[count_bucket(count.max(count_limit))] += 1;
     });
-    let n = rank.iter().map(|&size| usize::from(size)).sum();
+    let n = rank
+        .iter()
+        .map(|&size| usize::from(size))
+        .fold(0, usize::saturating_add);
     let tree = nodes_for(tree, n);
 
     if n < INSERTION_SORT_LIMIT {
@@ -592,8 +599,11 @@ fn store_simple_code(
     w.write(2, (count - 1) as u64);
     for i in 0..count {
         for j in (i + 1)..count {
-            if depth[symbols[j]] < depth[symbols[i]] {
-                symbols.swap(i, j);
+            if depth[symbols[j]] < depth[symbols[i]]
+                && let Some((head, tail)) = symbols.split_at_mut_checked(j)
+                && let (Some(left), Some(right)) = (head.get_mut(i), tail.first_mut())
+            {
+                core::mem::swap(left, right);
             }
         }
     }
@@ -664,6 +674,10 @@ pub(crate) fn build_and_store_huffman_tree(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
 

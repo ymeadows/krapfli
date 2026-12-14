@@ -105,7 +105,8 @@ impl RingBuffer {
         let len = HEAD_ROOM + buflen + SLACK_FOR_EIGHT_BYTE_HASHING;
         // Exactly the reference's size: `resize` alone would round a growing
         // prefix up to twice its capacity, a whole window more than C holds.
-        self.data.reserve_exact(len.saturating_sub(self.data.len()));
+        let additional = len.saturating_sub(self.data.len());
+        crate::checked::reserve_exact(&mut self.data, additional);
         self.data.resize(len, 0);
         self.cur_size = buflen;
         // The two head bytes and the margin are zero, exactly as the reference
@@ -141,7 +142,8 @@ impl RingBuffer {
         if self.data.capacity() < needed {
             let full = HEAD_ROOM + self.total_size + SLACK_FOR_EIGHT_BYTE_HASHING;
             let target = needed.max(self.data.capacity() * 2).min(full).max(needed);
-            self.data.reserve_exact(target - self.data.len());
+            let additional = target - self.data.len();
+            crate::checked::reserve_exact(&mut self.data, additional);
         }
         self.data.resize(start, 0);
         self.data.extend_from_slice(bytes);
@@ -171,7 +173,7 @@ impl RingBuffer {
         if let Some(target) = self.data.get_mut(start..start + count)
             && let Some(source) = bytes.get(..count)
         {
-            target.copy_from_slice(source);
+            crate::checked::copy(target, source);
         }
     }
 
@@ -203,7 +205,8 @@ impl RingBuffer {
             // Replay the tail copies deferred while storing only a prefix.
             // A short first write left this range untouched in the reference.
             if self.tail_start < mirrored_end {
-                self.data.copy_within(
+                crate::checked::copy_within(
+                    &mut self.data,
                     HEAD_ROOM + self.tail_start..HEAD_ROOM + mirrored_end,
                     HEAD_ROOM + self.size + self.tail_start,
                 );
@@ -215,7 +218,7 @@ impl RingBuffer {
         if masked_pos + bytes.len() <= self.size {
             let start = HEAD_ROOM + masked_pos;
             if let Some(target) = self.data.get_mut(start..start + bytes.len()) {
-                target.copy_from_slice(bytes);
+                crate::checked::copy(target, bytes);
             }
         } else {
             let head = (self.total_size - masked_pos).min(bytes.len());
@@ -223,13 +226,13 @@ impl RingBuffer {
             if let Some(target) = self.data.get_mut(start..start + head)
                 && let Some(source) = bytes.get(..head)
             {
-                target.copy_from_slice(source);
+                crate::checked::copy(target, source);
             }
             let wrapped = self.size - masked_pos;
             if let Some(source) = bytes.get(wrapped..) {
                 let count = source.len();
                 if let Some(target) = self.data.get_mut(HEAD_ROOM..HEAD_ROOM + count) {
-                    target.copy_from_slice(source);
+                    crate::checked::copy(target, source);
                 }
             }
         }
