@@ -24,6 +24,7 @@ use super::{
     BUILTIN_OFFSETS_BY_LENGTH, BUILTIN_SIZE_BITS_BY_LENGTH, BUILTIN_WORDS, CUTOFF_TRANSFORMS,
     MAX_STATIC_DICTIONARY_MATCH_LEN, common_prefix_len,
 };
+use crate::cast::{low_u32, u32_to_usize, u64_low_usize, usize_low_u32};
 use crate::shared::constants::HASH_MUL32;
 use crate::simd::Simd;
 #[cfg(test)]
@@ -90,7 +91,7 @@ fn hash15(data: &[u8]) -> usize {
         Some(chunk) => u32::from_le_bytes(*chunk),
         None => 0,
     };
-    (word.wrapping_mul(HASH_MUL32) >> (32 - 15)) as usize
+    u32_to_usize(word.wrapping_mul(HASH_MUL32) >> (32 - 15))
 }
 
 /// Returns the head entry of `data`'s bucket, or `None` when it is empty.
@@ -106,7 +107,7 @@ fn bucket_head(data: &[u8]) -> Option<usize> {
 /// Returns where word `idx` among those of length `len` starts.
 #[inline]
 fn word_offset(len: usize, idx: usize) -> Option<usize> {
-    Some(*BUILTIN_OFFSETS_BY_LENGTH.get(len)? as usize + len * idx)
+    Some(u32_to_usize(*BUILTIN_OFFSETS_BY_LENGTH.get(len)?) + len * idx)
 }
 
 /// Returns the bytes of word `idx` among those of length `len`.
@@ -175,7 +176,7 @@ const fn equal_bytes(a: u64, b: u64) -> u32 {
     // Bit 7 set exactly where the byte of `diff` is nonzero.
     let nonzero = ((diff & !HIGH).wrapping_add(!HIGH) | diff) & HIGH;
     let differing = nonzero.wrapping_mul(0x0002_0408_1020_4081) >> 56;
-    (!differing & 0xFF) as u32
+    low_u32(!differing & 0xFF)
 }
 
 /// Returns how many words of length `len` the dictionary holds.
@@ -194,7 +195,8 @@ fn words_of_length(len: usize) -> usize {
 /// ones, the smaller code.
 #[inline]
 fn add_match(distance: usize, len: usize, len_code: usize, matches: &mut [u32]) {
-    let packed = ((distance as u32) << 5) + len_code as u32;
+    // As C's `(uint32_t)distance`; dictionary distances fit u32.
+    let packed = (usize_low_u32(distance) << 5) + usize_low_u32(len_code);
     if let Some(slot) = matches.get_mut(len) {
         *slot = (*slot).min(packed);
     }
@@ -212,7 +214,7 @@ fn dict_match_length<S: Simd>(simd: S, data: &[u8], id: usize, len: usize, maxle
     if let Some(lanes) =
         word_offset(len, id).and_then(|offset| agreeing_lanes(simd, offset, data, Case::Identity))
     {
-        return (lanes.trailing_ones() as usize).min(limit);
+        return u32_to_usize(lanes.trailing_ones()).min(limit);
     }
     common_prefix_len(word, data, limit)
 }
@@ -239,7 +241,7 @@ fn is_match<S: Simd>(simd: S, w: DictWord, data: &[u8], max_length: usize) -> bo
     {
         // The first-letter transform also needs that letter to be lowercase:
         // anything else is left as it is and cannot match its own case flip.
-        return lanes.trailing_ones() as usize >= w.len
+        return u32_to_usize(lanes.trailing_ones()) >= w.len
             && (case != Case::UppercaseFirst || dict.first().is_some_and(u8::is_ascii_lowercase));
     }
     match case {
@@ -338,7 +340,8 @@ fn plain_and_uppercase<S: Simd>(
             let maxlen = matchlen.min(l.saturating_sub(2));
             for len in minlen..=maxlen {
                 let cut = l - len;
-                let transform_id = (cut << 2) + ((CUTOFF_TRANSFORMS >> (cut * 6)) & 0x3F) as usize;
+                let transform_id =
+                    (cut << 2) + u64_low_usize((CUTOFF_TRANSFORMS >> (cut * 6)) & 0x3F);
                 add_match(id + transform_id * n, len, l, matches);
                 found = true;
             }

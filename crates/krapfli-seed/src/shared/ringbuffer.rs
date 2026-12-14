@@ -12,6 +12,7 @@
 //! first tail byte until a lap writes over it. Reproducing the same filler is
 //! what makes the encoder deterministic on data it never actually copied.
 
+use crate::cast::{low_u32, u32_to_usize, usize_low_u32};
 use alloc::vec::Vec;
 
 /// Bytes of margin past the window, so eight-byte loads always have data.
@@ -125,7 +126,7 @@ impl RingBuffer {
     /// are appended rather than copied over a zero-filled extension, so each
     /// byte of the window is written once instead of twice.
     fn append_prefix(&mut self, bytes: &[u8], end: usize) {
-        let start = HEAD_ROOM + self.pos as usize;
+        let start = HEAD_ROOM + u32_to_usize(self.pos);
         // The margin of the previous write is overwritten by the new bytes.
         self.data.truncate(start);
         // One growth for all three appends below, and for the rest of the
@@ -164,7 +165,7 @@ impl RingBuffer {
 
     /// Copies the head of `bytes` into the tail mirror (`RingBufferWriteTail`).
     fn write_tail(&mut self, bytes: &[u8]) {
-        let masked_pos = (self.pos as usize) & self.mask;
+        let masked_pos = u32_to_usize(self.pos) & self.mask;
         if masked_pos >= self.tail_size {
             return;
         }
@@ -179,7 +180,7 @@ impl RingBuffer {
 
     /// Appends `bytes` to the window (`RingBufferWrite`).
     pub(crate) fn write(&mut self, bytes: &[u8]) {
-        let end = self.pos as usize + bytes.len();
+        let end = u32_to_usize(self.pos) + bytes.len();
         if self.cur_size < self.total_size && end < self.size.saturating_sub(8) {
             // Before the first wrap, only the written prefix and its seven
             // lookahead bytes can be read. Keep the logical mask unchanged.
@@ -193,11 +194,12 @@ impl RingBuffer {
                 };
             }
             self.append_prefix(bytes, end);
-            self.pos = end as u32;
+            // Below the ring size, as C's `(uint32_t)` assumes.
+            self.pos = usize_low_u32(end);
             return;
         }
         if self.cur_size < self.total_size {
-            let mirrored_end = (self.pos as usize).min(self.tail_size);
+            let mirrored_end = u32_to_usize(self.pos).min(self.tail_size);
             self.init_buffer(self.total_size);
             self.set(self.size - 2, 0);
             self.set(self.size - 1, 0);
@@ -213,7 +215,7 @@ impl RingBuffer {
             }
         }
 
-        let masked_pos = (self.pos as usize) & self.mask;
+        let masked_pos = u32_to_usize(self.pos) & self.mask;
         self.write_tail(bytes);
         if masked_pos + bytes.len() <= self.size {
             let start = HEAD_ROOM + masked_pos;
@@ -247,7 +249,7 @@ impl RingBuffer {
         if let Some(byte) = self.data.get_mut(1) {
             *byte = last;
         }
-        self.pos = (self.pos & pos_mask) + ((bytes.len() as u32) & pos_mask);
+        self.pos = (self.pos & pos_mask) + (usize_low_u32(bytes.len()) & pos_mask);
         if not_first_lap {
             self.pos |= 1u32 << 31;
         }
@@ -258,10 +260,10 @@ impl RingBuffer {
     /// Hashing loads whole words, so without this the hash of the last few
     /// positions would depend on memory the encoder never wrote.
     pub(crate) fn clear_margin(&mut self) {
-        if self.pos as usize > self.mask {
+        if u32_to_usize(self.pos) > self.mask {
             return;
         }
-        let start = HEAD_ROOM + self.pos as usize;
+        let start = HEAD_ROOM + u32_to_usize(self.pos);
         let end = (start + SLACK_FOR_EIGHT_BYTE_HASHING).min(self.data.len());
         if let Some(target) = self.data.get_mut(start..end) {
             target.fill(0);
@@ -275,10 +277,11 @@ impl RingBuffer {
 /// that positions alternate between two gibibyte-wide halves so that the
 /// "already lapped" property survives the truncation.
 pub(crate) const fn wrap_position(position: u64) -> u32 {
-    let result = position as u32;
+    // Truncation to the low 32 bits is the intended wrap.
+    let result = low_u32(position);
     let gb = position >> 30;
     if gb > 2 {
-        (result & ((1u32 << 30) - 1)) | ((((gb - 1) & 1) as u32 + 1) << 30)
+        (result & ((1u32 << 30) - 1)) | ((low_u32((gb - 1) & 1) + 1) << 30)
     } else {
         result
     }

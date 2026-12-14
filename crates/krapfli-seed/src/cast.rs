@@ -66,6 +66,10 @@ widen!(
     u8_to_u32: u8 => u32
 );
 widen!(
+    /// Widens a `u8` to `usize`.
+    u8_to_usize: u8 => usize
+);
+widen!(
     /// Widens a `u16` to `u32`.
     u16_to_u32: u16 => u32
 );
