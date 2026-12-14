@@ -23,7 +23,6 @@ mod encoder;
 mod error;
 mod internal;
 mod session;
-mod shared;
 
 pub(crate) use crate::Backend;
 pub(crate) use config::{

@@ -255,6 +255,10 @@ pub(crate) fn optimize_huffman_counts_for_rle(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
     use alloc::vec;

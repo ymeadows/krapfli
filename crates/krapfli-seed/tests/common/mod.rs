@@ -7,6 +7,10 @@
     dead_code,
     reason = "each test binary or example uses a subset of these helpers"
 )]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 use std::path::PathBuf;
 
@@ -41,7 +45,7 @@ impl Config {
         }
     }
 
-    pub(crate) fn label(&self) -> String {
+    pub(crate) fn label(self) -> String {
         let mode = match self.mode {
             krapfli_seed::Mode::Generic => "generic",
             krapfli_seed::Mode::Text => "text",
@@ -54,7 +58,7 @@ impl Config {
         )
     }
 
-    pub(crate) fn seed(&self, len: usize) -> krapfli_seed::Params {
+    pub(crate) fn seed(self, len: usize) -> krapfli_seed::Params {
         krapfli_seed::Params {
             quality: self.quality,
             lgwin: self.lgwin,
@@ -65,7 +69,7 @@ impl Config {
         }
     }
 
-    pub(crate) fn cref(&self, len: usize) -> krapfli_cref::Params {
+    pub(crate) fn cref(self, len: usize) -> krapfli_cref::Params {
         krapfli_cref::Params {
             quality: self.quality,
             lgwin: self.lgwin,
@@ -82,7 +86,7 @@ impl Config {
 
     /// The stock command line's hint: the length, at most 1 GiB, none when
     /// empty (krapfli-cli `seeds::stock_size_hint`).
-    fn size_hint(&self, len: usize) -> Option<u64> {
+    fn size_hint(self, len: usize) -> Option<u64> {
         let len = u64::try_from(len).unwrap_or(u64::MAX);
         (self.hint && len > 0).then_some(len.min(1 << 30))
     }
@@ -183,7 +187,7 @@ pub(crate) fn extended_configs(len: usize) -> Vec<Config> {
 
 /// Compresses `data` with both encoders; `Err` describes the first
 /// difference.
-pub(crate) fn compare(data: &[u8], config: &Config) -> Result<usize, String> {
+pub(crate) fn compare(data: &[u8], config: Config) -> Result<usize, String> {
     let rust = krapfli_seed::compress(data, &config.seed(data.len()))
         .map_err(|e| format!("krapfli-seed failed: {e}"))?;
     let c = krapfli_cref::compress(data, &config.cref(data.len()))

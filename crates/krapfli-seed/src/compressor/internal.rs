@@ -12,7 +12,6 @@
 //! therefore without moving the bitstream.
 
 use super::config::BlockBits;
-use super::shared::SharedBrotliError;
 
 /// Every knob the encoder exposes, resolved per compression call.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -89,12 +88,12 @@ impl DistanceCodes {
     };
 
     /// Returns the number of postfix bits.
-    pub(crate) const fn postfix_bits(&self) -> u32 {
+    pub(crate) const fn postfix_bits(self) -> u32 {
         self.postfix_bits
     }
 
     /// Returns the number of direct distance codes.
-    pub(crate) const fn direct_codes(&self) -> u32 {
+    pub(crate) const fn direct_codes(self) -> u32 {
         self.direct_codes
     }
 
@@ -147,6 +146,12 @@ enum WindowKind {
     /// An RFC 7932 window: `10..=24` bits, the ordinary stream header.
     Standard(u8),
     /// An RFC 9841 Large Window: `10..=62` bits, the fourteen-bit header.
+    /// krapfli-seed never builds one; the variant keeps the large-window
+    /// arithmetic of the adopted code comparable with mbrotli.
+    #[allow(
+        dead_code,
+        reason = "adopted from mbrotli; krapfli never asks for a large window"
+    )]
     Large(u8),
 }
 
@@ -160,9 +165,6 @@ impl WindowBits {
     /// Largest base-2 logarithm the RFC 7932 header allows.
     const MAX_STANDARD_BITS: u8 = 24;
 
-    /// Largest base-2 logarithm the RFC 9841 Large Window header allows.
-    const MAX_LARGE_BITS: u8 = 62;
-
     /// Creates an ordinary RFC 7932 window from its base-2 logarithm.
     ///
     /// # Errors
@@ -175,24 +177,6 @@ impl WindowBits {
             return Err(WindowOutOfRange);
         }
         Ok(Self(WindowKind::Standard(bits)))
-    }
-
-    /// Creates an RFC 9841 Large Window from its base-2 logarithm.
-    ///
-    /// Selecting this is always explicit, including for a size an ordinary
-    /// window could have expressed: it changes the stream header and the
-    /// distance alphabet, so it is never inferred from the size, the input, the
-    /// quality or the target.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ParseWindowBitsError::LowerBound`] below ten and
-    /// [`ParseWindowBitsError::LargeUpperBound`] above sixty-two.
-    pub(crate) const fn large(bits: u8) -> Result<Self, WindowOutOfRange> {
-        if bits < Self::MIN_BITS || bits > Self::MAX_LARGE_BITS {
-            return Err(WindowOutOfRange);
-        }
-        Ok(Self(WindowKind::Large(bits)))
     }
 
     /// Returns the base-2 logarithm of the window size.
@@ -271,15 +255,13 @@ impl From<QualityLevel> for usize {
 }
 
 /// Error returned by the compression entry points.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 #[allow(
     dead_code,
     reason = "adopted from mbrotli; some variants serve configurations krapfli-seed never builds"
 )]
 pub(crate) enum BrotliCompressError {
-    /// The inner reader or writer of a streaming adapter failed.
-    IOError(std::io::Error),
     /// The requested quality has no implementation yet.
     UnsupportedQuality(usize),
     /// The caller-provided output buffer cannot hold the stream.
@@ -288,58 +270,7 @@ pub(crate) enum BrotliCompressError {
     BufferOverflow,
     /// The compressed-size bound does not fit in a `usize`.
     BoundOverflow,
-    /// An RFC 9841 shared-Brotli feature reported a failure.
-    Shared(SharedBrotliError),
 }
 
 /// Result alias used throughout the compressor API.
 pub(crate) type BrotliResult<T> = Result<T, BrotliCompressError>;
-
-impl core::fmt::Display for WindowOutOfRange {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str("the window size is outside the range its header can express")
-    }
-}
-
-impl core::error::Error for WindowOutOfRange {}
-
-impl core::fmt::Display for BrotliCompressError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::IOError(inner) => write!(f, "IO error: {inner}"),
-            Self::UnsupportedQuality(inner) => {
-                write!(f, "Quality level {inner} is not implemented")
-            }
-            Self::OutputTooSmall => {
-                f.write_str("The output buffer is too small for the compressed stream")
-            }
-            Self::BufferOverflow => f.write_str("The encoder output buffer overflowed"),
-            Self::BoundOverflow => {
-                f.write_str("The compressed-size bound overflows the address space")
-            }
-            Self::Shared(inner) => core::fmt::Display::fmt(inner, f),
-        }
-    }
-}
-
-impl core::error::Error for BrotliCompressError {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        match self {
-            Self::IOError(inner) => Some(inner),
-            Self::Shared(inner) => core::error::Error::source(inner),
-            _ => None,
-        }
-    }
-}
-
-impl From<std::io::Error> for BrotliCompressError {
-    fn from(inner: std::io::Error) -> Self {
-        Self::IOError(inner)
-    }
-}
-
-impl From<SharedBrotliError> for BrotliCompressError {
-    fn from(inner: SharedBrotliError) -> Self {
-        Self::Shared(inner)
-    }
-}

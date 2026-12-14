@@ -89,7 +89,7 @@ impl Default for LiteralCostArena {
     /// Returns zeroed histograms, an empty block copy and no logarithm tail.
     fn default() -> Self {
         Self {
-            histogram: vec![0u32; UTF8_POSITIONS * 256],
+            histogram: crate::checked::filled(0u32, UTF8_POSITIONS * 256),
             block: Vec::new(),
             log2_tail: None,
         }
@@ -348,6 +348,10 @@ fn estimate_binary(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, co
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
     use crate::shared::fast_log::fast_log2;

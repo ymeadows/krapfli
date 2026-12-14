@@ -1,23 +1,16 @@
 // SPDX-License-Identifier: MIT
 //! Shared window descriptions and validated configuration errors.
 
-use crate::compressor::Quality;
-
 /// Which header a [`Window`] is written with.
 ///
 /// The two are separate syntaxes for the same idea, and a stream carries one or
 /// the other. They overlap in size on purpose: a Large Window is asked for by
 /// name, never reached by widening a number.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-#[allow(
-    dead_code,
-    reason = "adopted from mbrotli; some variants serve configurations krapfli-seed never builds"
-)]
 pub(crate) enum WindowEncoding {
-    /// The RFC 7932 header, which expresses `10..=24` bits.
+    /// The RFC 7932 header, which expresses `10..=24` bits. (mbrotli also
+    /// writes the RFC 9841 Large Window header, which krapfli never uses.)
     Standard,
-    /// The RFC 9841 Large Window header, which expresses `10..=62` bits.
-    Large,
 }
 
 /// The sliding window: how wide it is, and which header declares it.
@@ -139,16 +132,6 @@ pub(crate) enum ConfigError {
         /// The number of direct codes that was asked for.
         direct_codes: u16,
     },
-    /// A Large Window at a quality whose distance model cannot carry one.
-    ///
-    /// Qualities zero, one and two may write distances through a code built for
-    /// the RFC 7932 alphabet. The reference silently drops the request; this
-    /// crate refuses it, because a stream that quietly stopped being a Large
-    /// Window stream is invisible until a decoder disagrees.
-    LargeWindowUnsupportedForQuality {
-        /// The quality that was asked for.
-        quality: Quality,
-    },
 }
 
 impl core::fmt::Display for ConfigError {
@@ -186,9 +169,6 @@ impl core::fmt::Display for ConfigError {
                 "{direct_codes} direct distance codes is not a whole number of \
          1 << {postfix_bits} groups the header can hold"
             ),
-            Self::LargeWindowUnsupportedForQuality { quality } => {
-                write!(f, "quality {} cannot carry a large window", quality.get())
-            }
         }
     }
 }

@@ -138,9 +138,7 @@ impl ProbeSite<'_> {
             let fourth = self.byte(remembered[3], best_len, continuation);
             (u64::from(second) << 24 | u64::from(fourth) << 56, 0)
         };
-        let mut bytes = [0u8; 16];
-        bytes[..8].copy_from_slice(&low.to_le_bytes());
-        bytes[8..].copy_from_slice(&high.to_le_bytes());
+        let bytes = (u128::from(high) << 64 | u128::from(low)).to_le_bytes();
         let lanes = u8x16::load_array(simd, bytes)
             .simd_eq(u8x16::splat(simd, continuation))
             .to_bitmask() as u16
@@ -281,7 +279,7 @@ mod tests {
             rng
         };
         // Few byte values, so continuation bytes agree often.
-        let ring: Vec<u8> = (0..256).map(|_| (next() % 3) as u8).collect();
+        let window: Vec<u8> = (0..256).map(|_| (next() % 3) as u8).collect();
         let around =
             |anchor: i64, next: &mut dyn FnMut() -> u64| (anchor + (next() % 13) as i64 - 6) as i32;
         let rounds = if cfg!(miri) { 150 } else { 20_000 };
@@ -296,7 +294,7 @@ mod tests {
                 let cur_ix = (next() % 600) as usize;
                 let max_distance = cur_ix.min((next() % 200) as usize);
                 let site = ProbeSite {
-                    window: &ring[..len],
+                    window: &window[..len],
                     cur_ix,
                     mask: 255,
                     max_distance,

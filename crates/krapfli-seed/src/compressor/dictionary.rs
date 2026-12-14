@@ -16,9 +16,3 @@ impl PreparedDictionary {
         match *self {}
     }
 }
-
-impl AsRef<Self> for PreparedDictionary {
-    fn as_ref(&self) -> &Self {
-        self
-    }
-}

@@ -13,7 +13,6 @@
 //! above relies on: it walks the matches expecting each to be longer than the
 //! last.
 
-use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
 
@@ -107,13 +106,13 @@ impl BackwardMatch {
 
     /// Returns how many bytes this match copies (`BackwardMatchLength`).
     #[inline(always)]
-    pub(crate) const fn length(&self) -> usize {
+    pub(crate) const fn length(self) -> usize {
         (self.length_and_code >> 5) as usize
     }
 
     /// Returns the length the decoder reconstructs (`BackwardMatchLengthCode`).
     #[inline(always)]
-    pub(crate) const fn length_code(&self) -> usize {
+    pub(crate) const fn length_code(self) -> usize {
         let code = self.length_and_code & 31;
         if code != 0 {
             code as usize
@@ -302,7 +301,7 @@ impl BinaryTreeMatcher {
             // reset to `invalid_pos`, and a node no chain reaches is never
             // read.
             drop(mem::take(&mut self.forest));
-            self.forest = vec![0u32; needed];
+            self.forest = crate::checked::filled(0u32, needed);
         }
     }
 
@@ -621,6 +620,10 @@ impl BinaryTreeMatcher {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
     use crate::simd::{Scalar as Level, dispatch};
@@ -834,7 +837,7 @@ mod tests {
             // claiming a match it does not have. It may legitimately report
             // *more*, because the short backward scan also reaches positions
             // the range store never kept.
-            let found = out.last().map_or(0, BackwardMatch::length);
+            let found = out.last().copied().map_or(0, BackwardMatch::length);
             assert!(
                 found >= expected,
                 "position {position}: found {found}, brute force {expected}"

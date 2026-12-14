@@ -104,49 +104,12 @@ impl EncodeError {
             // read one is refused before the encoder is asked, and every
             // quality has an encoder. None of the three can be reached from a
             // validated configuration.
-            BrotliCompressError::Shared(_) | BrotliCompressError::UnsupportedQuality(_) => {
-                Self::InternalInvariant {
-                    detail: "a validated configuration reached an encoder that refused it",
-                }
-            }
+            BrotliCompressError::UnsupportedQuality(_) => Self::InternalInvariant {
+                detail: "a validated configuration reached an encoder that refused it",
+            },
             BrotliCompressError::BufferOverflow => Self::InternalInvariant {
                 detail: "the encoder's scratch buffer was too small",
             },
-            // The encoders perform no I/O; the variant exists for the low-level
-            // error type alone.
-            BrotliCompressError::IOError(_) => Self::InternalInvariant {
-                detail: "an encoder reported an I/O failure it cannot perform",
-            },
-        }
-    }
-}
-
-impl From<EncodeError> for std::io::Error {
-    /// Carries an encoding failure through a [`std::io`] adapter.
-    ///
-    /// A short destination becomes [`std::io::ErrorKind::WriteZero`] and an
-    /// allocation failure [`std::io::ErrorKind::OutOfMemory`], so a caller can
-    /// tell the two apart without downcasting; everything else keeps the
-    /// original error as its source.
-    fn from(value: EncodeError) -> Self {
-        Self::new(value.io_kind(), value)
-    }
-}
-
-impl EncodeError {
-    /// The [`std::io::ErrorKind`] this failure carries through an adapter.
-    ///
-    /// Never `Interrupted` or `WouldBlock`: `std::io` retries those, and no
-    /// encoder failure goes away by being repeated.
-    pub(crate) const fn io_kind(&self) -> std::io::ErrorKind {
-        match self {
-            Self::OutputTooSmall { .. } => std::io::ErrorKind::WriteZero,
-            Self::AllocationFailed { .. } => std::io::ErrorKind::OutOfMemory,
-            Self::UnsupportedStreamOffset { .. }
-            | Self::StreamPositionOverflow { .. }
-            | Self::DictionaryUnsupportedForQuality { .. } => std::io::ErrorKind::InvalidInput,
-            Self::AbandonedSession | Self::InvalidState { .. } => std::io::ErrorKind::InvalidData,
-            Self::Bound(_) | Self::InternalInvariant { .. } => std::io::ErrorKind::Other,
         }
     }
 }
@@ -209,7 +172,6 @@ impl From<SizeOverflow> for EncodeError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compressor::shared::SharedBrotliError;
     use ::core::error::Error as _;
     use alloc::string::ToString;
 
@@ -225,8 +187,6 @@ mod tests {
         for error in [
             BrotliCompressError::BufferOverflow,
             BrotliCompressError::UnsupportedQuality(5),
-            BrotliCompressError::Shared(SharedBrotliError::UnsupportedLargeWindow { quality: 0 }),
-            BrotliCompressError::IOError(std::io::Error::other("nowhere")),
         ] {
             assert!(matches!(
                 EncodeError::from_core(error, 0),

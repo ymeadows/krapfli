@@ -3,7 +3,7 @@
 
 use alloc::vec::Vec;
 
-use super::config::{ConfigError, EncoderConfig};
+use super::config::EncoderConfig;
 use super::core::driver::{EncoderCache, quality_reads_a_prefix};
 use super::dictionary::PreparedDictionary;
 use super::error::EncodeError;
@@ -30,7 +30,6 @@ use super::session::{EncoderSession, StreamConfig};
 ///
 /// Repeated compression into a reused destination, which is the shape the whole
 /// type is built around:
-#[derive(Debug)]
 pub(crate) struct Compressor {
     /// The host-validated backend, resolved once.
     backend: super::Backend,
@@ -53,27 +52,19 @@ pub(crate) struct Compressor {
 impl Compressor {
     /// Creates a compressor for `config`.
     ///
-    /// Validates the whole configuration, resolves the instruction set once,
-    /// and creates an empty workspace. Nothing large is allocated: the match
-    /// finder and the window are built when the first operation shows how much
-    /// input there is.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ConfigError`] for a combination that is individually legal but
-    /// jointly meaningless — today, a Large Window at quality zero, one or two,
-    /// whose distance model cannot carry one.
-    #[inline]
-    pub(crate) fn new(config: EncoderConfig) -> Result<Self, ConfigError> {
-        Self::builder(config).build()
-    }
-
-    /// Starts building a compressor whose retention policy is chosen too.
-    #[must_use]
-    pub(crate) const fn builder(config: EncoderConfig) -> CompressorBuilder {
-        CompressorBuilder {
+    /// Resolves the instruction set once and creates an empty workspace.
+    /// Nothing large is allocated: the match finder and the window are built
+    /// when the first operation shows how much input there is.
+    pub(crate) fn new(config: EncoderConfig) -> Self {
+        Self {
+            backend: super::Backend,
             config,
-            backend: None,
+            workspace: EncoderCache::default(),
+            staging: Vec::new(),
+            pending: Vec::new(),
+            pending_end: 0,
+            served: 0,
+            active: false,
         }
     }
 
@@ -94,7 +85,7 @@ impl Compressor {
         stream: StreamConfig,
     ) -> Result<EncoderSession<'_, 'static>, EncodeError> {
         let limit = self.begin(None, stream)?;
-        Ok(EncoderSession::new(self, None, limit, stream))
+        Ok(EncoderSession::new(self, None, limit))
     }
 
     /// Prepares the compressor for a new session and returns its block size.
@@ -115,7 +106,7 @@ impl Compressor {
             self.check_dictionary()?;
         }
 
-        let params = self.stream_params(stream, stream.input_size().hint())?;
+        let params = self.config.lower(Some(stream.input_size().hint()));
         let limit = match self.workspace.acquire(self.backend, &params, 0) {
             Ok(encoder) => encoder.block_size_limit(),
             Err(error) => {
@@ -130,49 +121,11 @@ impl Compressor {
         if self.staging.capacity() < limit {
             self.staging
                 .try_reserve(limit)
-                .map_err(|_| EncodeError::AllocationFailed { requested: limit })?;
+                .ok()
+                .ok_or(EncodeError::AllocationFailed { requested: limit })?;
         }
         self.active = true;
         Ok(limit)
-    }
-
-    /// Re-aims the active stream's encoder at the size hint C's
-    /// `UpdateSizeHint` infers for a stream of unknown length, with storage
-    /// sized for `expected_input` bytes (zero while the total is unknown).
-    ///
-    /// Runs before the stream first encodes any input.
-    ///
-    /// # Errors
-    ///
-    /// Returns what [`Self::begin`] would for the same stream, and
-    /// [`EncodeError::InternalInvariant`] when the session has no encoder.
-    pub(crate) fn resolve_size_hint(
-        &mut self,
-        stream: StreamConfig,
-        size_hint: usize,
-        expected_input: usize,
-    ) -> Result<(), EncodeError> {
-        let params = self.stream_params(stream, size_hint)?;
-        let backend = self.backend;
-        let Some(encoder) = self.workspace.encoder() else {
-            return Err(EncodeError::InternalInvariant {
-                detail: "a session outlived the encoder it was started with",
-            });
-        };
-        encoder
-            .retarget_size_hint(backend, &params, expected_input)
-            .map_err(|error| EncodeError::from_core(error, 0))
-    }
-
-    /// Lowers the configuration for `stream`, expecting `size_hint` bytes.
-    fn stream_params(
-        &self,
-        stream: StreamConfig,
-        size_hint: usize,
-    ) -> Result<super::internal::CompressParams, EncodeError> {
-        let params = self.config.lower(Some(size_hint));
-        let _ = stream;
-        Ok(params)
     }
 
     /// Refuses to start anything while an abandoned session is unaccounted for.
@@ -192,46 +145,6 @@ impl Compressor {
             quality: self.config.quality(),
         })
     }
-
-    /// Ends an operation. mbrotli applied its retention policy here; krapfli-seed
-    /// always keeps the encoder (mbrotli's default policy), so there is nothing to do.
-    #[allow(
-        clippy::unused_self,
-        reason = "kept as the end-of-operation hook the session calls"
-    )]
-    pub(crate) const fn finish_operation(&mut self) {}
-}
-
-/// Builds a [`Compressor`], choosing what it keeps and which backend it uses.
-#[derive(Debug)]
-pub(crate) struct CompressorBuilder {
-    /// The configuration the compressor will encode under.
-    config: EncoderConfig,
-    /// The backend to pin, when the caller chose one.
-    backend: Option<super::Backend>,
-}
-
-impl CompressorBuilder {
-    /// Validates the configuration and creates the compressor.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ConfigError`] for a configuration [`Compressor::new`] would
-    /// also refuse.
-    #[inline]
-    pub(crate) fn build(self) -> Result<Compressor, ConfigError> {
-        self.config.validate()?;
-        Ok(Compressor {
-            backend: self.backend.unwrap_or_default(),
-            config: self.config,
-            workspace: EncoderCache::default(),
-            staging: Vec::new(),
-            pending: Vec::new(),
-            pending_end: 0,
-            served: 0,
-            active: false,
-        })
-    }
 }
 
 #[cfg(test)]
@@ -240,7 +153,7 @@ mod tests {
     use crate::compressor::config::Quality;
 
     fn compressor(quality: Quality) -> Compressor {
-        Compressor::new(EncoderConfig::default().with_quality(quality)).expect("a legal config")
+        Compressor::new(EncoderConfig::default().with_quality(quality))
     }
 
     #[test]
@@ -260,5 +173,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_session_dropped_before_it_finishes_releases_its_encoder() {
+        let mut encoder = compressor(Quality::try_from(11).expect("legal"));
+        let session = encoder
+            .start(crate::compressor::StreamConfig::default())
+            .expect("a fresh compressor starts");
+        drop(session);
+        assert!(encoder.workspace.encoder().is_none());
+        assert!(!encoder.active);
     }
 }

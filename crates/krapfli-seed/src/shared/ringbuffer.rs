@@ -98,28 +98,16 @@ impl RingBuffer {
         self.cur_size != 0
     }
 
-    /// Restores the window to the state its constructor left it in.
-    ///
-    /// The bytes are left where they are rather than wiped. Nothing can read
-    /// them: a backward reference is bounded by the distance to the start of
-    /// the stream, so the next stream never looks further back than it has
-    /// written, and `write` re-establishes the head bytes, the tail mirror and
-    /// the sentinel while `clear_margin` re-zeroes the margin. Wiping a window
-    /// that can be mebibytes wide would cost more than the allocation reuse
-    /// saves.
-    pub(crate) fn reset(&mut self) {
-        self.cur_size = 0;
-        self.tail_start = 0;
-        self.pos = 0;
-    }
-
     /// Grows the backing storage to `buflen` bytes (`RingBufferInitBuffer`).
     fn init_buffer(&mut self, buflen: usize) {
-        // Previously initialized capacity remains usable after reset. History
-        // outside the written range is never a valid match; write establishes
+        // History outside the written range is never a valid match; write establishes
         // the sentinel/tail and clear_margin establishes the lookahead bytes.
-        self.data
-            .resize(HEAD_ROOM + buflen + SLACK_FOR_EIGHT_BYTE_HASHING, 0);
+        let len = HEAD_ROOM + buflen + SLACK_FOR_EIGHT_BYTE_HASHING;
+        // Exactly the reference's size: `resize` alone would round a growing
+        // prefix up to twice its capacity, a whole window more than C holds.
+        let additional = len.saturating_sub(self.data.len());
+        crate::checked::reserve_exact(&mut self.data, additional);
+        self.data.resize(len, 0);
         self.cur_size = buflen;
         // The two head bytes and the margin are zero, exactly as the reference
         // leaves them; `vec!` already provided that for a fresh allocation and
@@ -138,8 +126,7 @@ impl RingBuffer {
     /// byte of the window is written once instead of twice.
     fn append_prefix(&mut self, bytes: &[u8], end: usize) {
         let start = HEAD_ROOM + self.pos as usize;
-        // Capacity kept across a reset may still hold a longer stream; the
-        // margin of the previous write is overwritten by the new bytes.
+        // The margin of the previous write is overwritten by the new bytes.
         self.data.truncate(start);
         // One growth for all three appends below, and for the rest of the
         // expected stream: a stream that will fill the window materializes
@@ -149,8 +136,15 @@ impl RingBuffer {
         } else {
             self.expected_input.max(end)
         };
-        self.data
-            .reserve(HEAD_ROOM + expected + SLACK_FOR_EIGHT_BYTE_HASHING - self.data.len());
+        // The prefix grows by doubling, but never past the full layout (the
+        // reference allocates exactly that much once the stream outgrows it).
+        let needed = HEAD_ROOM + expected + SLACK_FOR_EIGHT_BYTE_HASHING;
+        if self.data.capacity() < needed {
+            let full = HEAD_ROOM + self.total_size + SLACK_FOR_EIGHT_BYTE_HASHING;
+            let target = needed.max(self.data.capacity() * 2).min(full).max(needed);
+            let additional = target - self.data.len();
+            crate::checked::reserve_exact(&mut self.data, additional);
+        }
         self.data.resize(start, 0);
         self.data.extend_from_slice(bytes);
         self.data
@@ -179,7 +173,7 @@ impl RingBuffer {
         if let Some(target) = self.data.get_mut(start..start + count)
             && let Some(source) = bytes.get(..count)
         {
-            target.copy_from_slice(source);
+            crate::checked::copy(target, source);
         }
     }
 
@@ -211,7 +205,8 @@ impl RingBuffer {
             // Replay the tail copies deferred while storing only a prefix.
             // A short first write left this range untouched in the reference.
             if self.tail_start < mirrored_end {
-                self.data.copy_within(
+                crate::checked::copy_within(
+                    &mut self.data,
                     HEAD_ROOM + self.tail_start..HEAD_ROOM + mirrored_end,
                     HEAD_ROOM + self.size + self.tail_start,
                 );
@@ -223,7 +218,7 @@ impl RingBuffer {
         if masked_pos + bytes.len() <= self.size {
             let start = HEAD_ROOM + masked_pos;
             if let Some(target) = self.data.get_mut(start..start + bytes.len()) {
-                target.copy_from_slice(bytes);
+                crate::checked::copy(target, bytes);
             }
         } else {
             let head = (self.total_size - masked_pos).min(bytes.len());
@@ -231,13 +226,13 @@ impl RingBuffer {
             if let Some(target) = self.data.get_mut(start..start + head)
                 && let Some(source) = bytes.get(..head)
             {
-                target.copy_from_slice(source);
+                crate::checked::copy(target, source);
             }
             let wrapped = self.size - masked_pos;
             if let Some(source) = bytes.get(wrapped..) {
                 let count = source.len();
                 if let Some(target) = self.data.get_mut(HEAD_ROOM..HEAD_ROOM + count) {
-                    target.copy_from_slice(source);
+                    crate::checked::copy(target, source);
                 }
             }
         }
@@ -350,11 +345,6 @@ mod tests {
             rb.write(&[9; 8]);
             assert_eq!(&rb.buffer()[..8], &[9; 8]);
             assert_eq!(&rb.buffer()[64..72], &[9; 8]);
-            rb.reset();
-            rb.write(&[5; 16]);
-            rb.clear_margin();
-            assert_eq!(&rb.buffer()[..16], &[5; 16]);
-            assert_eq!(&rb.buffer()[16..23], &[0; 7]);
         }
     }
 

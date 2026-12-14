@@ -203,15 +203,25 @@ impl Params {
         Ok(())
     }
 
-    /// Lowers the parameters to the adopted encoder's configuration.
+    /// Lowers validated parameters to the adopted encoder's configuration.
+    ///
+    /// Every conversion below repeats a range [`Params::validate`] has
+    /// already checked, so each failure reports that check's error.
     fn config(&self) -> Result<EncoderConfig, Error> {
-        let encoder = |e: &dyn fmt::Display| Error::Encoder(e.to_string());
-        let quality = Quality::try_from(self.quality).map_err(|e| encoder(&e))?;
-        let window = Window::standard(self.lgwin).map_err(|e| encoder(&e))?;
+        let quality = Quality::try_from(self.quality)
+            .ok()
+            .ok_or(Error::InvalidQuality(self.quality))?;
+        let window = Window::standard(self.lgwin)
+            .ok()
+            .ok_or(Error::InvalidLgwin(self.lgwin))?;
         let block_size = if self.lgblock == 0 {
             BlockSize::Auto
         } else {
-            BlockSize::Bits(BlockBits::try_from(self.lgblock).map_err(|e| encoder(&e))?)
+            BlockSize::Bits(
+                BlockBits::try_from(self.lgblock)
+                    .ok()
+                    .ok_or(Error::InvalidLgblock(self.lgblock))?,
+            )
         };
         let mode = match self.mode {
             Mode::Generic => CompressionMode::Generic,
@@ -221,12 +231,12 @@ impl Params {
         let distance = if self.npostfix.is_none() && self.ndirect.is_none() {
             DistanceParams::Auto
         } else {
-            let direct =
-                u16::try_from(self.ndirect.unwrap_or(0)).map_err(|_| Error::InvalidNdirect {
-                    ndirect: self.ndirect.unwrap_or(0),
-                    npostfix: self.npostfix.unwrap_or(0),
-                })?;
-            DistanceParams::explicit(self.npostfix.unwrap_or(0), direct).map_err(|e| encoder(&e))?
+            let ndirect = self.ndirect.unwrap_or(0);
+            let npostfix = self.npostfix.unwrap_or(0);
+            u16::try_from(ndirect)
+                .ok()
+                .and_then(|direct| DistanceParams::explicit(npostfix, direct).ok())
+                .ok_or(Error::InvalidNdirect { ndirect, npostfix })?
         };
         let literal_context = if self.disable_literal_context_modeling {
             LiteralContextMode::Disabled
@@ -255,11 +265,10 @@ impl Params {
 /// Returns an [`Error`] if `params` is invalid or the encoder fails.
 pub fn compress(input: &[u8], params: &Params) -> Result<Vec<u8>, Error> {
     params.validate()?;
-    let mut compressor =
-        Compressor::new(params.config()?).map_err(|e| Error::Encoder(e.to_string()))?;
+    let mut compressor = Compressor::new(params.config()?);
     let session = compressor
         .start(StreamConfig::default())
-        .map_err(|e| Error::Encoder(e.to_string()))?;
+        .map_err(encoder_error)?;
     let mut driver = Driver {
         block: session.block_limit().max(1),
         session,
@@ -269,7 +278,7 @@ pub fn compress(input: &[u8], params: &Params) -> Result<Vec<u8>, Error> {
         full: false,
         pending: false,
     };
-    for chunk in input.chunks(INPUT_CHUNK) {
+    for chunk in crate::checked::chunks(input, INPUT_CHUNK) {
         let mut remaining = chunk;
         while !remaining.is_empty() {
             remaining = driver.call(remaining)?;
@@ -278,6 +287,12 @@ pub fn compress(input: &[u8], params: &Params) -> Result<Vec<u8>, Error> {
         }
     }
     driver.finish()
+}
+
+/// Reports a failure of the adopted encoder, which validated parameters do
+/// not cause.
+fn encoder_error(error: impl fmt::Display) -> Error {
+    Error::Encoder(error.to_string())
 }
 
 /// Replays the call structure of `krapfli_cref::compress` on the Rust session.
@@ -344,7 +359,7 @@ impl Driver<'_, '_> {
             let progress = self
                 .session
                 .process(input, &mut self.buffer, Operation::Process)
-                .map_err(|e| Error::Encoder(e.to_string()))?;
+                .map_err(encoder_error)?;
             self.out.extend(self.buffer.iter().take(progress.produced));
             total += progress.produced;
             input = input.get(progress.consumed..).ok_or(Error::Stalled)?;
@@ -363,7 +378,7 @@ impl Driver<'_, '_> {
             let progress = self
                 .session
                 .process(&[], &mut self.buffer, Operation::Finish)
-                .map_err(|e| Error::Encoder(e.to_string()))?;
+                .map_err(encoder_error)?;
             self.out.extend(self.buffer.iter().take(progress.produced));
             if progress.status == EncoderStatus::Finished {
                 return Ok(self.out);
@@ -372,5 +387,19 @@ impl Driver<'_, '_> {
                 return Err(Error::Stalled);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encoder_failures_carry_the_encoder_message() {
+        assert_eq!(
+            encoder_error("no room"),
+            Error::Encoder("no room".to_owned())
+        );
+        assert_eq!(encoder_error("x").to_string(), "encoder: x");
     }
 }

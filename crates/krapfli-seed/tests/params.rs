@@ -2,6 +2,10 @@
 //! The parameters krapfli's seeds leave at their defaults (distance
 //! parameters, literal context modeling) still match the C encoder, and
 //! invalid parameters are rejected the same way as by `krapfli_cref`.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 
 mod common;
