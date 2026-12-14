@@ -21,6 +21,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use super::cast::{f32_from_f64, u16_low_bits, usize_from_u32};
 use super::literal_cost::{LiteralCostArena, estimate_bit_costs_for_literals};
 use super::nodes::INFINITY;
 use crate::shared::command::{Command, combine_length_codes, insert_length_code};
@@ -47,15 +48,15 @@ const COMMAND_PRICE_CACHE_MIN_BYTES: usize = 128;
 fn set_cost(histogram: &[u32], literal_histogram: bool, cost: &mut [f32]) {
     let sum = histogram
         .iter()
-        .map(|&count| count as usize)
+        .map(|&count| usize_from_u32(count))
         .fold(0usize, usize::saturating_add);
-    let log2sum = fast_log2(sum) as f32;
+    let log2sum = f32_from_f64(fast_log2(sum));
 
     let mut missing_symbol_sum = sum;
     if !literal_histogram {
         missing_symbol_sum += histogram.iter().filter(|&&count| count == 0).count();
     }
-    let missing_symbol_cost = fast_log2(missing_symbol_sum) as f32 + 2.0;
+    let missing_symbol_cost = f32_from_f64(fast_log2(missing_symbol_sum)) + 2.0;
 
     for (slot, &count) in cost.iter_mut().zip(histogram) {
         if count == 0 {
@@ -64,7 +65,7 @@ fn set_cost(histogram: &[u32], literal_histogram: bool, cost: &mut [f32]) {
         }
         // Shannon bits for this symbol, floored at one: no prefix code can
         // spend less.
-        let bits = log2sum - fast_log2(count as usize) as f32;
+        let bits = log2sum - f32_from_f64(fast_log2(usize_from_u32(count)));
         *slot = if bits < 1.0 { 1.0 } else { bits };
     }
 }
@@ -151,7 +152,7 @@ impl ZopfliCostModel {
             .take(NUM_COMMAND_SYMBOLS)
             .enumerate()
         {
-            *slot = fast_log2(COMMAND_PRIOR_OFFSET + symbol) as f32;
+            *slot = f32_from_f64(fast_log2(COMMAND_PRIOR_OFFSET + symbol));
         }
         for (symbol, slot) in self
             .cost_dist
@@ -159,9 +160,9 @@ impl ZopfliCostModel {
             .take(self.distance_histogram_size)
             .enumerate()
         {
-            *slot = fast_log2(DISTANCE_PRIOR_OFFSET + symbol) as f32;
+            *slot = f32_from_f64(fast_log2(DISTANCE_PRIOR_OFFSET + symbol));
         }
-        self.min_cost_cmd = fast_log2(COMMAND_PRIOR_OFFSET) as f32;
+        self.min_cost_cmd = f32_from_f64(fast_log2(COMMAND_PRIOR_OFFSET));
         self.prepare_command_costs(num_bytes);
     }
 
@@ -185,8 +186,8 @@ impl ZopfliCostModel {
 
         let mut pos = position - last_insert_len;
         for command in commands {
-            let inslength = command.insert_len as usize;
-            let copylength = command.copy_len() as usize;
+            let inslength = usize_from_u32(command.insert_len);
+            let copylength = usize_from_u32(command.copy_len());
             let distcode = usize::from(command.distance_code());
             let cmdcode = usize::from(command.cmd_prefix);
 
@@ -248,7 +249,9 @@ impl ZopfliCostModel {
         for insert in 0..insert_codes {
             for use_last in [false, true] {
                 for copy in 0..24 {
-                    let code = combine_length_codes(insert as u16, copy as u16, use_last);
+                    // Exact: insert is below 25 and copy below 24.
+                    let code =
+                        combine_length_codes(u16_low_bits(insert), u16_low_bits(copy), use_last);
                     let cost = self.command_cost(code);
                     self.cost_cmd
                         [NUM_COMMAND_SYMBOLS + insert * 64 + usize::from(use_last) * 32 + copy] =
@@ -272,7 +275,8 @@ impl ZopfliCostModel {
     ) -> &'a [f32; 32] {
         if self.cost_cmd.len() == NUM_COMMAND_SYMBOLS {
             for (copy, slot) in scratch.iter_mut().take(24).enumerate() {
-                *slot = self.command_cost(combine_length_codes(insert, copy as u16, use_last));
+                *slot =
+                    self.command_cost(combine_length_codes(insert, u16_low_bits(copy), use_last));
             }
             scratch
         } else {
