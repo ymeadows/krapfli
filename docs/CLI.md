@@ -206,7 +206,7 @@ the input before allocating it, with estimates measured on worst-case inputs:
 
 1. What the job holds throughout: 32 MiB plus 12 bytes per input byte (the data, the seed
    streams, the candidates, and the verification decode), plus the stream being recompressed.
-2. One slot per worker thread: the larger of the reference encoder's working set (16 bytes per
+2. One slot per worker thread: the larger of the reference encoder's working set (20 bytes per
    input byte) and one optimizer run's budget. The optimizer gets what it needs to work as
    without a limit, or what remains after step 1 if that is less. Threads are lowered until the
    slots fit.

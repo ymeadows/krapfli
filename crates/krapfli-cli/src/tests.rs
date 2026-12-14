@@ -219,14 +219,14 @@ fn memory_limit_refuses_large_working_set() {
 
 #[test]
 fn a_limit_too_small_for_the_stock_seed_is_refused_cleanly() {
-    // 1 MiB of zeros holds 44 MiB and needs one 16 MiB encoder slot.
+    // 1 MiB of zeros holds 44 MiB and needs one 20 MiB encoder slot.
     let data = vec![0u8; 1 << 20];
-    let r = run_with(&["--memory-limit", "59M", "-c", "-"], &data, false);
+    let r = run_with(&["--memory-limit", "63M", "-c", "-"], &data, false);
     assert_eq!(r.code, 1);
     assert_eq!(r.stdout.len(), 0);
     assert!(r.stderr.contains("exceeds --memory-limit"), "{}", r.stderr);
     let ok = run_with(
-        &["--memory-limit", "60M", "--effort", "1", "-c", "-"],
+        &["--memory-limit", "64M", "--effort", "1", "-c", "-"],
         &data,
         false,
     );
