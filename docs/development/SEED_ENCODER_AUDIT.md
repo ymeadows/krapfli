@@ -20,6 +20,12 @@ tested directly.
   the input with a large constant [I].
 - Finding F-1: peak memory is higher than the C encoder's on some inputs, and the CLI's memory
   estimate for the seed encoder was calibrated on C [M].
+  Status, December 13, 2026: the estimate (`ENCODER_BYTES_PER_BYTE`) was raised from 16 to 20
+  bytes per byte after measuring the encoder alone at quality 11 (peak resident memory per input
+  byte: 20 on 4 MiB of English text, 15 on 4 MiB of random bytes, 19 on a 16 MiB binary at window
+  24, 2 on 16 MiB of zeros). With it, 4 MiB of text under `--memory-limit 256M` peaked at 242 MB and
+  a 16 MiB binary under `--memory-limit 1G` peaked at 550 MB. Why the Rust encoder holds more than
+  C on some inputs (197 MB against 145 MB for the 16 MiB binary at window 22) is still not isolated.
 
 ## Panic paths
 

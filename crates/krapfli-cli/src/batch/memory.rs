@@ -38,8 +38,10 @@ pub const FIXED_BYTES: u64 = 32 << 20;
 /// Bytes a job holds per byte of its data.
 pub const HELD_BYTES_PER_BYTE: u64 = 12;
 
-/// Working set of one reference encoder run per byte of its input.
-pub const ENCODER_BYTES_PER_BYTE: u64 = 16;
+/// Working set of one reference encoder run per byte of its input. Measured on
+/// December 13, 2026 for `krapfli-seed` at quality 11: at most 19 bytes per
+/// byte (4 MiB of English text), 14 on random bytes, 18 on a 16 MiB binary.
+pub const ENCODER_BYTES_PER_BYTE: u64 = 20;
 
 /// Worker threads and the optimizer budget of one job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,7 +134,7 @@ mod tests {
     #[test]
     fn a_limit_below_the_stock_seed_is_refused() {
         let len = 1 << 20;
-        let needed = FIXED_BYTES + 28 * MIB + 5;
+        let needed = FIXED_BYTES + (HELD_BYTES_PER_BYTE + ENCODER_BYTES_PER_BYTE) * MIB + 5;
         assert!(plan(Some(needed), 2, (len, 5), 5).is_ok());
         match plan(Some(needed - 1), 2, (len, 5), 5) {
             Err(RunError::MemoryLimit { needed: n, limit }) => {
