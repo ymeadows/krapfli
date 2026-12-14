@@ -833,6 +833,10 @@ impl BlockSplitter {
             &mut self.literal_arena,
             literal_split,
         );
+        // Freed as `SplitByteVector` frees its scratch, so that the peak stays
+        // the reference's: the literal arena alone holds a bit set per literal.
+        self.literals = Vec::new();
+        self.literal_arena = SplitArena::default();
 
         // Command prefix codes.
         self.commands.clear();
@@ -850,6 +854,10 @@ impl BlockSplitter {
             &mut self.command_arena,
             command_split,
         );
+        // Freed as `SplitByteVector` frees its scratch, so that the peak stays
+        // the reference's: the literal arena alone holds a bit set per literal.
+        self.commands = Vec::new();
+        self.command_arena = SplitArena::default();
 
         // Distance prefix codes, from the commands that carry one.
         self.distances.clear();
@@ -871,6 +879,10 @@ impl BlockSplitter {
             &mut self.distance_arena,
             distance_split,
         );
+        // Freed as `SplitByteVector` frees its scratch, so that the peak stays
+        // the reference's: the literal arena alone holds a bit set per literal.
+        self.distances = Vec::new();
+        self.distance_arena = SplitArena::default();
     }
 }
 

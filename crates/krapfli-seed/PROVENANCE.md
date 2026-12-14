@@ -123,6 +123,14 @@ of mbrotli's `src/` were dropped.
   `0.77 + 0.07 * byte_ix / 2000` as `0.77 + (0.07 / 2000) * byte_ix`; it now
   uses C's order of operations. No output difference was traced to it, but the
   rounding differs.
+- **Memory (December 13, 2026).** mbrotli keeps the block splitter's arenas
+  and the unclustered literal and distance histograms across meta-blocks, and
+  grew the ring buffer, the command buffer and the output storage by doubling
+  or by copying. The splitter and the builder now free that scratch where C
+  frees it, and the three buffers grow to C's sizes; peak memory on 16 MiB of
+  `silesia/mozilla` at window 22 fell from 207 MB to 159 MB (C: 155 MB). The
+  output does not change. Details in `docs/development/SEED_ENCODER_AUDIT.md`,
+  finding F-1.
 - **Stream offsets.** mbrotli accepts a nonzero stream offset only with its
   `experimental` feature; here it is always rejected.
 

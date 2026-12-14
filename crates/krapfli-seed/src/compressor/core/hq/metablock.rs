@@ -337,6 +337,11 @@ impl MetaBlockBuilder {
             &mut mb.literal_histograms,
             &mut mb.literal_context_map,
         );
+        // The per-context histograms are freed once clustered, as in
+        // `BrotliBuildMetaBlock`; keeping them would double the largest
+        // allocation of the build while the meta-block is written.
+        self.literal_histograms = Vec::new();
+        self.literal_cluster = ClusterArena::default();
         if params.disable_literal_context_modeling {
             mb.literal_context_map
                 .resize(mb.literal_split.num_types << LITERAL_CONTEXT_BITS, 0);
@@ -356,6 +361,8 @@ impl MetaBlockBuilder {
             &mut mb.distance_histograms,
             &mut mb.distance_context_map,
         );
+        self.distance_histograms = Vec::new();
+        self.distance_cluster = ClusterArena::default();
     }
 }
 

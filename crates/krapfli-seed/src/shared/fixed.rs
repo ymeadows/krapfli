@@ -8,7 +8,6 @@
 //! a stack array.
 
 use alloc::boxed::Box;
-use alloc::vec::Vec;
 
 /// Allocates a fixed-size table filled with `initial`.
 #[inline(always)]
@@ -17,22 +16,6 @@ pub(crate) fn fixed_table<T: Copy, const N: usize>(initial: T) -> Box<[T; N]> {
         unreachable!("table was created with exactly N entries");
     };
     table
-}
-
-/// Makes `buffer` at least `len` long, zero-filling only the new tail.
-///
-/// An empty buffer is allocated through `vec![0; len]`, which the allocator
-/// serves zeroed: a large buffer most of which is never written then costs no
-/// writes at all. A buffer that already holds data grows with
-/// [`Vec::resize`], which an allocator may do in place. Existing contents are
-/// kept, and a buffer never shrinks.
-#[inline]
-pub(crate) fn grow_zeroed<T: Copy + Default>(buffer: &mut Vec<T>, len: usize) {
-    if buffer.is_empty() {
-        *buffer = vec![T::default(); len];
-    } else if buffer.len() < len {
-        buffer.resize(len, T::default());
-    }
 }
 
 #[cfg(test)]
@@ -44,17 +27,5 @@ mod tests {
         assert_eq!(*fixed_table::<u32, 4>(0), [0; 4]);
         assert_eq!(*fixed_table::<u32, 4>(7), [7; 4]);
         assert_eq!(*fixed_table::<u32, 0>(7), [0_u32; 0]);
-    }
-
-    #[test]
-    fn growing_keeps_contents_zeroes_the_tail_and_never_shrinks() {
-        let mut buffer: Vec<u32> = Vec::new();
-        grow_zeroed(&mut buffer, 3);
-        assert_eq!(buffer, [0, 0, 0]);
-        buffer[1] = 7;
-        grow_zeroed(&mut buffer, 5);
-        assert_eq!(buffer, [0, 7, 0, 0, 0]);
-        grow_zeroed(&mut buffer, 2);
-        assert_eq!(buffer, [0, 7, 0, 0, 0]);
     }
 }
