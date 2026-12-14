@@ -134,3 +134,81 @@ fn structure_and_threads_follow_the_whole_input() {
     assert_eq!(budget.entropy_threads(8, &size(4 * MIB), 10), 1);
     assert_eq!(budget.entropy_threads(0, &mib, 10), 1);
 }
+
+#[test]
+fn work_per_byte_by_effort_tier() {
+    let levels = [
+        (0, 12),
+        (1, 12),
+        (2, 32),
+        (5, 32),
+        (6, 64),
+        (10, 64),
+        (11, 110),
+        (100, 110),
+        (101, 160),
+        (u32::MAX, 160),
+    ];
+    for (level, bytes) in levels {
+        assert_eq!(work_per_byte(level), bytes, "level {level}");
+    }
+}
+
+#[test]
+fn charges_and_slack_are_the_documented_sizes() {
+    assert_eq!(FINDER_FIXED_BYTES, 1_048_576);
+    assert_eq!(MEMORY_SLACK, 16_777_216);
+    assert_eq!(TABLE_LIMIT, 1_048_576);
+}
+
+#[test]
+fn memory_free_only_without_a_budget() {
+    assert!(Budget::unlimited().memory_free());
+    assert!(Budget::new(&Options::default()).memory_free());
+    assert!(!with_memory(0).memory_free());
+    assert!(!with_memory(usize::MAX).memory_free());
+}
+
+/// 1000 indexed bytes at 8 each, the fixed 1 MiB, and 100 positions at 68.
+#[test]
+fn window_bytes_sums_its_terms() {
+    let mut block = size(1000);
+    block.span = 100;
+    assert_eq!(window_bytes(&block), Some(8000 + 1_048_576 + 6800));
+    block.indexed = 0;
+    block.span = 0;
+    assert_eq!(window_bytes(&block), Some(1_048_576));
+    block.indexed = usize::MAX;
+    assert_eq!(window_bytes(&block), None);
+    block.indexed = 1;
+    block.span = usize::MAX;
+    assert_eq!(window_bytes(&block), None);
+}
+
+/// Pins of the budget at which a run works as without one. Level 1 on 1000
+/// bytes by hand: the run and work and finder per byte (6 + 12 + 8) is 26000;
+/// the fixed finder bytes 1048576; a table of 1000 * 128 = 128000; one
+/// segment of 1000 positions at 68 + 16 = 84000; and 2 labels of 32 bytes at
+/// 1001 positions = 64064. The sum is 1350640. The other values were
+/// produced by running the function once (a pin: update deliberately).
+#[test]
+fn memory_need_pins() {
+    assert_eq!(memory_need(1000, 1), 1_350_640);
+    assert_eq!(memory_need(0, 1), 1_048_576 + 64);
+    let pins = [
+        (1000usize, 10u32, 1_466_704usize),
+        (1000, 100, 1_640_832),
+        (100_000, 1, 27_360_384),
+        (100_000, 10, 37_279_040),
+        (100_000, 101, 75_190_976),
+        (4_000_000, 5, 330_178_112),
+        (usize::MAX, 10, usize::MAX),
+    ];
+    for (len, level, need) in pins {
+        assert_eq!(
+            memory_need(len, level),
+            need,
+            "{len} bytes at level {level}"
+        );
+    }
+}
