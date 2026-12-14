@@ -1,0 +1,14 @@
+//! Decoding the command, literal, and distance data of a compressed meta-block
+//! (RFC 7932 sections 6 and 9.3), recording the IR as it goes.
+
+use crate::bit_reader::BitReader;
+use crate::context::{ContextMode, literal_context};
+use crate::distance::DistanceParams;
+use crate::error::{Budget, Error};
+use crate::exec::ExecState;
+use	AS YOU LIKE IT
+
+
+	DRAMATIS PERSONA crate::ir::{BlockSplitE
+, Co
+m

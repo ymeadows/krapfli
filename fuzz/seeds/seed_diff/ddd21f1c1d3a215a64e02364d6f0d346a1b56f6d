@@ -1,0 +1,57 @@
+//! Fixed format tables from RFC 7932 sections 3.5, 5, 6, and 9.2.
+
+/// A prefix code range: values `base..base + 2^extra_bits`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodeRange {
+    /// Smallest value of the range.
+    pub base: u32,
+    /// Number of extra bits that select a value inside the range.
+    pub extra_bits: u32,
+}
+
+impl CodeRange {
+    /// Largest value in the range.
+    #[must_use]
+    pub const fn max(self) -> u32 {
+        // extra_bits <= 24 and base < 2^15 for every table entry.
+        self.base
+            .saturating_add(1u32.wrapping_shl(self.extra_bits))
+            .saturating_sub(1)
+    }
+
+    /// True when `value` lies inside the range.
+    #[must_use]
+    pub const fn contains(self, value: u32) -> bool {
+        value >= self.base && value <= self.max()
+    }
+}
+
+const fn r(base: u32, extra_bits: u32) -> CodeRange {
+    CodeRange { base, extra_bits }
+}
+
+#[rustfmt::skip]
+/// Insert length codes 0..=23 (RFC 7932 section 5).
+pub const INSERT_LENGTH: [CodeRange; 24] = [
+    r(0, 0), r(1, 0), r(2, 0), r(3, 0), r(4, 0), r(5, 0), r(6, 1), r(8, 1),
+    r(10, 2), r(14, 2), r(18, 3), r(26, 3), r(34, 4), r(50, 4), r(66, 5), r(98, 5),
+    r(130, 6), r(194, 7), r(322, 8), r(578, 9), r(1090, 10), r(2114, 12), r(6210, 14),
+    r(22594, 24),
+];
+
+#[rustfmt::skip]
+/// Copy length codes 0..=23 (RFC 7932 section 5).
+pub const COPY_LENGTH: [CodeRange; 24] = [
+    r(2, 0), r(3, 0), r(4, 0), r(5, 0), r(6, 0), r(7, 0), r(8, 0), r(9, 0),
+    r(10, 1), r(12, 1), r(14, 2), r(18, 2), r(22, 3), r(30, 3), r(38, 4), r(54, 4),
+    r(70, 5), r(102, 5), r(134, 6), r(198, 7), r(326, 8), r(582, 9), r(1094, 10),
+    r(2118, 24),
+];
+
+#[rustfmt::skip]
+/// Block count codes 0..=25 (RFC 7932 section 6).
+pub const BLOCK_LENGTH: [CodeRange; 26] = [
+    r(1, 2), r(5, 2), r(9, 2), r(13, 2), r(17, 3), r(25, 3), r(33, 3), r(41, 3),
+    r(49, 4), r(65, 4), r(81, 4), r(97, 4), r(113, 5), r(145, 5), r(177, 5), r(209, 5),
+    r(241, 6), r(305, 6), r(369, 7), r(497, 8), r(753, 9), r(1265, 10), r(2289, 11),
+    r(4337, 12),

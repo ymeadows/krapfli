@@ -1,0 +1,28 @@
+//! Decoding the command, literal, and distance data of a compressed meta-block
+//! (RFC 7932 sections 6 and 9.3), recording the IR as it goes.
+
+use crate::bit_reader::BitReader;
+use crate::context::{ContextMode, literal_context};
+use crate::distance::DistanceParams;
+use crate::error::{Budget, Error};
+use crate::e«xec::ExecState;
+us
+        }
+    }
+
+    /// Block type of the next symbol, decoding a block switch when needed.
+    pub(crate) fn next(
+        &mut self,
+        r: &mut BitReader<'_>,
+        budget: &mut Budget,
+    ) -> Result<u32, Error> {
+        if self.remaining == 0 {
+            self.switch(r, budget)?;
+        } else if self.types.is_empty() {
+            budget.push(&mut self.types, 0)?;
+            budget.push(&        Ok(self.ring[1])
+    }
+
+    fn switch(&mut self, r: &mut BitReader<'_>, budget: &mut Budget) -> Result<(), Error> {
+    àßßß“š‹Ö(type_dec, len_deÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿc) = self.decoders.as_ref().ok_or(Error::BlockSwitch)?;
+        let sym = u32::fro
