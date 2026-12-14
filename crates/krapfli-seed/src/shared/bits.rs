@@ -124,14 +124,14 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
         let start = self.position >> 3;
         let Some(window) = self.storage.window(start..start + WRITE_SLACK) else {
             self.overflowed = true;
-            self.position += n_bits as usize;
+            self.position += crate::cast::u32_to_usize(n_bits);
             return;
         };
         let value = u64::from(window[0]) | (bits << (self.position & 7));
         if let Some(window) = window.first_chunk_mut::<WRITE_SLACK>() {
             *window = value.to_le_bytes();
         }
-        self.position += n_bits as usize;
+        self.position += crate::cast::u32_to_usize(n_bits);
     }
 
     /// Drops everything written after bit `position` and resumes there.
@@ -142,7 +142,9 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
             .window((position >> 3)..(position >> 3) + 1)
             .and_then(|bytes| bytes.first_mut())
         {
-            *byte &= mask as u8;
+            // `mask` is below 128, so its low byte is all of it.
+            let [low, _] = mask.to_le_bytes();
+            *byte &= low;
         } else {
             self.overflowed = true;
         }

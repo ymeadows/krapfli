@@ -10,6 +10,7 @@
 //! header, the largest backward distance and the amount of history actually
 //! kept are always derived from the same decision.
 
+use crate::cast::{u8_to_usize, usize_low_u16};
 use crate::compressor::CompressParams;
 
 /// Largest window the encoder keeps history for (`BROTLI_LARGE_MAX_WBITS`).
@@ -39,7 +40,7 @@ impl ResolvedWindow {
     /// that already made one.
     pub(crate) const fn new(params: &CompressParams) -> Self {
         Self {
-            declared_bits: params.lgwin.bits() as usize,
+            declared_bits: u8_to_usize(params.lgwin.bits()),
             large: params.lgwin.is_large(),
         }
     }
@@ -72,16 +73,17 @@ impl ResolvedWindow {
     pub(crate) const fn header(self) -> (u16, u32) {
         let bits = self.declared_bits;
         if self.large {
-            return (((bits as u16 & 0x3F) << 8) | 0x11, 14);
+            return // Window sizes are below 64 bits, so every code below fits u16.
+            (((usize_low_u16(bits) & 0x3F) << 8) | 0x11, 14);
         }
         if bits == 16 {
             (0, 1)
         } else if bits == 17 {
             (1, 7)
         } else if bits > 17 {
-            ((((bits - 17) << 1) | 0x01) as u16, 4)
+            (usize_low_u16(((bits - 17) << 1) | 0x01), 4)
         } else {
-            ((((bits - 8) << 4) | 0x01) as u16, 7)
+            (usize_low_u16(((bits - 8) << 4) | 0x01), 7)
         }
     }
 }

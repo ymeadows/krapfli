@@ -71,8 +71,9 @@ impl InputSize {
             // A hint wider than the address space cannot select a different
             // match finder than the widest one that fits, so saturating here
             // changes no decision.
-            Self::Exact(size) if size > usize::MAX as u64 => usize::MAX,
-            Self::Exact(size) => size as usize,
+            Self::Exact(size) if size > crate::cast::usize_to_u64(usize::MAX) => usize::MAX,
+            // The guard above leaves only sizes that fit `usize`.
+            Self::Exact(size) => crate::cast::u64_low_usize(size),
         }
     }
 }
