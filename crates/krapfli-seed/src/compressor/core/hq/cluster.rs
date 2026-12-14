@@ -17,6 +17,7 @@
 
 use alloc::vec::Vec;
 
+use super::cast::{f64_from_usize, u32_low_bits, usize_from_u32};
 use crate::shared::bit_cost::population_cost;
 use crate::shared::fast_log::fast_log2;
 use crate::shared::histogram::Histogram;
@@ -57,8 +58,8 @@ fn pair_is_less(left: &HistogramPair, right: &HistogramPair) -> bool {
 /// before the merge, minus after.
 fn cluster_cost_diff(size_a: usize, size_b: usize) -> f64 {
     let size_c = size_a + size_b;
-    size_a as f64 * fast_log2(size_a) + size_b as f64 * fast_log2(size_b)
-        - size_c as f64 * fast_log2(size_c)
+    f64_from_usize(size_a) * fast_log2(size_a) + f64_from_usize(size_b) * fast_log2(size_b)
+        - f64_from_usize(size_c) * fast_log2(size_c)
 }
 
 /// Scratch storage the clusterer reuses across meta-blocks.
@@ -123,17 +124,17 @@ fn compare_and_push_to_queue<const N: usize>(
     };
     p.cost_diff = 0.5
         * cluster_cost_diff(
-            cluster_size[idx1 as usize] as usize,
-            cluster_size[idx2 as usize] as usize,
+            usize_from_u32(cluster_size[usize_from_u32(idx1)]),
+            usize_from_u32(cluster_size[usize_from_u32(idx2)]),
         );
-    p.cost_diff -= out[idx1 as usize].bit_cost;
-    p.cost_diff -= out[idx2 as usize].bit_cost;
+    p.cost_diff -= out[usize_from_u32(idx1)].bit_cost;
+    p.cost_diff -= out[usize_from_u32(idx2)].bit_cost;
 
-    let is_good_pair = if out[idx1 as usize].total_count == 0 {
-        p.cost_combo = out[idx2 as usize].bit_cost;
+    let is_good_pair = if out[usize_from_u32(idx1)].total_count == 0 {
+        p.cost_combo = out[usize_from_u32(idx2)].bit_cost;
         true
-    } else if out[idx2 as usize].total_count == 0 {
-        p.cost_combo = out[idx1 as usize].bit_cost;
+    } else if out[usize_from_u32(idx2)].total_count == 0 {
+        p.cost_combo = out[usize_from_u32(idx1)].bit_cost;
         true
     } else {
         let threshold = if pairs.is_empty() {
@@ -141,7 +142,7 @@ fn compare_and_push_to_queue<const N: usize>(
         } else {
             pairs[0].cost_diff.max(0.0)
         };
-        tmp.set_sum(&out[idx1 as usize], &out[idx2 as usize]);
+        tmp.set_sum(&out[usize_from_u32(idx1)], &out[usize_from_u32(idx2)]);
         let cost_combo = population_cost(tmp, data_size);
         if cost_combo < threshold - p.cost_diff {
             p.cost_combo = cost_combo;
@@ -221,11 +222,13 @@ fn histogram_combine<const N: usize>(
         let cost_combo = pairs[0].cost_combo;
 
         // Pairs are ordered, so the absorbed histogram lies past the survivor.
-        if let Some((survivors, [absorbed, ..])) = out.split_at_mut_checked(best_idx2 as usize) {
-            survivors[best_idx1 as usize].add_histogram(absorbed);
+        if let Some((survivors, [absorbed, ..])) =
+            out.split_at_mut_checked(usize_from_u32(best_idx2))
+        {
+            survivors[usize_from_u32(best_idx1)].add_histogram(absorbed);
         }
-        out[best_idx1 as usize].bit_cost = cost_combo;
-        cluster_size[best_idx1 as usize] += cluster_size[best_idx2 as usize];
+        out[usize_from_u32(best_idx1)].bit_cost = cost_combo;
+        cluster_size[usize_from_u32(best_idx1)] += cluster_size[usize_from_u32(best_idx2)];
         for symbol in symbols.iter_mut().take(symbols_size) {
             if *symbol == best_idx2 {
                 *symbol = best_idx1;
@@ -316,10 +319,15 @@ fn histogram_remap<const N: usize>(
         } else {
             symbols[index - 1]
         };
-        let mut best_bits =
-            bit_cost_distance(&input[index], &out[best_out as usize], tmp, data_size);
+        let mut best_bits = bit_cost_distance(
+            &input[index],
+            &out[usize_from_u32(best_out)],
+            tmp,
+            data_size,
+        );
         for &cluster in &clusters[..num_clusters] {
-            let bits = bit_cost_distance(&input[index], &out[cluster as usize], tmp, data_size);
+            let bits =
+                bit_cost_distance(&input[index], &out[usize_from_u32(cluster)], tmp, data_size);
             if bits < best_bits {
                 best_bits = bits;
                 best_out = cluster;
@@ -329,10 +337,10 @@ fn histogram_remap<const N: usize>(
     }
 
     for &cluster in &clusters[..num_clusters] {
-        out[cluster as usize].clear();
+        out[usize_from_u32(cluster)].clear();
     }
     for (source, &symbol) in input.iter().zip(&*symbols) {
-        out[symbol as usize].add_histogram(source);
+        out[usize_from_u32(symbol)].add_histogram(source);
     }
 }
 
@@ -353,7 +361,7 @@ fn histogram_reindex<const N: usize>(
     new_index.resize(length, u32::MAX);
     let mut next_index = 0u32;
     for &symbol in symbols.iter().take(length) {
-        let symbol = symbol as usize;
+        let symbol = usize_from_u32(symbol);
         if new_index[symbol] == u32::MAX {
             new_index[symbol] = next_index;
             next_index += 1;
@@ -363,10 +371,10 @@ fn histogram_reindex<const N: usize>(
     // Indices were assigned in first-appearance order, so the histograms are
     // appended in index order.
     reindexed.clear();
-    crate::checked::reserve(reindexed, next_index as usize);
+    crate::checked::reserve(reindexed, usize_from_u32(next_index));
     for slot in symbols.iter_mut().take(length) {
-        let symbol = *slot as usize;
-        if new_index[symbol] as usize == reindexed.len() {
+        let symbol = usize_from_u32(*slot);
+        if usize_from_u32(new_index[symbol]) == reindexed.len() {
             reindexed.push(out[symbol].clone());
         }
         *slot = new_index[symbol];
@@ -402,7 +410,7 @@ pub(crate) fn cluster_histograms<const N: usize>(
     out.clear();
     crate::checked::reserve(out, in_size);
     symbols.clear();
-    symbols.extend(0..in_size as u32);
+    symbols.extend(0..u32_low_bits(in_size));
     out.extend(input.iter().map(|histogram| {
         let mut copy = histogram.clone();
         copy.bit_cost = population_cost(histogram, data_size);
@@ -415,7 +423,7 @@ pub(crate) fn cluster_histograms<const N: usize>(
         let num_to_combine = (in_size - index).min(MAX_INPUT_HISTOGRAMS);
         for (slot, id) in arena.clusters[num_clusters..num_clusters + num_to_combine]
             .iter_mut()
-            .zip(index as u32..)
+            .zip(u32_low_bits(index)..)
         {
             *slot = id;
         }

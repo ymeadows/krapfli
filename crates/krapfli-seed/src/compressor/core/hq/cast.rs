@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+//! Audited numeric conversions for the high-quality encoder.
+//!
+//! The encoder mirrors C code that converts freely between `size_t`,
+//! `uint32_t`, `double`, and `float`. Instead of scattering `as` casts through
+//! the port, every conversion that `From` cannot express goes through one of
+//! these helpers, so each conversion kind has a single audited site. Each
+//! helper returns exactly what the `as` cast it replaces returned.
+
+// The widening helpers below rely on `usize` being 32 or 64 bits wide.
+const _: () = assert!(usize::BITS >= 32 && usize::BITS <= 64);
+
+/// `u32` to `usize`: lossless because `usize` has at least 32 bits.
+#[inline(always)]
+#[expect(
+    clippy::as_conversions,
+    reason = "lossless: usize is at least 32 bits (asserted above)"
+)]
+pub(crate) const fn usize_from_u32(value: u32) -> usize {
+    value as usize
+}
+
+/// The low 32 bits of `value`, as C's implicit `size_t` to `uint32_t`
+/// conversion keeps them. Equal to `value as u32`.
+#[inline(always)]
+pub(crate) fn u32_low_bits(value: usize) -> u32 {
+    u32::try_from(value & 0xFFFF_FFFF).unwrap_or(u32::MAX)
+}
+
+/// The low 16 bits of `value`. Equal to `value as u16`.
+#[inline(always)]
+pub(crate) fn u16_low_bits(value: usize) -> u16 {
+    u16::try_from(value & 0xFFFF).unwrap_or(u16::MAX)
+}
+
+/// `usize` to `f64`, rounding to nearest like C's `(double)size_t`.
+#[inline(always)]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    reason = "round-to-nearest, the same conversion the C reference performs"
+)]
+pub(crate) const fn f64_from_usize(value: usize) -> f64 {
+    value as f64
+}
+
+/// `f64` to `f32`, rounding to nearest like C's `(float)double`.
+#[inline(always)]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "round-to-nearest, the same conversion the C reference performs"
+)]
+pub(crate) const fn f32_from_f64(value: f64) -> f32 {
+    value as f32
+}
+
+/// `f64` to `usize`: truncates toward zero and saturates (NaN gives 0). The
+/// encoder only converts finite, non-negative values that fit, where this
+/// equals C's `(size_t)double`.
+#[inline(always)]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "saturating truncation toward zero; inputs are finite, non-negative, and in range"
+)]
+pub(crate) const fn usize_from_f64(value: f64) -> usize {
+    value as usize
+}

@@ -16,6 +16,7 @@ use alloc::vec::Vec;
 
 use alloc::boxed::Box;
 
+use super::cast::{f32_from_f64, f64_from_usize, usize_from_u32};
 use super::utf8::is_mostly_utf8;
 use crate::shared::fast_log::log2;
 use crate::shared::tables::LOG2_TABLE;
@@ -290,7 +291,7 @@ fn estimate_utf8(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, cost
             let c = if index < 1 { 0 } else { at(index - 1) };
             let last_c = if index < 2 { 0 } else { at(index - 2) };
             let utf8_pos = utf8_position(last_c, c, max_utf8);
-            let histo = histogram[256 * utf8_pos + at(index)].max(1) as usize;
+            let histo = usize_from_u32(histogram[256 * utf8_pos + at(index)].max(1));
             let mut lit_cost = logs.get(in_window_utf8[utf8_pos]) - logs.get(histo);
             lit_cost += UTF8_NUDGE;
             if lit_cost < 1.0 {
@@ -301,9 +302,9 @@ fn estimate_utf8(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, cost
             // the beginning of a file being a statistical anomaly as the
             // reason, and leaves it at that.
             if index < PROLOGUE_LENGTH {
-                lit_cost += PROLOGUE_BASE + PROLOGUE_MULTIPLIER * index as f64;
+                lit_cost += PROLOGUE_BASE + PROLOGUE_MULTIPLIER * f64_from_usize(index);
             }
-            cost[index] = lit_cost as f32;
+            cost[index] = f32_from_f64(lit_cost);
         }
     }
 }
@@ -336,14 +337,14 @@ fn estimate_binary(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, co
             histogram[at(index + window_half)] += 1;
             in_window += 1;
         }
-        let histo = histogram[at(index)].max(1) as usize;
+        let histo = usize_from_u32(histogram[at(index)].max(1));
         let mut lit_cost = logs.get(in_window) - logs.get(histo);
         lit_cost += BINARY_NUDGE;
         if lit_cost < 1.0 {
             lit_cost *= 0.5;
             lit_cost += 0.5;
         }
-        cost[index] = lit_cost as f32;
+        cost[index] = f32_from_f64(lit_cost);
     }
 }
 

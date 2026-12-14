@@ -9,6 +9,8 @@
 //! histogram otherwise; and at quality ten and above the meta-block picks the
 //! signed context model over the UTF-8 one when the answer is no.
 
+use super::cast::{f64_from_usize, usize_from_f64};
+
 /// Fraction of the input that has to parse as UTF-8 (`kMinUTF8Ratio`).
 const MIN_UTF8_RATIO: f64 = 0.75;
 
@@ -88,7 +90,7 @@ pub(crate) fn is_mostly_utf8(data: &[u8], pos: usize, mask: usize, length: usize
 /// `0.75 * length` is exact in an `f64` for every addressable length, so the
 /// count passes exactly when it reaches the next integer above the product.
 fn utf8_bytes_needed(length: usize) -> usize {
-    (MIN_UTF8_RATIO * length as f64) as usize + 1
+    usize_from_f64(MIN_UTF8_RATIO * f64_from_usize(length)) + 1
 }
 
 /// Returns whether at least `needed` bytes of `run` belong to valid sequences.
