@@ -43,7 +43,7 @@ fn generated_inputs_match_at_every_configuration() {
         .collect();
     let failures = run_parallel(&jobs, common::threads(), |(i, config)| {
         let (name, data) = &inputs[*i];
-        compare(data, config)
+        compare(data, *config)
             .map(drop)
             .map_err(|e| format!("{name}: {e}"))
     });
@@ -65,7 +65,7 @@ fn conformance_files_match_at_default_configurations() {
         .collect();
     let failures = run_parallel(&jobs, common::threads(), |(path, config)| {
         let data = std::fs::read(path).unwrap();
-        compare(&data, config)
+        compare(&data, *config)
             .map(drop)
             .map_err(|e| format!("{}: {e}", path.display()))
     });
@@ -91,7 +91,7 @@ fn small_conformance_files_match_at_extended_configurations() {
         .collect();
     let failures = run_parallel(&jobs, common::threads(), |(path, config)| {
         let data = std::fs::read(path).unwrap();
-        compare(&data, config)
+        compare(&data, *config)
             .map(drop)
             .map_err(|e| format!("{}: {e}", path.display()))
     });
@@ -118,7 +118,7 @@ fn chunked_input_matches() {
         },
     ];
     let failures = run_parallel(&configs, common::threads(), |config| {
-        compare(&data, config).map(drop)
+        compare(&data, *config).map(drop)
     });
     report("chunked input", configs.len(), &failures);
 }
@@ -153,7 +153,7 @@ fn block_aligned_inputs_match() {
         ),
     ];
     let failures = run_parallel(&cases, common::threads(), |(data, config)| {
-        compare(data, config).map(drop)
+        compare(data, *config).map(drop)
     });
     report("block-aligned inputs", cases.len(), &failures);
 }
@@ -181,7 +181,7 @@ fn counter_u32(count: u32) -> Vec<u8> {
 #[test]
 fn near_tie_block_split_matches() {
     let data: Vec<u8> = counter_u32(75_000);
-    compare(&data, &Config::q11(22)).unwrap();
+    compare(&data, Config::q11(22)).unwrap();
 }
 
 fn config_strategy() -> impl Strategy<Value = Config> {
@@ -216,7 +216,7 @@ proptest! {
 
     #[test]
     fn arbitrary_inputs_match(data in input_strategy(), config in config_strategy()) {
-        let result = compare(&data, &config);
+        let result = compare(&data, config);
         prop_assert!(result.is_ok(), "{}", result.unwrap_err());
     }
 }

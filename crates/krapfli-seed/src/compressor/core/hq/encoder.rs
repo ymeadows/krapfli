@@ -24,12 +24,11 @@ use super::zopfli::{
 };
 use crate::compressor::core::rfc9841::context::SharedContextInner;
 use crate::compressor::{BrotliCompressError, BrotliResult, CompressParams};
-use crate::shared::bits::{BYTE_PADDING_SLACK, BitWriter, inject_byte_padding};
+use crate::shared::bits::BitWriter;
 use crate::shared::bitstream::{MetaBlockWriter, store_uncompressed_meta_block};
 use crate::shared::command::{Command, CommandExtension, extend_last_command};
 use crate::shared::constants::{OUTPUT_RESERVE_CONST, OUTPUT_SLACK};
 use crate::shared::distance::DistanceParams;
-use crate::shared::fixed::grow_zeroed;
 use crate::shared::format::ContextMode;
 use crate::shared::histogram::{HistogramLiteral, bits_entropy};
 use crate::shared::metablock::{MetaBlockSplit, optimize_histograms};
@@ -121,42 +120,6 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         self.params.input_block_size()
     }
 
-    /// Returns the parameters this encoder was resolved for.
-    ///
-    /// A workspace compares these against what a new call would resolve to:
-    /// equal parameters mean an equally shaped encoder, so resetting this one
-    /// gives the same stream a fresh one would.
-    pub(crate) const fn params(&self) -> &HqParams {
-        &self.params
-    }
-
-    /// Restores the encoder to the state its constructor left it in.
-    ///
-    /// Every allocation survives. The window, the binary tree and the
-    /// per-stream position counters go back to zero; the Zopfli workspace, the
-    /// meta-block builder and the writer are per-meta-block state that is
-    /// already rebuilt on every use, so nothing there has to be undone.
-    pub(crate) fn reset(&mut self) {
-        let (last_bytes, last_bytes_bits) = self.params.window.header();
-        self.ringbuffer.reset();
-        // The binary tree needs no cleaning: `prepare` always refills every
-        // bucket, and the forest is only ever entered through one.
-        self.is_prepared = false;
-        self.input_pos = 0;
-        self.last_processed_pos = 0;
-        self.last_flush_pos = 0;
-        self.commands.clear();
-        self.references = ZopfliState::default();
-        self.saved_dist_cache = self.references.dist_cache;
-        self.prev_byte = 0;
-        self.prev_byte2 = 0;
-        self.last_bytes = last_bytes;
-        self.last_bytes_bits = last_bytes_bits;
-        self.is_last_block_emitted = false;
-        self.finished = false;
-        self.output_len = 0;
-    }
-
     /// Compresses one input block, consulting `attached` for matches.
     ///
     /// The attached context is passed per call rather than held, because it is
@@ -177,50 +140,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         debug_assert!(input.len() <= self.block_size_limit());
 
         self.copy_input_to_ring_buffer(input);
-        self.encode_data(is_last, false, attached)?;
-        match self.storage.get(..self.output_len) {
-            Some(output) => Ok(output),
-            None => Err(BrotliCompressError::BufferOverflow),
-        }
-    }
-
-    /// Compresses `input` and closes the meta-block, leaving the stream open.
-    ///
-    /// Mirrors `BROTLI_OPERATION_FLUSH`: the buffered input is written out as
-    /// a meta-block even when the encoder would rather keep gathering, and the
-    /// stream is then realigned to a byte boundary with an empty metadata
-    /// block, so everything returned so far decodes to everything fed in so
-    /// far.
-    ///
-    /// Flushing costs ratio at these qualities: the Zopfli search prices a
-    /// meta-block from the commands inside it, and a short one prices badly.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`BrotliCompressError::BufferOverflow`] when the scratch buffer
-    /// proved too small, which would indicate a bug in the size bound.
-    pub(crate) fn flush_block(
-        &mut self,
-        input: &[u8],
-        attached: Option<&SharedContextInner>,
-    ) -> BrotliResult<&[u8]> {
-        debug_assert!(!self.finished);
-        debug_assert!(input.len() <= self.block_size_limit());
-
-        self.copy_input_to_ring_buffer(input);
-        self.encode_data(false, true, attached)?;
-
-        // `encode_data` may have returned without touching the scratch buffer
-        // — a flush with nothing buffered still has to emit the padding, so
-        // the buffer has to be able to hold it either way.
-        self.reserve_storage(0)?;
-        let padded = match self.storage.get_mut(self.output_len..) {
-            Some(tail) if tail.len() >= BYTE_PADDING_SLACK => {
-                inject_byte_padding(&mut self.last_bytes, &mut self.last_bytes_bits, tail)
-            }
-            _ => return Err(BrotliCompressError::BufferOverflow),
-        };
-        self.output_len += padded;
+        self.encode_data(is_last, attached)?;
         match self.storage.get(..self.output_len) {
             Some(output) => Ok(output),
             None => Err(BrotliCompressError::BufferOverflow),
@@ -254,7 +174,19 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         else {
             return Err(BrotliCompressError::BufferOverflow);
         };
-        grow_zeroed(&mut self.storage, reserve);
+        if self.storage.len() < reserve {
+            // A fresh buffer, as `GetBrotliStorage` allocates: growing in place
+            // would copy (and so keep resident) the whole previous buffer, and
+            // the writer only reads bytes it wrote. Output still waiting in the
+            // buffer is carried over; the rest is freed first.
+            self.storage.truncate(self.output_len);
+            self.storage.shrink_to_fit();
+            let mut fresh = crate::checked::filled(0u8, reserve);
+            if let Some(target) = fresh.get_mut(..self.storage.len()) {
+                crate::checked::copy(target, &self.storage);
+            }
+            self.storage = fresh;
+        }
         Ok(())
     }
 
@@ -304,21 +236,15 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
                 )
             };
         }
-        crate::simd::dispatch!(backend, simd => match (
-            params.quality,
-            attached.is_some()
-        ) {
-            (HqQuality::Q10, false) => {
+        // krapfli-seed attaches no dictionary (`SharedContextInner` has no
+        // values, so `attached` is always `None`): only the prefix-free
+        // kernels are instantiated.
+        crate::simd::dispatch!(backend, simd => match params.quality {
+            HqQuality::Q10 => {
                 search!(create_zopfli_backward_references, simd, false);
             }
-            (HqQuality::Q10, true) => {
-                search!(create_zopfli_backward_references, simd, true);
-            }
-            (HqQuality::Q11, false) => {
+            HqQuality::Q11 => {
                 search!(create_hq_zopfli_backward_references, simd, false);
-            }
-            (HqQuality::Q11, true) => {
-                search!(create_hq_zopfli_backward_references, simd, true);
             }
         });
     }
@@ -329,7 +255,6 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
     fn encode_data(
         &mut self,
         is_last: bool,
-        force_flush: bool,
         attached: Option<&SharedContextInner>,
     ) -> BrotliResult<()> {
         self.output_len = 0;
@@ -346,7 +271,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
                 }
                 return Ok(());
             }
-            if !is_last && !force_flush {
+            if !is_last {
                 return Ok(());
             }
         }
@@ -361,8 +286,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         // the next block in without reallocating.
         let needed = self.commands.len() + span.bytes as usize / 2 + 1;
         if self.commands.capacity() < needed {
-            self.commands
-                .reserve(needed + span.bytes as usize / 4 + 16 - self.commands.len());
+            // Exactly the reference's size: `reserve` would double instead.
+            let additional = needed + span.bytes as usize / 4 + 16 - self.commands.len();
+            crate::checked::reserve_exact(&mut self.commands, additional);
         }
 
         self.prepare_matcher(span.position as usize, span.bytes as usize, is_last);
@@ -372,7 +298,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let context_mode = {
             let data = self.ringbuffer.buffer();
             let mask = self.ringbuffer.mask();
-            self.params.choose_context_mode(
+            HqParams::choose_context_mode(
                 data,
                 wrap_position(self.last_flush_pos) as usize,
                 mask,
@@ -403,7 +329,6 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
                         mask: ringbuffer.mask(),
                     },
                     last_processed_pos: *last_processed_pos,
-                    attached,
                     span: &mut span,
                 };
                 crate::simd::dispatch!(backend, simd => extend_last_command(simd, extension));
@@ -420,7 +345,6 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             let next_input_fits_metablock =
                 processed_bytes + self.params.input_block_size() <= max_length;
             if !is_last
-                && !force_flush
                 && next_input_fits_metablock
                 && self.references.num_literals < max_literals
                 && self.commands.len() < max_commands
@@ -654,7 +578,7 @@ fn should_compress(
     }
     let mut literal_histo = HistogramLiteral::default();
     let bit_cost_threshold = bytes as f64 * MIN_ENTROPY / f64::from(SAMPLE_RATE);
-    let samples = bytes.div_ceil(SAMPLE_RATE as usize);
+    let samples = crate::checked::div_ceil(bytes, SAMPLE_RATE as usize);
     let mut pos = last_flush_pos as u32;
     for _ in 0..samples {
         literal_histo.add(usize::from(

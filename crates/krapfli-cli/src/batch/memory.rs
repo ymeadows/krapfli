@@ -41,6 +41,9 @@ pub const HELD_BYTES_PER_BYTE: u64 = 12;
 /// Working set of one reference encoder run per byte of its input. Measured on
 /// December 13, 2026 for `krapfli-seed` at quality 11: at most 19 bytes per
 /// byte (4 MiB of English text), 14 on random bytes, 18 on a 16 MiB binary.
+/// Remeasured the same day after the encoder stopped keeping per-meta-block
+/// scratch: at most 18 (17.7, the same text at window 24), 14 on random bytes,
+/// 17 on the binary; 20 keeps a 10% margin above the worst case.
 pub const ENCODER_BYTES_PER_BYTE: u64 = 20;
 
 /// Worker threads and the optimizer budget of one job.

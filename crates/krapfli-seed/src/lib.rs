@@ -13,6 +13,7 @@ extern crate std;
 
 mod api;
 mod backend;
+mod checked;
 mod compressor;
 mod shared;
 mod simd;

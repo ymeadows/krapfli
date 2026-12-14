@@ -82,10 +82,6 @@ pub(crate) struct HqParams {
 }
 
 impl HqParams {
-    /// Logical placement shifts dictionary addresses, never ring-buffer probes.
-    pub(crate) const fn logical_position(&self, position: usize) -> usize {
-        position
-    }
     /// Resolves `params` for a stream.
     ///
     /// Unlike the lower qualities, nothing here depends on the size hint: both
@@ -178,7 +174,6 @@ impl HqParams {
     /// data that does not look like text is modelled as signed integers
     /// instead.
     pub(crate) fn choose_context_mode(
-        &self,
         data: &[u8],
         pos: usize,
         mask: usize,

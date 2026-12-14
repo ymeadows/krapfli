@@ -328,37 +328,6 @@ struct UpdateContext<'a> {
     starting_dist_cache: &'a [i32; 4],
     /// Total attached prefix bytes; the reference's `gap`, zero without one.
     gap: usize,
-    /// The attached prefix, when a cached distance may address it.
-    attached: Option<&'a SharedContextInner>,
-}
-
-/// Measures a cached distance that reaches past the window, or returns `None`
-/// when the reference would not price it.
-///
-/// The cold arm of `UpdateNodes`'s distance-cache loop: a distance beyond the
-/// window is either a static-dictionary reference, which the match list
-/// already covers, a copy from the attached prefix, or in the "gray" area a
-/// decoder could address but this encoder does not hold. Only the prefix copy
-/// is measured, and it stops at the end of the attachment it started in,
-/// exactly as the reference's `limit` does.
-#[cold]
-#[inline(never)]
-fn prefix_copy_length(
-    ctx: &UpdateContext<'_>,
-    backward: usize,
-    dictionary_start: usize,
-    best_len: usize,
-    continuation: u8,
-    cur_ix_masked: usize,
-    max_len: usize,
-) -> Option<usize> {
-    let gap = ctx.gap;
-    if backward > dictionary_start + gap || backward <= dictionary_start {
-        return None;
-    }
-    let _ = (best_len, continuation, cur_ix_masked, max_len);
-    let context = ctx.attached?;
-    match *context {}
 }
 
 /// Prices every command that could start at `pos`, returning the longest copy.
@@ -389,10 +358,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
     let max_distance = cur_ix.min(ctx.max_backward_limit);
     // Without an attached prefix the gap is a compile-time zero.
     let gap = if ENABLE_PREFIX { ctx.gap } else { 0 };
-    let dictionary_start = ctx
-        .params
-        .logical_position(cur_ix)
-        .min(ctx.max_backward_limit);
+    let dictionary_start = cur_ix.min(ctx.max_backward_limit);
     let max_len = ctx.num_bytes - pos;
     // The addressable ring: a probe past its mask is the reference's
     // out-of-window test, and a shorter buffer is never probed past
@@ -412,7 +378,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
     let mut result = 0usize;
 
     evaluate_node(
-        ctx.params.logical_position(ctx.block_start),
+        ctx.block_start,
         pos,
         ctx.max_backward_limit,
         gap,
@@ -532,16 +498,6 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
                         (window.get(prev_ix + best_len) == Some(&continuation)).then(|| {
                             find_match_length(simd, ctx.ringbuffer, prev_ix, cur_ix_masked, max_len)
                         })
-                    } else if ENABLE_PREFIX {
-                        prefix_copy_length(
-                            ctx,
-                            backward,
-                            dictionary_start,
-                            best_len,
-                            continuation,
-                            cur_ix_masked,
-                            max_len,
-                        )
                     } else {
                         None
                     };
@@ -704,9 +660,7 @@ fn create_commands(
 
         let distance = next.copy_distance() as usize;
         let len_code = next.length_code() as usize;
-        let dictionary_start = params
-            .logical_position(block_start + pos)
-            .min(max_backward_limit);
+        let dictionary_start = (block_start + pos).min(max_backward_limit);
         let is_dictionary = distance > dictionary_start + gap;
         let dist_code = next.distance_code() as usize;
 
@@ -747,7 +701,6 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
     ringbuffer_mask: usize,
     params: &HqParams,
     gap: usize,
-    attached: Option<&SharedContextInner>,
     starting_dist_cache: &[i32; 4],
     model: &ZopfliCostModel,
     num_matches: &[u32],
@@ -764,7 +717,6 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
         max_backward_limit: params.max_backward_limit(),
         starting_dist_cache,
         gap,
-        attached,
     };
     let max_zopfli_len = params.max_zopfli_len();
 
@@ -798,7 +750,7 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
                     break;
                 }
                 evaluate_node(
-                    params.logical_position(position),
+                    position,
                     i,
                     ctx.max_backward_limit,
                     gap,
@@ -868,7 +820,6 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
         max_backward_limit,
         starting_dist_cache,
         gap,
-        attached,
     };
     // Scratch for the attached dictionary's own candidates, merged into the
     // tree's below. Sixty-four is the reference's `LookupAllCompoundDictionary`
@@ -878,7 +829,7 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
     while i + HASH_TYPE_LENGTH - 1 < num_bytes {
         let pos = position + i;
         let max_distance = pos.min(max_backward_limit);
-        let dictionary_start = params.logical_position(pos).min(max_backward_limit);
+        let dictionary_start = pos.min(max_backward_limit);
 
         scratch.clear();
         let dictionary_distance = if INDEPENDENT {
@@ -935,7 +886,7 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
                     break;
                 }
                 evaluate_node(
-                    params.logical_position(position),
+                    position,
                     i,
                     max_backward_limit,
                     gap,
@@ -1052,16 +1003,16 @@ pub(crate) fn create_hq_zopfli_backward_references<
     // The reference starts its arena at four matches per byte and grows from
     // there; reserving the same up front keeps the peak comparable rather than
     // leaving it to `Vec`'s doubling from empty.
-    workspace.arena.reserve(4 * num_bytes);
+    crate::checked::reserve(&mut workspace.arena, 4 * num_bytes);
     // Filled in position order below, so it is never zeroed first.
     workspace.num_matches.clear();
-    workspace.num_matches.reserve(num_bytes);
+    crate::checked::reserve(&mut workspace.num_matches, num_bytes);
 
     let mut i = 0usize;
     while i + HASH_TYPE_LENGTH - 1 < num_bytes {
         let pos = position + i;
         let max_distance = pos.min(max_backward_limit);
-        let dictionary_start = params.logical_position(pos).min(max_backward_limit);
+        let dictionary_start = pos.min(max_backward_limit);
         let max_length = num_bytes - i;
 
         let cur_match_pos = workspace.arena.len();
@@ -1162,7 +1113,6 @@ pub(crate) fn create_hq_zopfli_backward_references<
             ringbuffer_mask,
             params,
             gap,
-            attached,
             &orig_dist_cache,
             model,
             num_matches,

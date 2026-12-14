@@ -143,10 +143,9 @@ fn agreeing_lanes<S: Simd>(simd: S, offset: usize, data: &[u8], case: Case) -> O
     for (k, (w, d)) in words.iter().zip(data_words).enumerate().rev() {
         let w = u64::from_le_bytes(*w);
         let flip = match case {
-            Case::Identity => 0,
             Case::UppercaseAll => lowercase_bits(w) >> 2,
             Case::UppercaseFirst if k == 0 => (lowercase_bits(w) >> 2) & 0x20,
-            Case::UppercaseFirst => 0,
+            Case::Identity | Case::UppercaseFirst => 0,
         };
         bits = (bits << 8) | equal_bytes(w ^ flip, u64::from_le_bytes(*d));
     }

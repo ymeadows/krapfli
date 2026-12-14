@@ -15,7 +15,7 @@
 #   machete      cargo machete (unused dependencies)
 #   file-length  no .rs file over MAX_RS_LINES (default 600) under crates/*/src, except
 #                crates/krapfli-seed (adopted code, kept in its upstream file layout so that
-#                upstream changes stay easy to compare) with MAX_SEED_RS_LINES (default 1200)
+#                upstream changes stay easy to compare) with MAX_SEED_RS_LINES (default 1150)
 #   allows       #[allow]/#[expect] outside test code must carry a reason
 #   vet          every dependency has an audit or exemption in supply-chain/
 #   spdx         every tracked source file carries an SPDX license line
@@ -27,7 +27,7 @@
 #
 # Other environment variables:
 #   MAX_RS_LINES=600         file-length limit
-#   MAX_SEED_RS_LINES=1200   file-length limit for crates/krapfli-seed
+#   MAX_SEED_RS_LINES=1150   file-length limit for crates/krapfli-seed
 #   CARGO_BUILD_JOBS=N       parallelism for cargo (also used for test threads via cargo)
 #   FETCH_UPSTREAM=1         run scripts/fetch_upstream.sh first (builds the reference brotli binary
 #                            that the krapfli-cref and differential tests need)
@@ -41,7 +41,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 MAX_RS_LINES="${MAX_RS_LINES:-600}"
-MAX_SEED_RS_LINES="${MAX_SEED_RS_LINES:-1200}"
+MAX_SEED_RS_LINES="${MAX_SEED_RS_LINES:-1150}"
 KEEP_GOING="${KEEP_GOING:-1}"
 ALLOW_MISSING_TOOLS="${ALLOW_MISSING_TOOLS:-0}"
 ONLY="${ONLY:-}"

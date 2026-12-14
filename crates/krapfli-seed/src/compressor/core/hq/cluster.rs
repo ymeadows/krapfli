@@ -221,8 +221,9 @@ fn histogram_combine<const N: usize>(
         let cost_combo = pairs[0].cost_combo;
 
         // Pairs are ordered, so the absorbed histogram lies past the survivor.
-        let (survivors, absorbed) = out.split_at_mut(best_idx2 as usize);
-        survivors[best_idx1 as usize].add_histogram(&absorbed[0]);
+        if let Some((survivors, [absorbed, ..])) = out.split_at_mut_checked(best_idx2 as usize) {
+            survivors[best_idx1 as usize].add_histogram(absorbed);
+        }
         out[best_idx1 as usize].bit_cost = cost_combo;
         cluster_size[best_idx1 as usize] += cluster_size[best_idx2 as usize];
         for symbol in symbols.iter_mut().take(symbols_size) {
@@ -234,7 +235,7 @@ fn histogram_combine<const N: usize>(
             .iter()
             .position(|&cluster| cluster == best_idx2)
         {
-            clusters.copy_within(at + 1..num_clusters, at);
+            crate::checked::copy_within(clusters, at + 1..num_clusters, at);
         }
         num_clusters -= 1;
 
@@ -362,7 +363,7 @@ fn histogram_reindex<const N: usize>(
     // Indices were assigned in first-appearance order, so the histograms are
     // appended in index order.
     reindexed.clear();
-    reindexed.reserve(next_index as usize);
+    crate::checked::reserve(reindexed, next_index as usize);
     for slot in symbols.iter_mut().take(length) {
         let symbol = *slot as usize;
         if new_index[symbol] as usize == reindexed.len() {
@@ -370,7 +371,7 @@ fn histogram_reindex<const N: usize>(
         }
         *slot = new_index[symbol];
     }
-    out[..reindexed.len()].clone_from_slice(reindexed);
+    crate::checked::clone_into(out, reindexed);
     reindexed.len()
 }
 
@@ -399,7 +400,7 @@ pub(crate) fn cluster_histograms<const N: usize>(
     arena.clusters.resize(in_size, 0);
 
     out.clear();
-    out.reserve(in_size);
+    crate::checked::reserve(out, in_size);
     symbols.clear();
     symbols.extend(0..in_size as u32);
     out.extend(input.iter().map(|histogram| {
@@ -523,6 +524,10 @@ pub(crate) fn move_cost<const N: usize>(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
     use crate::shared::constants::NUM_LITERAL_SYMBOLS;

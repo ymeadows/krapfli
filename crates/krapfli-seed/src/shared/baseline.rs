@@ -28,6 +28,10 @@ pub(crate) fn run<K: Kernel>(kernel: K) -> K::Output {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use crate::simd::Lanes;
 

@@ -248,8 +248,11 @@ fn index_of(v: &[u8], value: u8) -> usize {
 
 /// Moves `v[index]` to the front, shifting everything before it up.
 fn move_to_front(v: &mut [u8], index: usize) {
-    if index < v.len() {
-        v[..=index].rotate_right(1);
+    if let Some(&value) = v.get(index) {
+        for k in (1..=index).rev() {
+            v[k] = v[k - 1];
+        }
+        v[0] = value;
     }
 }
 
@@ -796,6 +799,10 @@ pub(crate) fn store_uncompressed_meta_block<B: ByteBuffer + ?Sized>(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
 
