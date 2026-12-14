@@ -36,12 +36,13 @@ library (non-test) sites, from `cargo clippy` with the lints turned to warnings 
 
 | Construct | Sites | Notes |
 | --- | --- | --- |
-| Indexing and slicing (`indexing_slicing`) | 450 | Index arithmetic follows the C encoder; bounds hold by the same invariants (block sizes, ring buffer masks, alphabet sizes). |
-| Arithmetic that can overflow (`arithmetic_side_effects`) | 786 | Overflow checks are on in release (workspace profile), so overflow panics instead of wrapping. Intentional wrapping is written as `wrapping_*` (31 sites). |
-| `as` conversions | 370 | Mostly widening (`u32` to `usize`) or masked narrowing; 123 flagged as possibly truncating, 22 as sign-losing, 11 as possibly wrapping. |
+| Indexing and slicing (`indexing_slicing`) | 445 | Index arithmetic follows the C encoder; bounds hold by the same invariants (block sizes, ring buffer masks, alphabet sizes). |
+| Arithmetic that can overflow (`arithmetic_side_effects`) | 775 | Overflow checks are on in release (workspace profile), so overflow panics instead of wrapping. Intentional wrapping is written as `wrapping_*` (31 sites). |
+| `as` conversions | 367 | Mostly widening (`u32` to `usize`) or masked narrowing; 120 flagged as possibly truncating, 22 as sign-losing, 11 as possibly wrapping. |
 | `unreachable!` | 1 | `shared/fixed.rs`: a boxed slice of `N` entries converted to `[T; N]`, which cannot fail. |
 | `assert!` | 2 | Both are compile-time `const` assertions (`h10.rs`, `literal_cost.rs`). |
-| `debug_assert!` | 17 | Off in release; they document C invariants and fire in tests and fuzzing. |
+| `debug_assert!` | 14 | Off in release; they document C invariants and fire in tests and fuzzing. |
+| Disallowed std methods (`disallowed_methods`) | 0 | Enforced. Copies, `Vec` growth, `div_ceil` and chunking go through `src/checked.rs`, whose helpers rule out the panic condition first. |
 | `unwrap`, `expect`, `panic!` | 0 | Denied by the crate's lint table outside tests. |
 
 How the absence of panics was checked:
@@ -163,7 +164,7 @@ the error types implement `Display` and `Error` by hand [V]. Dev-dependencies: `
 
 ## Not reviewed
 
-- Every one of the 450 indexing sites individually; the review covered the sites indexed by
+- Every one of the 445 indexing sites individually; the review covered the sites indexed by
   input-derived values.
 - Inputs over 1 GiB and position wrap-around in a full encode.
 - Worst-case running time on crafted inputs, against C.

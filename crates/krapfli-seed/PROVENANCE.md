@@ -79,6 +79,19 @@ of mbrotli's `src/` were dropped.
   default policy, which keeps the encoder, so trimming never ran. One
   `retained_bytes` (the literal cost arena's) stays for its unit test. Removed
   after the lint counts below were taken.
+- Code that krapfli's one-shot calls cannot reach (December 13, 2026,
+  found by coverage): flushing and byte padding (`Operation::Flush`,
+  `flush_block`, `inject_byte_padding`), size-hint inference for streams
+  (`SizeHint`, `infer_size_hint` and the stream parameter chain), encoder reuse
+  (`reset_for`, `HqEncoder::reset`, `RingBuffer::reset`), the prefix dispatch
+  of `create_references` and its `prefix_copy_length` and
+  `extend_into_prefix`, large windows (`WindowBits::large`,
+  `WindowEncoding::Large`, `EncoderConfig::validate`), `CompressorBuilder`,
+  the vector and uninitialized output destinations (`shared/uninit.rs`),
+  the `Vec` bit buffer, the I/O error conversions and the `IOError` and
+  `Shared` error variants, `compressor/shared/mod.rs`, and the identity
+  `logical_position` and no-op `finish_operation`. Line coverage of the crate
+  went from 94.67% to 97.09% and function coverage from 95.34% to 99.77%.
 - 173 unit tests that exercised removed code; the adopted unit tests that
   remain (243, plus one new oracle test for `assign_blocks`) pass.
 
@@ -181,41 +194,43 @@ The crate keeps `#![forbid(unsafe_code)]` and replicates the workspace lint
 table in its own `[lints]` (Cargo.toml). Lints the adopted code does not
 pass are relaxed there with a reason. Library sites per relaxed lint
 (December 13, 2026, after the mechanical fixes: 247 digit-grouped literals,
-lifetimes, doc links):
+lifetimes, doc links; recounted after the removals and lint fixes listed
+below):
 
 | Lint | Sites | Reason |
 | --- | ---: | --- |
-| `arithmetic_side_effects` | 786 | port of C integer arithmetic; overflow checks stay on in release |
-| `indexing_slicing` | 450 | port of C array indexing; see the audit for the invariants |
-| `as_conversions` | 370 | port of C casts |
-| `cast_possible_truncation` | 123 | port of C casts |
-| `inline_always` | 101 | kept from mbrotli (measured there) |
-| `excessive_nesting` | 66 | function structure kept comparable with the C source |
-| `disallowed_methods` | 39 | `copy_from_slice` 11, `Vec::reserve` 8, `div_ceil` 6, `sum` 3, `split_at_mut` 2, `copy_within` 2, `chunks`, `chunks_exact_mut`, `clone_from_slice`, `sort_unstable_by`, `rotate_right`, `ilog2`, `swap` 1 each |
-| `disallowed_macros` | 23 | `debug_assert` 14, `vec!` 6, `debug_assert_eq` 3 |
+| `arithmetic_side_effects` | 775 | port of C integer arithmetic; overflow checks stay on in release |
+| `indexing_slicing` | 445 | port of C array indexing; see the audit for the invariants |
+| `as_conversions` | 367 | port of C casts |
+| `cast_possible_truncation` | 120 | port of C casts |
+| `inline_always` | 99 | kept from mbrotli (measured there) |
+| `excessive_nesting` | 67 | function structure kept comparable with the C source |
+| `cast_precision_loss` | 23 | cost model uses `f64` like the C source |
 | `cast_sign_loss` | 22 | port of C casts |
-| `cast_precision_loss` | 22 | cost model uses `f64` like the C source |
-| `too_many_arguments` | 20 | C function signatures |
+| `too_many_arguments` | 19 | C function signatures |
+| `disallowed_macros` | 14 | `debug_assert` 12, `debug_assert_eq` 2 |
+| `too_many_lines` | 11 | C function structure |
 | `cast_possible_wrap` | 11 | port of C casts |
-| `too_many_lines` | 10 | C function structure |
 | `cognitive_complexity` | 4 | C function structure |
-| `unused_self` | 4 | kept from mbrotli |
-| `trivially_copy_pass_by_ref` | 4 | kept from mbrotli |
-| `similar_names` | 2 | kept from mbrotli |
-| `unnecessary_wraps` | 2 | kept from mbrotli |
 | `float_cmp` | 2 | exact comparisons the C source makes |
 | `large_stack_arrays` | 1 | the 64 KiB output buffer in `api.rs` |
-| `needless_pass_by_value` | 1 | kept from mbrotli |
-| `match_same_arms` | 1 | kept from mbrotli |
 | `unreachable` | 1 | `shared/fixed.rs`, unreachable by construction |
+
+Now enforced (zero sites, removed from the relaxed list on December 13,
+2026): `disallowed_methods` (was 39; the library reaches those std methods
+only through the checked helpers in `src/checked.rs`, each with a local
+`#[allow]` and its reason), `unused_self` (was 4), `trivially_copy_pass_by_ref`
+(4), `similar_names` (2), `unnecessary_wraps` (2), `needless_pass_by_value`
+(1) and `match_same_arms` (1). Test modules allow `disallowed_methods` with
+the workspace's test reason.
 
 Some adopted error and configuration enums keep variants that only removed
 code constructed; they carry `#[allow(dead_code)]` with a reason.
 
-File length: the workspace gate limits source files to 600 lines. Ten adopted
-files are longer (605 to 1,198 lines, mostly because of their unit tests), and
+File length: the workspace gate limits source files to 600 lines. Nine adopted
+files are longer (up to 1,147 lines, mostly because of their unit tests), and
 splitting them would make upstream changes harder to compare, so
-`scripts/check.sh` applies a 1,200-line limit to this crate instead.
+`scripts/check.sh` applies a 1,150-line limit to this crate instead.
 
 ## Performance
 
