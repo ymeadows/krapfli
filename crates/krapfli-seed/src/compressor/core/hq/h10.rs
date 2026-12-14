@@ -13,7 +13,6 @@
 //! above relies on: it walks the matches expecting each to be longer than the
 //! last.
 
-use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
 
@@ -302,7 +301,7 @@ impl BinaryTreeMatcher {
             // reset to `invalid_pos`, and a node no chain reaches is never
             // read.
             drop(mem::take(&mut self.forest));
-            self.forest = vec![0u32; needed];
+            self.forest = crate::checked::filled(0u32, needed);
         }
     }
 
@@ -621,6 +620,10 @@ impl BinaryTreeMatcher {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
     use crate::simd::{Scalar as Level, dispatch};

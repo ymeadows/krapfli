@@ -64,9 +64,9 @@ excessive_nesting = "allow"
 too_many_arguments = "allow"
 too_many_lines = "allow"
 cognitive_complexity = "allow"
-# Relaxed: debug_assert, copy_from_slice on equal-length slices, Vec::reserve
-# and the other std APIs that clippy.toml disallows (see PROVENANCE.md).
-disallowed_methods = "allow"
+# Relaxed: debug_assert, which documents the C encoder's invariants and fires
+# in tests and fuzzing (see PROVENANCE.md). The disallowed std methods and
+# `vec!` are reached only through src/checked.rs.
 disallowed_macros = "allow"
 # Relaxed: exact float comparisons the C source makes, and the 64 KiB output
 # buffer in api.rs.

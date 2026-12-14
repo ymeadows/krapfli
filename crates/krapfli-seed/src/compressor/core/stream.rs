@@ -2,13 +2,11 @@
 //! Shared block scheduling for one-shot and incremental compression.
 
 use alloc::vec::Vec;
-use core::mem::MaybeUninit;
 
 use super::driver::Encoder;
 use super::rfc9841::context::SharedContextInner;
 use crate::compressor::session::{EncoderStatus, Operation, Progress};
 use crate::compressor::{BrotliCompressError, BrotliResult};
-use crate::shared::uninit::copy_to_uninit;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(super) enum Phase {
@@ -27,18 +25,10 @@ pub(super) struct StreamState {
     pub(super) eager: bool,
 }
 
-/// The caller's destination. One-shot vectors append without initializing spare capacity.
-#[allow(
-    dead_code,
-    reason = "adopted from mbrotli; some variants serve configurations krapfli-seed never builds"
-)]
+/// The caller's destination (mbrotli also wrote into vectors and
+/// uninitialized memory; krapfli-seed only into slices).
 pub(super) enum Destination<'a> {
     Slice(&'a mut [u8]),
-    /// Write-only: safe code cannot read these bytes back, so the fast
-    /// encoders' in-place bit writer never runs here and every block is
-    /// copied from owned encoded storage instead.
-    Uninit(&'a mut [MaybeUninit<u8>]),
-    Append(&'a mut Vec<u8>),
 }
 
 /// Output cursor for one call, with no ownership of the caller's bytes.
@@ -55,25 +45,16 @@ impl<'a> Output<'a> {
         }
     }
 
-    /// Copies only what fits; an append destination always accepts the whole part.
+    /// Copies only what fits.
     pub(super) fn append(&mut self, bytes: &[u8]) -> usize {
         let count = match &mut self.destination {
             Destination::Slice(output) => {
                 let count = bytes.len().min(output.len() - self.produced);
-                output[self.produced..self.produced + count].copy_from_slice(&bytes[..count]);
-                count
-            }
-            Destination::Uninit(output) => {
-                let count = bytes.len().min(output.len() - self.produced);
-                copy_to_uninit(
+                crate::checked::copy(
                     &mut output[self.produced..self.produced + count],
                     &bytes[..count],
                 );
                 count
-            }
-            Destination::Append(output) => {
-                output.extend_from_slice(bytes);
-                bytes.len()
             }
         };
         self.produced += count;
@@ -129,7 +110,7 @@ impl Delivery<'_, '_> {
             }
             let suffix = &bytes[direct..];
             let initialized = self.pending.len().min(suffix.len());
-            self.pending[..initialized].copy_from_slice(&suffix[..initialized]);
+            crate::checked::copy(&mut self.pending[..initialized], &suffix[..initialized]);
             self.pending.extend_from_slice(&suffix[initialized..]);
             *self.pending_end = suffix.len();
             *self.served = 0;

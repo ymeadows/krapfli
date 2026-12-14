@@ -99,7 +99,8 @@ pub(crate) fn population_cost<const N: usize>(histogram: &Histogram<N>, data_siz
             let mut counts = [data[used[0]], data[used[1]], data[used[2]], data[used[3]]];
             // The reference sorts descending with a selection sort; four
             // elements make the order fully determined either way.
-            counts.sort_unstable_by(|left, right| right.cmp(left));
+            counts.sort_unstable();
+            counts.reverse();
             let tail = counts[2] + counts[3];
             let largest = tail.max(counts[0]);
             return FOUR_SYMBOL_HISTOGRAM_COST

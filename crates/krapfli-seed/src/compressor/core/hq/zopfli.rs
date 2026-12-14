@@ -1003,10 +1003,10 @@ pub(crate) fn create_hq_zopfli_backward_references<
     // The reference starts its arena at four matches per byte and grows from
     // there; reserving the same up front keeps the peak comparable rather than
     // leaving it to `Vec`'s doubling from empty.
-    workspace.arena.reserve(4 * num_bytes);
+    crate::checked::reserve(&mut workspace.arena, 4 * num_bytes);
     // Filled in position order below, so it is never zeroed first.
     workspace.num_matches.clear();
-    workspace.num_matches.reserve(num_bytes);
+    crate::checked::reserve(&mut workspace.num_matches, num_bytes);
 
     let mut i = 0usize;
     while i + HASH_TYPE_LENGTH - 1 < num_bytes {

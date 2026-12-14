@@ -7,6 +7,10 @@
     dead_code,
     reason = "each test binary or example uses a subset of these helpers"
 )]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 
 use std::path::PathBuf;
 

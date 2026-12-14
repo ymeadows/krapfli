@@ -138,9 +138,7 @@ impl ProbeSite<'_> {
             let fourth = self.byte(remembered[3], best_len, continuation);
             (u64::from(second) << 24 | u64::from(fourth) << 56, 0)
         };
-        let mut bytes = [0u8; 16];
-        bytes[..8].copy_from_slice(&low.to_le_bytes());
-        bytes[8..].copy_from_slice(&high.to_le_bytes());
+        let bytes = (u128::from(high) << 64 | u128::from(low)).to_le_bytes();
         let lanes = u8x16::load_array(simd, bytes)
             .simd_eq(u8x16::splat(simd, continuation))
             .to_bitmask() as u16

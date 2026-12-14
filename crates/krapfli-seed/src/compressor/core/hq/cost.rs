@@ -45,7 +45,10 @@ const COMMAND_PRICE_CACHE_MIN_BYTES: usize = 128;
 /// into the total first, which makes an unused symbol dearer the more of them
 /// there are.
 fn set_cost(histogram: &[u32], literal_histogram: bool, cost: &mut [f32]) {
-    let sum: usize = histogram.iter().map(|&count| count as usize).sum();
+    let sum = histogram
+        .iter()
+        .map(|&count| count as usize)
+        .fold(0usize, usize::saturating_add);
     let log2sum = fast_log2(sum) as f32;
 
     let mut missing_symbol_sum = sum;
@@ -93,8 +96,8 @@ impl ZopfliCostModel {
     /// to zero a whole block's worth of prices it never reads.
     pub(crate) fn new(alphabet_size: usize) -> Self {
         Self {
-            cost_cmd: vec![0f32; NUM_COMMAND_SYMBOLS],
-            cost_dist: vec![0f32; alphabet_size.max(1)],
+            cost_cmd: crate::checked::filled(0f32, NUM_COMMAND_SYMBOLS),
+            cost_dist: crate::checked::filled(0f32, alphabet_size.max(1)),
             literal_costs: Vec::new(),
             min_cost_cmd: 0.0,
             distance_histogram_size: alphabet_size,
@@ -329,6 +332,10 @@ fn accumulate_literal_costs(costs: &mut [f32], num_bytes: usize) {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
 mod tests {
     use super::*;
     use crate::shared::distance::DistanceParams;

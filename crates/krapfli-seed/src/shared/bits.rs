@@ -25,7 +25,7 @@ pub(crate) trait ByteBuffer {
         let Some(window) = self.window(start..start + data.len()) else {
             return false;
         };
-        window.copy_from_slice(data);
+        crate::checked::copy(window, data);
         true
     }
 }
@@ -128,7 +128,9 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
             return;
         };
         let value = u64::from(window[0]) | (bits << (self.position & 7));
-        window.copy_from_slice(&value.to_le_bytes());
+        if let Some(window) = window.first_chunk_mut::<WRITE_SLACK>() {
+            *window = value.to_le_bytes();
+        }
         self.position += n_bits as usize;
     }
 

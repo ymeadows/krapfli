@@ -35,4 +35,3 @@ pub(crate) mod ringbuffer;
 pub(crate) mod scan;
 pub(crate) mod score;
 pub(crate) mod tables;
-pub(crate) mod uninit;
