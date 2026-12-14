@@ -68,15 +68,10 @@ cognitive_complexity = "allow"
 # and the other std APIs that clippy.toml disallows (see PROVENANCE.md).
 disallowed_methods = "allow"
 disallowed_macros = "allow"
-# Relaxed: small pedantic findings in adopted code, kept as in mbrotli.
-unused_self = "allow"
-trivially_copy_pass_by_ref = "allow"
-unnecessary_wraps = "allow"
+# Relaxed: exact float comparisons the C source makes, and the 64 KiB output
+# buffer in api.rs.
 float_cmp = "allow"
-needless_pass_by_value = "allow"
-match_same_arms = "allow"
 large_stack_arrays = "allow"
-similar_names = "allow"
 # Relaxed: one `unreachable!` in shared/fixed.rs, on a branch that cannot be
 # taken (a Vec of exactly N entries always converts to [T; N]).
 unreachable = "allow"

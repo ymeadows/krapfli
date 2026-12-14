@@ -88,12 +88,12 @@ impl DistanceCodes {
     };
 
     /// Returns the number of postfix bits.
-    pub(crate) const fn postfix_bits(&self) -> u32 {
+    pub(crate) const fn postfix_bits(self) -> u32 {
         self.postfix_bits
     }
 
     /// Returns the number of direct distance codes.
-    pub(crate) const fn direct_codes(&self) -> u32 {
+    pub(crate) const fn direct_codes(self) -> u32 {
         self.direct_codes
     }
 
@@ -255,7 +255,7 @@ impl From<QualityLevel> for usize {
 }
 
 /// Error returned by the compression entry points.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 #[allow(
     dead_code,
