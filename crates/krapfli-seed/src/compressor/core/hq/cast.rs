@@ -46,8 +46,31 @@ pub(crate) fn u32_low_bits_of_u64(value: u64) -> u32 {
 /// The low 32 bits of `value`, as C's implicit `size_t` to `uint32_t`
 /// conversion keeps them. Equal to `value as u32`.
 #[inline(always)]
-pub(crate) fn u32_low_bits(value: usize) -> u32 {
-    u32::try_from(value & 0xFFFF_FFFF).unwrap_or(u32::MAX)
+pub(crate) const fn u32_low_bits(value: usize) -> u32 {
+    // Little-endian bytes put the low 32 bits first; usize has at least four
+    // bytes (asserted above).
+    let bytes = value.to_le_bytes();
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+/// The low 32 bits of `value` reinterpreted as two's complement. Equal to
+/// `value as i32`.
+#[inline(always)]
+pub(crate) const fn i32_low_bits(value: usize) -> i32 {
+    i32::from_le_bytes(u32_low_bits(value).to_le_bytes())
+}
+
+/// `value` reinterpreted as two's complement. Equal to `value as i32`.
+#[inline(always)]
+pub(crate) const fn i32_from_u32_bits(value: u32) -> i32 {
+    i32::from_le_bytes(value.to_le_bytes())
+}
+
+/// `value` sign-extended and reinterpreted as unsigned, then cut to
+/// `usize::BITS`. Equal to `value as usize`.
+#[inline(always)]
+pub(crate) fn usize_from_i32_bits(value: i32) -> usize {
+    usize_low_bits_of_u64(u64::from_le_bytes(i64::from(value).to_le_bytes()))
 }
 
 /// The low 16 bits of `value`. Equal to `value as u16`.
@@ -107,4 +130,17 @@ pub(crate) const fn f32_from_f64(value: f64) -> f32 {
 )]
 pub(crate) const fn usize_from_f64(value: f64) -> usize {
     value as usize
+}
+
+/// `f64` to `u64`: truncates toward zero and saturates (NaN gives 0,
+/// infinity gives `u64::MAX`), the semantics of `as`.
+#[inline(always)]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "saturating truncation toward zero, which the caller relies on for its infinite sentinel"
+)]
+pub(crate) const fn u64_from_f64(value: f64) -> u64 {
+    value as u64
 }
