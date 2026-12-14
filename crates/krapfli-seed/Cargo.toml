@@ -52,11 +52,13 @@ dbg_macro = "deny"
 # docs/development/SEED_ENCODER_AUDIT.md plus the seed_diff fuzz target.
 arithmetic_side_effects = "allow"
 indexing_slicing = "allow"
-as_conversions = "allow"
-cast_possible_truncation = "allow"
-cast_sign_loss = "allow"
-cast_precision_loss = "allow"
-cast_possible_wrap = "allow"
+# Enforced since December 13, 2026: library casts go through the audited helpers in
+# src/cast.rs and src/compressor/core/hq/cast.rs.
+as_conversions = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_precision_loss = "deny"
+cast_possible_wrap = "deny"
 # Relaxed: the port keeps the reference's function boundaries and inlining
 # hints, so that it stays comparable with google/brotli and mbrotli.
 inline_always = "allow"
