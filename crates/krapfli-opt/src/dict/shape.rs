@@ -499,4 +499,81 @@ mod tests {
         assert_eq!(m & bit(5), 0);
         assert_eq!(t.suffix_mask(b""), t.empty_suffix);
     }
+
+    /// The reference uppercasing by the lead byte: below 0xC0 one byte
+    /// (flipping a lowercase ASCII letter), from 0xC0 two bytes (flipping
+    /// bit 5 of the second), from 0xE0 three (flipping bit 2 of the third).
+    #[test]
+    fn uppercase_by_lead_byte() {
+        let at = |bytes: [u8; 4], pos: usize| {
+            let mut buf = bytes;
+            let step = uppercase_at(&mut buf, pos);
+            (step, buf)
+        };
+        assert_eq!(at([b'a', b'b', 0, 0], 0), (1, [b'A', b'b', 0, 0]));
+        assert_eq!(at([b'b', b'a', 0, 0], 1), (1, [b'b', b'A', 0, 0]));
+        assert_eq!(at([b'A', 0, 0, 0], 0), (1, [b'A', 0, 0, 0]));
+        assert_eq!(at([0x00, b'a', 0, 0], 0), (1, [0x00, b'a', 0, 0]));
+        assert_eq!(at([0xBF, 0x61, 0, 0], 0), (1, [0xBF, 0x61, 0, 0]));
+        assert_eq!(at([0xC0, 0x61, 0x61, 0], 0), (2, [0xC0, 0x41, 0x61, 0]));
+        assert_eq!(at([0xC3, 0xA9, 0x61, 0], 0), (2, [0xC3, 0x89, 0x61, 0]));
+        assert_eq!(at([0xDF, 0xA0, 0x61, 0], 0), (2, [0xDF, 0x80, 0x61, 0]));
+        assert_eq!(
+            at([0xE0, 0x61, 0x61, 0x61], 0),
+            (3, [0xE0, 0x61, 0x64, 0x61])
+        );
+        assert_eq!(
+            at([0xE2, 0x82, 0xAC, 0x61], 0),
+            (3, [0xE2, 0x82, 0xA9, 0x61])
+        );
+        assert_eq!(at([0x61, 0xC3, 0xA9, 0], 1), (2, [0x61, 0xC3, 0x89, 0]));
+        // Past the end nothing is written.
+        let mut empty = [0u8; 0];
+        assert_eq!(uppercase_at(&mut empty, 0), 1);
+    }
+
+    /// The longest `prefix + suffix` of the transforms of each op, computed
+    /// from the shapes: pinned for a few ops (2 is the largest identity
+    /// affix, a prefix and suffix as in transform 73, ` the ` and ` of the `).
+    #[test]
+    fn max_affix_per_op() {
+        let t = Tables::new().unwrap();
+        for op in 0..u8::try_from(NUM_OPS).unwrap() {
+            let want = (0..NUM_TRANSFORMS)
+                .filter_map(|id| t.shape(id))
+                .filter(|s| s.op == op)
+                .map(|s| s.prefix.len() + s.suffix.len())
+                .max()
+                .unwrap_or(0);
+            assert_eq!(t.max_affix(op), want, "op {op}");
+        }
+        assert_eq!(t.max_affix(OP_IDENTITY), 13);
+        assert!(t.max_affix(OP_UPPER_FIRST) > 1);
+        // No such op.
+        assert_eq!(t.max_affix(200), 0);
+    }
+
+    #[test]
+    fn heap_bytes_counts_every_table() {
+        let t = Tables::new().unwrap();
+        let shapes = NUM_TRANSFORMS as usize * size_of::<Shape>();
+        let groups = t.prefixes().len() * size_of::<[u128; NUM_OPS]>();
+        assert!(t.heap_bytes() >= shapes + groups, "{}", t.heap_bytes());
+    }
+
+    #[test]
+    fn try_reserve_reports_failure() {
+        let mut v: Vec<u8> = Vec::new();
+        assert_eq!(try_reserve(&mut v, 10), Ok(()));
+        assert!(v.capacity() >= 10);
+        assert_eq!(
+            try_reserve(&mut v, usize::MAX),
+            Err(Error::AllocationFailed)
+        );
+        let mut wide: Vec<u64> = Vec::new();
+        assert_eq!(
+            try_reserve(&mut wide, usize::MAX / 2),
+            Err(Error::AllocationFailed)
+        );
+    }
 }
