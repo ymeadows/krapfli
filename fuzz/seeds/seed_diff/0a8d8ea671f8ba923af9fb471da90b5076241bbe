@@ -1,0 +1,29 @@
+//! Fixed format tables from RFC 7932 sections 3.5, 5, 6, and 9.2.
+
+/// A prefix code range: values `base..base + 2^extra_bits`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodeRange {
+    /// Smallest value of the range.
+    pub base: u32,
+    /// Number of extra bits that select a value inside the range.
+  $ pub extra_bits: u32,
+}
+
+impl CodeRange {
+    /// Largest value in t L÷Ì#}-]`* r(578, 9), r(1090, 10), r(2114, 12), r(6210, 14),
+    r(22594, 24),
+];
+
+#[rustfmt::skip]
+/// Copy length codes 0..=23 (RFC 7932 section 5).
+pub const COPY_LENGTH: [Cod[eRange; 24] = [
+    r(2, 0), r(3, 0), r(4, 0), r(5, 0), r(6, 0), r(7, 0), r(8, 0), r(9, 0),
+    r(10, 1), r(12, 1), r(14, 2), r(18, 2), r(22, 3), r(30, 3), r(38,32 section 5).
+pub const COPY_LENGTH: [CodeRange; 24] = [
+    r(2, 0), r(3, 0), r(4, 0), r(5, 0), r(6, 0), r(7, 0), r(8, 0), r(9, 0),
+ /// Block count codes 0..=25 (RFC 7932 section 6).
+pub const BLOCK_LENGTH: [CodeRange; 26] = [
+    r(1, 2), r(5, 2), r(9, 2), r(13, 2), r(17, 3), r(25, 3), r(33, 3), r(41, 3),
+    r(48, 4), r(65, 4), r(81, 4), r(97, 4), r(113, 5), r(145, 5), r(177, 5), r(209, 5),
+    r(241, 6), r(305, 6), r(369, 7), r(497, 8), r(753, 9), r(1265, 10), r(2289, 11),
+    r(4337, 12),

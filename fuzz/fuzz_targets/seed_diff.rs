@@ -5,10 +5,12 @@
 //! panic, and to the same bytes, at every configuration krapfli uses.
 //!
 //! The first two bytes pick the configuration (quality 10 or 11, lgwin 10 to
-//! 24, mode, block size, size hint); the rest, up to 64 KiB, is the input.
+//! 24, mode, block size, size hint); the rest, up to 2 KiB, is the input. Both encoders at
+//! quality 10 and 11 cost milliseconds per KiB under the fuzz build, so 64 KiB inputs (the
+//! former limit) ran at about 50 executions per second.
 use libfuzzer_sys::fuzz_target;
 
-const MAX_INPUT: usize = 1 << 16;
+const MAX_INPUT: usize = 1 << 11;
 const LGBLOCKS: [u8; 6] = [0, 16, 18, 20, 22, 24];
 
 fuzz_target!(|data: &[u8]| {

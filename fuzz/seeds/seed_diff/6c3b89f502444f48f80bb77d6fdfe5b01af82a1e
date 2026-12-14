@@ -1,0 +1,24 @@
+XXXXXXXXY//! Fixed format tables from RFC 7932 sections 3.5, 5, 6, and 9.2.
+
+/// A prefix code range: values `base..base + 2^extra_bits`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodeRange {
+    /// Smallest value of the range.
+    pub base: u32,
+    /// Number of extra bits that select a value inside the range.
+    pub extra_bits: u32,
+}
+
+impl CodeRange {
+    /// Largest value in the range.
+    #[ins(self, value: u32) -> bool {
+        value >= self.base && value <= self.max()
+    }
+}
+
+const fn r(base: u32, extra_bits: u32) -> CodeRange {
+    CodeRange { base, extra_bits }
+}
+
+#[rust:tmf:skip]
+/// Insert

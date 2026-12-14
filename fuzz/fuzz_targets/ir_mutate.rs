@@ -10,7 +10,11 @@ use krapfli::{BlockEncoding, Error, Limits, MetaBlockEnv, SerializeOptions};
 use krapfli_fuzz::{RefResult, ref_decode};
 use libfuzzer_sys::fuzz_target;
 
-const CAP: usize = 1 << 23;
+/// Largest input processed (the seed stream plus mutation bytes); CI also passes `-max_len`.
+const MAX_INPUT: usize = 16384;
+/// Cap on decoded size. Serialization cost grows with it, and the seed streams' structure
+/// (not their size) is what the mutations exercise.
+const CAP: usize = 1 << 20;
 
 struct Bytes<'a>(&'a [u8]);
 impl Bytes<'_> {
@@ -354,7 +358,7 @@ fn mutate_once(s: &mut Stream, b: &mut Bytes<'_>) -> Option<()> {
 }
 
 fuzz_target!(|data: &[u8]| {
-    if data.len() < 2 {
+    if data.len() < 2 || data.len() > MAX_INPUT {
         return;
     }
     let n = usize::from(u16::from_le_bytes([data[0], data[1]]));
@@ -374,13 +378,25 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let interp = krapfli::interpret::execute(&stream, &limits);
-    let opts_list = krapfli_fuzz::options_for(data);
-    if interp.is_ok() {
+    let out_len = interp.as_ref().map_or(0, |(out, _)| out.len());
+    // `stream_bits` and `meta_block_cost` each repeat the whole encoding plan, so the checks on
+    // them run on one input in 4, and always when serialization fails (to compare the errors).
+    let deep = krapfli_fuzz::one_in(data, 4, 3);
+    if interp.is_ok()
+        && krapfli_fuzz::one_in(data, 16, 2)
+        && krapfli_fuzz::search_affordable(&stream, out_len)
+    {
         krapfli_fuzz::assert_strongest_not_larger(&stream);
     }
-    for opts in opts_list {
+    for opts in krapfli_fuzz::options_for_stream(data, &stream, out_len) {
         let ser = krapfli::serialize_report(&stream, &opts);
-        let bits = krapfli::stream_bits(&stream, &opts);
+        let bits = if deep || ser.is_err() {
+            krapfli::stream_bits(&stream, &opts)
+        } else {
+            Ok(ser
+                .as_ref()
+                .map_or(0, |(b, _)| u64::try_from(b.len()).unwrap() * 8))
+        };
         match (&interp, &ser) {
             (Ok((out, traces)), Ok((bytes, reports))) => {
                 assert_eq!(
@@ -399,6 +415,9 @@ fuzz_target!(|data: &[u8]| {
                     other => panic!("reference rejects serialized IR: {other:?}"),
                 }
                 for ((mb, report), trace) in stream.meta_blocks.iter().zip(reports).zip(traces) {
+                    if !deep {
+                        break;
+                    }
                     let MetaBlock::Compressed(c) = mb else {
                         continue;
                     };

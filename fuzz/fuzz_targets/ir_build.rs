@@ -9,11 +9,18 @@ use krapfli::ir::{
     BlockSplit, Command, CompressedMetaBlock, ContextMode, DistSymbol, DistanceParams, MetaBlock,
     Stream,
 };
-use krapfli::{BlockEncoding, Limits, MetaBlockEnv, SerializeOptions};
+use krapfli::{BlockEncoding, Limits, MetaBlockEnv};
 use krapfli_fuzz::{RefResult, ref_decode};
 use libfuzzer_sys::fuzz_target;
 
-const CAP: usize = 1 << 23;
+/// Largest input processed (CI also passes `-max_len`). Longer inputs only add commands and
+/// parameter draws past what the generator below uses, so they cost time without new coverage.
+const MAX_INPUT: usize = 4096;
+/// Cap on the decoded size of the generated stream. The generator can reach long copies
+/// (above 2,118 bytes) and long inserts (above 22,594 bytes), the interesting length classes,
+/// well inside this; serialization cost grows with the decoded size.
+const MAX_OUT: u64 = 1 << 18;
+const CAP: usize = MAX_OUT as usize;
 
 struct In<'a>(&'a [u8]);
 impl In<'_> {
@@ -134,7 +141,7 @@ fn command(
             }
         }
     };
-    if (*produced as u64) + u64::from(insert) + 64 > 1 << 24 {
+    if (*produced as u64) + u64::from(insert) + 64 > MAX_OUT {
         return false;
     }
     for _ in 0..insert {
@@ -186,7 +193,7 @@ fn command(
     } else {
         return false;
     };
-    if u64::from(*produced) + u64::from(out_len) > 1 << 24 {
+    if u64::from(*produced) + u64::from(out_len) > MAX_OUT {
         return false;
     }
     let ins_code = krapfli::tables::find_code(&krapfli::tables::INSERT_LENGTH, insert).unwrap();
@@ -303,6 +310,9 @@ fn compressed(inp: &mut In<'_>, st: &mut St) -> CompressedMetaBlock {
 }
 
 fuzz_target!(|data: &[u8]| {
+    if data.len() > MAX_INPUT {
+        return;
+    }
     let mut inp = In(data);
     let window_bits = 10 + inp.u8() % 15;
     let mut st = St {
@@ -350,40 +360,28 @@ fuzz_target!(|data: &[u8]| {
         }
     };
     assert!(out == st.out, "interpret output differs from model");
-    for round in 0..2 {
-        if round == 0 {
-            krapfli_fuzz::assert_strongest_not_larger(&stream);
+    // One pass over a small option set. The first option writes codes that are then adopted, so
+    // the later `keep_codes` options exercise the kept-codes path; no second pass is needed.
+    if krapfli_fuzz::one_in(data, 16, 2) && krapfli_fuzz::search_affordable(&stream, out.len()) {
+        krapfli_fuzz::assert_strongest_not_larger(&stream);
+    }
+    // The cost accounting checks (`stream_bits`, `meta_block_cost`) each repeat the whole
+    // encoding plan, tripling the cost of an option; run them on one input in 8.
+    let deep = krapfli_fuzz::one_in(data, 8, 3);
+    for opts in krapfli_fuzz::options_for_stream(data, &stream, out.len()) {
+        let (bytes, reports) =
+            krapfli::serialize_report(&stream, &opts).unwrap_or_else(|e| panic!("serialize {e:?}"));
+        let back = krapfli::decode(&bytes, &limits).unwrap_or_else(|e| panic!("own decode {e:?}"));
+        assert!(back == out, "own decode differs");
+        match ref_decode(&bytes, out.len()) {
+            RefResult::Ok(r) => assert!(r == out, "reference output differs"),
+            other => panic!("reference rejects: {other:?}"),
         }
-        let mut opts_list = krapfli_fuzz::options_for(data);
-        opts_list.push(SerializeOptions {
-            keep_codes: true,
-            allow_uncompressed: false,
-            refine_rounds: 1,
-            ..SerializeOptions::default()
-        });
-        for opts in opts_list {
-            let t0 = std::time::Instant::now();
-            let (bytes, reports) = krapfli::serialize_report(&stream, &opts)
-                .unwrap_or_else(|e| panic!("serialize {e:?}"));
-            if std::env::var_os("TIMING").is_some() {
-                eprintln!(
-                    "{:8.3}s serialize {} B out, {} meta-blocks, {opts:?}",
-                    t0.elapsed().as_secs_f64(),
-                    bytes.len(),
-                    stream.meta_blocks.len()
-                );
-            }
+        if deep {
             assert_eq!(
                 krapfli::stream_bits(&stream, &opts).unwrap(),
                 bytes.len() as u64 * 8
             );
-            let back =
-                krapfli::decode(&bytes, &limits).unwrap_or_else(|e| panic!("own decode {e:?}"));
-            assert!(back == out, "own decode differs");
-            match ref_decode(&bytes, CAP) {
-                RefResult::Ok(r) => assert!(r == out, "reference output differs"),
-                other => panic!("reference rejects: {other:?}"),
-            }
             for ((mb, report), trace) in stream.meta_blocks.iter().zip(&reports).zip(&traces) {
                 let MetaBlock::Compressed(c) = mb else {
                     continue;
@@ -402,18 +400,18 @@ fuzz_target!(|data: &[u8]| {
                     "cost"
                 );
             }
-            if round == 0 && opts.allow_uncompressed == false && opts.keep_codes == false {
-                // Adopt the codes the serializer wrote, then exercise the kept path.
-                let parsed = krapfli::parse(&bytes, &limits).unwrap();
-                let mut it = parsed.meta_blocks.iter().filter_map(|m| match m {
-                    MetaBlock::Compressed(c) => Some(c.codes.clone()),
-                    MetaBlock::Uncompressed(_) => None,
-                });
-                for m in &mut stream.meta_blocks {
-                    if let MetaBlock::Compressed(c) = m {
-                        if let Some(codes) = it.next() {
-                            c.codes = codes;
-                        }
+        }
+        if !opts.allow_uncompressed && !opts.keep_codes {
+            // Adopt the codes the serializer wrote, then exercise the kept path.
+            let parsed = krapfli::parse(&bytes, &limits).unwrap();
+            let mut it = parsed.meta_blocks.iter().filter_map(|m| match m {
+                MetaBlock::Compressed(c) => Some(c.codes.clone()),
+                MetaBlock::Uncompressed(_) => None,
+            });
+            for m in &mut stream.meta_blocks {
+                if let MetaBlock::Compressed(c) = m {
+                    if let Some(codes) = it.next() {
+                        c.codes = codes;
                     }
                 }
             }
