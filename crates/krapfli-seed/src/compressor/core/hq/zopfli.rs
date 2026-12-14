@@ -19,6 +19,10 @@ use alloc::vec::Vec;
 use crate::simd::Simd;
 
 use super::super::cache_probe::{ProbeSite, derived_distances};
+use super::cast::{
+    f32_from_u32, i32_from_u32_bits, i32_low_bits, u8_low_bits, u32_low_bits, usize_from_i32_bits,
+    usize_from_u32,
+};
 use super::cost::ZopfliCostModel;
 use super::h10::{BackwardMatch, BinaryTreeMatcher, HASH_TYPE_LENGTH, STORE_LOOKAHEAD};
 use super::nodes::{INFINITY, PosData, StartPosQueue, ZopfliNode};
@@ -49,7 +53,7 @@ impl CacheProbe {
     #[inline(always)]
     fn distance(self, cache: &[i32; 4]) -> usize {
         // The slot is always below four; the mask only spares a range check.
-        (cache[usize::from(self.slot) & 3] + i32::from(self.offset)) as usize
+        usize_from_i32_bits(cache[usize::from(self.slot) & 3] + i32::from(self.offset))
     }
 }
 
@@ -60,7 +64,7 @@ impl CacheProbe {
 /// The first four codes are the cached distances themselves, the next six are
 /// the freshest one nudged by up to three either way, and the last six do the
 /// same to the second freshest.
-const CACHE_PROBES: [CacheProbe; NUM_DISTANCE_SHORT_CODES as usize] = [
+const CACHE_PROBES: [CacheProbe; usize_from_u32(NUM_DISTANCE_SHORT_CODES)] = [
     CacheProbe { slot: 0, offset: 0 },
     CacheProbe { slot: 1, offset: 0 },
     CacheProbe { slot: 2, offset: 0 },
@@ -98,7 +102,7 @@ const CACHE_PROBES: [CacheProbe; NUM_DISTANCE_SHORT_CODES as usize] = [
 ];
 
 /// Hits [`ProbeMemo`] holds: one per short code for each of eight starts.
-const MEMO_HITS: usize = 8 * NUM_DISTANCE_SHORT_CODES as usize;
+const MEMO_HITS: usize = 8 * usize_from_u32(NUM_DISTANCE_SHORT_CODES);
 
 /// Probe results of the distance caches already tried at one position.
 ///
@@ -233,16 +237,16 @@ fn compute_distance_shortcut(
     nodes: &[ZopfliNode],
 ) -> u32 {
     let node = &nodes[pos];
-    let c_len = node.copy_length() as usize;
-    let i_len = node.insert_length() as usize;
-    let dist = node.copy_distance() as usize;
+    let c_len = usize_from_u32(node.copy_length());
+    let i_len = usize_from_u32(node.insert_length());
+    let dist = usize_from_u32(node.copy_distance());
     if pos == 0 {
         0
     } else if dist + c_len <= block_start + pos + gap
         && dist <= max_backward_limit + gap
         && node.distance_code() > 0
     {
-        pos as u32
+        u32_low_bits(pos)
     } else {
         nodes[pos - c_len - i_len].shortcut()
     }
@@ -260,15 +264,15 @@ fn compute_distance_cache(
     dist_cache: &mut [i32; 4],
 ) {
     let mut idx = 0usize;
-    let mut p = nodes[pos].shortcut() as usize;
+    let mut p = usize_from_u32(nodes[pos].shortcut());
     while idx < 4 && p > 0 {
         let node = &nodes[p];
-        let i_len = node.insert_length() as usize;
-        let c_len = node.copy_length() as usize;
-        dist_cache[idx] = node.copy_distance() as i32;
+        let i_len = usize_from_u32(node.insert_length());
+        let c_len = usize_from_u32(node.copy_length());
+        dist_cache[idx] = i32_from_u32_bits(node.copy_distance());
         idx += 1;
         // The shortcut invariant guarantees `p >= c_len + i_len >= 2`.
-        p = nodes[p - c_len - i_len].shortcut() as usize;
+        p = usize_from_u32(nodes[p - c_len - i_len].shortcut());
     }
     // The fallback reads the saved cache from *its* beginning, not from the
     // slot being filled: whatever the chain could not supply is taken in order
@@ -402,8 +406,9 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
             (posdata.pos, posdata.costdiff, posdata.distance_cache)
         };
         let inscode = insert_length_code(pos - start);
-        let base_cost =
-            start_costdiff + INS_EXTRA[usize::from(inscode)] as f32 + model.literal_costs(0, pos);
+        let base_cost = start_costdiff
+            + f32_from_u32(INS_EXTRA[usize::from(inscode)])
+            + model.literal_costs(0, pos);
 
         // A cache already probed at this position: replay its hits.
         let mut memo_slot = None;
@@ -418,7 +423,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
                 let to = usize::from(queue.memo.ends[j]);
                 for &(code, best_len, len) in &queue.memo.hits[from..to] {
                     let code = usize::from(code);
-                    let (best_len, len) = (best_len as usize, len as usize);
+                    let (best_len, len) = (usize_from_u32(best_len), usize_from_u32(len));
                     let backward = CACHE_PROBES[code].distance(&cache);
                     let dist_cost = base_cost + model.distance_cost(code);
                     let command_costs =
@@ -432,7 +437,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
                             base_cost
                         } else {
                             dist_cost
-                        } + COPY_EXTRA[usize::from(copycode)] as f32
+                        } + f32_from_u32(COPY_EXTRA[usize::from(copycode)])
                             + command_costs[usize::from(copycode) & 31];
                         if cost < node.cost() {
                             node.record(pos, start, l, l, backward, code + 1, cost);
@@ -483,7 +488,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
                 };
                 let mut pending = u32::from(admitted) & (u32::MAX << next_code);
                 while pending != 0 {
-                    let code = pending.trailing_zeros() as usize;
+                    let code = usize_from_u32(pending.trailing_zeros());
                     pending &= pending - 1;
                     let backward = CACHE_PROBES[code].distance(&cache);
                     // One unsigned compare admits exactly `1..=max_distance`:
@@ -514,7 +519,8 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
                     if let Some(slot) = memo_slot {
                         let end = usize::from(queue.memo.ends[slot]);
                         if let Some(hit) = queue.memo.hits.get_mut(end) {
-                            *hit = (code as u8, best_len as u32, len as u32);
+                            // Exact: code is below 16 and both lengths came from u32 values.
+                            *hit = (u8_low_bits(code), u32_low_bits(best_len), u32_low_bits(len));
                             queue.memo.ends[slot] += 1;
                         }
                     }
@@ -533,7 +539,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
                             base_cost
                         } else {
                             dist_cost
-                        } + COPY_EXTRA[usize::from(copycode)] as f32
+                        } + f32_from_u32(COPY_EXTRA[usize::from(copycode)])
                             + command_costs[usize::from(copycode) & 31];
                         if cost < node.cost() {
                             node.record(pos, start, l, l, backward, code + 1, cost);
@@ -541,7 +547,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
                         }
                     }
                     best_len = len;
-                    next_code = code as u32 + 1;
+                    next_code = u32_low_bits(code) + 1;
                     continue 'probes;
                 }
                 break;
@@ -556,11 +562,11 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
 
         let mut len = min_len;
         for m in matches {
-            let dist = m.distance as usize;
+            let dist = usize_from_u32(m.distance);
             let is_dictionary_match = dist > dictionary_start + gap;
             // Every cached distance has been tried already, so these are always
             // written with a full distance code.
-            let dist_code = dist + NUM_DISTANCE_SHORT_CODES as usize - 1;
+            let dist_code = dist + usize_from_u32(NUM_DISTANCE_SHORT_CODES) - 1;
             let (dist_symbol, _) = prefix_encode_copy_distance(
                 dist_code,
                 ctx.params.dist.num_direct,
@@ -568,7 +574,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
             );
             let distnumextra = u32::from(dist_symbol >> 10);
             let dist_cost = base_cost
-                + distnumextra as f32
+                + f32_from_u32(distnumextra)
                 + model.distance_cost(usize::from(dist_symbol & 0x3FF));
 
             // Try every copy length up to this match's. A dictionary word has
@@ -591,7 +597,7 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
                     };
                     let copycode = copy_length_code(len_code);
                     let cost = dist_cost
-                        + COPY_EXTRA[usize::from(copycode)] as f32
+                        + f32_from_u32(COPY_EXTRA[usize::from(copycode)])
                         + command_costs[usize::from(copycode) & 31];
                     if cost < node.cost() {
                         node.record(pos, start, l, len_code, dist, 0, cost);
@@ -619,9 +625,9 @@ fn compute_shortest_path_from_nodes(num_bytes: usize, nodes: &mut [ZopfliNode]) 
     }
     nodes[index].set_next(u32::MAX);
     while index != 0 {
-        let len = nodes[index].command_length() as usize;
+        let len = usize_from_u32(nodes[index].command_length());
         index -= len;
-        nodes[index].set_next(len as u32);
+        nodes[index].set_next(u32_low_bits(len));
         num_commands += 1;
     }
     num_commands
@@ -647,9 +653,9 @@ fn create_commands(
     let mut first = true;
 
     while offset != u32::MAX {
-        let next = &nodes[pos + offset as usize];
-        let copy_length = next.copy_length() as usize;
-        let mut insert_length = next.insert_length() as usize;
+        let next = &nodes[pos + usize_from_u32(offset)];
+        let copy_length = usize_from_u32(next.copy_length());
+        let mut insert_length = usize_from_u32(next.insert_length());
         pos += insert_length;
         offset = next.next();
         if first {
@@ -658,17 +664,17 @@ fn create_commands(
             first = false;
         }
 
-        let distance = next.copy_distance() as usize;
-        let len_code = next.length_code() as usize;
+        let distance = usize_from_u32(next.copy_distance());
+        let len_code = usize_from_u32(next.length_code());
         let dictionary_start = (block_start + pos).min(max_backward_limit);
         let is_dictionary = distance > dictionary_start + gap;
-        let dist_code = next.distance_code() as usize;
+        let dist_code = usize_from_u32(next.distance_code());
 
         commands.push(Command::new(
             &params.dist,
             insert_length,
             copy_length,
-            len_code as i32 - copy_length as i32,
+            i32_low_bits(len_code) - i32_low_bits(copy_length),
             dist_code,
         ));
 
@@ -676,7 +682,7 @@ fn create_commands(
             state.dist_cache[3] = state.dist_cache[2];
             state.dist_cache[2] = state.dist_cache[1];
             state.dist_cache[1] = state.dist_cache[0];
-            state.dist_cache[0] = distance as i32;
+            state.dist_cache[0] = i32_low_bits(distance);
         }
 
         state.num_literals += insert_length;
@@ -727,7 +733,7 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
     let mut cur_match_pos = 0usize;
     let mut i = 0usize;
     while i + 3 < num_bytes {
-        let count = num_matches[i] as usize;
+        let count = usize_from_u32(num_matches[i]);
         let matches = &arena[cur_match_pos..cur_match_pos + count];
         let mut skip = update_nodes::<_, ENABLE_PREFIX, INDEPENDENT, true>(
             simd, &ctx, i, matches, model, queue, nodes,
@@ -759,7 +765,7 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
                     queue,
                     nodes,
                 );
-                cur_match_pos += num_matches[i] as usize;
+                cur_match_pos += usize_from_u32(num_matches[i]);
                 skip -= 1;
             }
         }
@@ -845,7 +851,7 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
             num_bytes - i,
             max_distance,
             dictionary_distance,
-            params.dist.max_distance as usize,
+            usize_from_u32(params.dist.max_distance),
             short_scan,
             scratch,
         );
@@ -927,7 +933,7 @@ pub(crate) fn create_zopfli_backward_references<
     state: &mut ZopfliState,
     commands: &mut Vec<Command>,
 ) {
-    workspace.prepare(num_bytes, params.dist.alphabet_size_limit as usize);
+    workspace.prepare(num_bytes, usize_from_u32(params.dist.alphabet_size_limit));
     let starting_dist_cache = state.dist_cache;
     // Without `ENABLE_PREFIX` the attachment is a compile-time `None`, so
     // every prefix test below folds away and `gap` is a constant zero.
@@ -984,7 +990,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
     state: &mut ZopfliState,
     commands: &mut Vec<Command>,
 ) {
-    let alphabet_size = params.dist.alphabet_size_limit as usize;
+    let alphabet_size = usize_from_u32(params.dist.alphabet_size_limit);
     workspace.prepare(num_bytes, alphabet_size);
     let max_backward_limit = params.max_backward_limit();
     let max_zopfli_len = params.max_zopfli_len();
@@ -1029,7 +1035,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
             max_length,
             max_distance,
             dictionary_distance,
-            params.dist.max_distance as usize,
+            usize_from_u32(params.dist.max_distance),
             short_scan,
             &mut workspace.arena,
         );
@@ -1037,7 +1043,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
             match *context {}
         }
         let found = workspace.arena.len() - cur_match_pos;
-        workspace.num_matches.push(found as u32);
+        workspace.num_matches.push(u32_low_bits(found));
 
         if found > 0 {
             let match_len = workspace.arena[workspace.arena.len() - 1].length();
