@@ -1035,7 +1035,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
             max_length,
             max_distance,
             dictionary_distance,
-            params.dist.max_distance as usize,
+            usize_from_u32(params.dist.max_distance),
             short_scan,
             &mut workspace.arena,
         );
@@ -1043,7 +1043,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
             match *context {}
         }
         let found = workspace.arena.len() - cur_match_pos;
-        workspace.num_matches.push(found as u32);
+        workspace.num_matches.push(u32_low_bits(found));
 
         if found > 0 {
             let match_len = workspace.arena[workspace.arena.len() - 1].length();
