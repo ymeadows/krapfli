@@ -33,6 +33,12 @@ pub(crate) fn u16_low_bits(value: usize) -> u16 {
     u16::try_from(value & 0xFFFF).unwrap_or(u16::MAX)
 }
 
+/// The low 8 bits of `value`. Equal to `value as u8`.
+#[inline(always)]
+pub(crate) fn u8_low_bits(value: usize) -> u8 {
+    u8::try_from(value & 0xFF).unwrap_or(u8::MAX)
+}
+
 /// `usize` to `f64`, rounding to nearest like C's `(double)size_t`.
 #[inline(always)]
 #[expect(
@@ -42,6 +48,17 @@ pub(crate) fn u16_low_bits(value: usize) -> u16 {
 )]
 pub(crate) const fn f64_from_usize(value: usize) -> f64 {
     value as f64
+}
+
+/// `u32` to `f32`, rounding to nearest like C's `(float)uint32_t`.
+#[inline(always)]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    reason = "round-to-nearest, the same conversion the C reference performs"
+)]
+pub(crate) const fn f32_from_u32(value: u32) -> f32 {
+    value as f32
 }
 
 /// `f64` to `f32`, rounding to nearest like C's `(float)double`.
