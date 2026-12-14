@@ -20,6 +20,29 @@ pub(crate) const fn usize_from_u32(value: u32) -> usize {
     value as usize
 }
 
+/// `usize` to `u64`: lossless because `usize` has at most 64 bits.
+#[inline(always)]
+#[expect(
+    clippy::as_conversions,
+    reason = "lossless: usize is at most 64 bits (asserted above)"
+)]
+pub(crate) const fn u64_from_usize(value: usize) -> u64 {
+    value as u64
+}
+
+/// The low `usize::BITS` bits of `value`. Equal to `value as usize`, which
+/// is lossless on 64-bit targets.
+#[inline(always)]
+pub(crate) fn usize_low_bits_of_u64(value: u64) -> usize {
+    usize::try_from(value & u64_from_usize(usize::MAX)).unwrap_or(usize::MAX)
+}
+
+/// The low 32 bits of `value`. Equal to `value as u32`.
+#[inline(always)]
+pub(crate) fn u32_low_bits_of_u64(value: u64) -> u32 {
+    u32::try_from(value & 0xFFFF_FFFF).unwrap_or(u32::MAX)
+}
+
 /// The low 32 bits of `value`, as C's implicit `size_t` to `uint32_t`
 /// conversion keeps them. Equal to `value as u32`.
 #[inline(always)]

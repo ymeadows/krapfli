@@ -15,6 +15,10 @@ use alloc::vec::Vec;
 
 use crate::backend::Backend;
 
+use super::cast::{
+    f64_from_usize, u32_low_bits, u32_low_bits_of_u64, u64_from_usize, usize_from_u32,
+    usize_low_bits_of_u64,
+};
 use super::h10::BinaryTreeMatcher;
 use super::metablock::MetaBlockBuilder;
 use super::params::{HqParams, HqQuality};
@@ -98,7 +102,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             last_processed_pos: 0,
             last_flush_pos: 0,
             commands: Vec::new(),
-            workspace: ZopfliWorkspace::new(resolved.dist.alphabet_size_limit as usize),
+            workspace: ZopfliWorkspace::new(usize_from_u32(resolved.dist.alphabet_size_limit)),
             builder: MetaBlockBuilder::default(),
             metablock: MetaBlockSplit::default(),
             saved_dist_cache: references.dist_cache,
@@ -153,7 +157,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             return;
         }
         self.ringbuffer.write(input);
-        self.input_pos += input.len() as u64;
+        self.input_pos += u64_from_usize(input.len());
         self.ringbuffer.clear_margin();
     }
 
@@ -193,8 +197,8 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
     /// Seeds the scratch buffer with the bits carried from the last meta-block.
     fn seed_storage_with_the_partial_byte(&mut self) {
         if let Some(head) = self.storage.get_mut(..2) {
-            head[0] = self.last_bytes as u8;
-            head[1] = (self.last_bytes >> 8) as u8;
+            head[0] = self.last_bytes.to_le_bytes()[0];
+            head[1] = self.last_bytes.to_le_bytes()[1];
         }
     }
 
@@ -204,7 +208,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         self.last_bytes |= 3u16 << self.last_bytes_bits;
         self.last_bytes_bits += 2;
         self.seed_storage_with_the_partial_byte();
-        self.output_len = ((self.last_bytes_bits + 7) >> 3) as usize;
+        self.output_len = usize_from_u32((self.last_bytes_bits + 7) >> 3);
         self.finished = true;
         Ok(())
     }
@@ -227,7 +231,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         } = self;
         let data = ringbuffer.buffer();
         let mask = ringbuffer.mask();
-        let (bytes, position) = (span.bytes as usize, span.position as usize);
+        let (bytes, position) = (usize_from_u32(span.bytes), usize_from_u32(span.position));
         macro_rules! search {
             ($search:ident, $simd:ident, $prefix:literal) => {
                 $search::<_, $prefix, INDEPENDENT>(
@@ -261,7 +265,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let delta = self.input_pos - self.last_processed_pos;
         let mut span = BlockSpan {
             position: wrap_position(self.last_processed_pos),
-            bytes: delta as u32,
+            bytes: u32_low_bits_of_u64(delta),
         };
 
         if delta == 0 {
@@ -284,14 +288,18 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
 
         // Theoretical maximum of one command per two bytes, plus room to merge
         // the next block in without reallocating.
-        let needed = self.commands.len() + span.bytes as usize / 2 + 1;
+        let needed = self.commands.len() + usize_from_u32(span.bytes) / 2 + 1;
         if self.commands.capacity() < needed {
             // Exactly the reference's size: `reserve` would double instead.
-            let additional = needed + span.bytes as usize / 4 + 16 - self.commands.len();
+            let additional = needed + usize_from_u32(span.bytes) / 4 + 16 - self.commands.len();
             crate::checked::reserve_exact(&mut self.commands, additional);
         }
 
-        self.prepare_matcher(span.position as usize, span.bytes as usize, is_last);
+        self.prepare_matcher(
+            usize_from_u32(span.position),
+            usize_from_u32(span.bytes),
+            is_last,
+        );
 
         // The context mode is chosen over the whole pending meta-block, not
         // just this input block, and before any command is created.
@@ -300,9 +308,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             let mask = self.ringbuffer.mask();
             HqParams::choose_context_mode(
                 data,
-                wrap_position(self.last_flush_pos) as usize,
+                usize_from_u32(wrap_position(self.last_flush_pos)),
                 mask,
-                (self.input_pos - self.last_flush_pos) as usize,
+                usize_low_bits_of_u64(self.input_pos - self.last_flush_pos),
             )
         };
 
@@ -341,7 +349,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             let max_length = self.params.max_metablock_size();
             let max_literals = max_length / 8;
             let max_commands = max_length / 8;
-            let processed_bytes = (self.input_pos - self.last_flush_pos) as usize;
+            let processed_bytes = usize_low_bits_of_u64(self.input_pos - self.last_flush_pos);
             let next_input_fits_metablock =
                 processed_bytes + self.params.input_block_size() <= max_length;
             if !is_last
@@ -369,7 +377,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         }
         debug_assert!(self.input_pos >= self.last_flush_pos);
 
-        let metablock_size = (self.input_pos - self.last_flush_pos) as usize;
+        let metablock_size = usize_low_bits_of_u64(self.input_pos - self.last_flush_pos);
         self.reserve_storage(metablock_size)?;
         self.seed_storage_with_the_partial_byte();
 
@@ -377,7 +385,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
 
         let complete = position >> 3;
         self.last_bytes = u16::from(self.storage.get(complete).copied().unwrap_or(0));
-        self.last_bytes_bits = (position & 7) as u32;
+        self.last_bytes_bits = u32_low_bits(position & 7);
         self.last_flush_pos = self.input_pos;
         if self.update_last_processed_pos() {
             self.is_prepared = false;
@@ -387,7 +395,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             self.prev_byte = self
                 .ringbuffer
                 .buffer()
-                .get(((self.last_flush_pos as u32).wrapping_sub(1) as usize) & mask)
+                .get(
+                    usize_from_u32(u32_low_bits_of_u64(self.last_flush_pos).wrapping_sub(1)) & mask,
+                )
                 .copied()
                 .unwrap_or(0);
         }
@@ -395,7 +405,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             self.prev_byte2 = self
                 .ringbuffer
                 .buffer()
-                .get(((self.last_flush_pos as u32).wrapping_sub(2) as usize) & mask)
+                .get(
+                    usize_from_u32(u32_low_bits_of_u64(self.last_flush_pos).wrapping_sub(2)) & mask,
+                )
                 .copied()
                 .unwrap_or(0);
         }
@@ -440,7 +452,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         is_last: bool,
         context_mode: ContextMode,
     ) -> BrotliResult<usize> {
-        let wrapped_last_flush_pos = wrap_position(self.last_flush_pos) as usize;
+        let wrapped_last_flush_pos = usize_from_u32(wrap_position(self.last_flush_pos));
         let Self {
             params,
             ringbuffer,
@@ -458,7 +470,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let data = ringbuffer.buffer();
         let mask = ringbuffer.mask();
 
-        let mut w = BitWriter::new(storage, *last_bytes_bits as usize);
+        let mut w = BitWriter::new(storage, usize_from_u32(*last_bytes_bits));
         if bytes == 0 {
             // Write the ISLAST and ISEMPTY bits and stop.
             w.write(2, 3);
@@ -495,7 +507,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         }
 
         let saved_last_bytes = u16::from(w.byte(1)) << 8 | u16::from(w.byte(0));
-        let saved_last_bytes_bits = *last_bytes_bits as usize;
+        let saved_last_bytes_bits = usize_from_u32(*last_bytes_bits);
 
         // The builder re-tunes the distance alphabet for this block and
         // rewrites the commands' prefixes to match, so the writer has to be
@@ -516,7 +528,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             &mut block_dist,
             mb,
         );
-        optimize_histograms(block_dist.alphabet_size_limit as usize, mb);
+        optimize_histograms(usize_from_u32(block_dist.alphabet_size_limit), mb);
         writer.store_meta_block(
             data,
             wrapped_last_flush_pos,
@@ -536,8 +548,8 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             // Compressing made it bigger; store the bytes as they are.
             references.dist_cache = *saved_dist_cache;
             w.rewind(saved_last_bytes_bits);
-            w.set_byte(0, saved_last_bytes as u8);
-            w.set_byte(1, (saved_last_bytes >> 8) as u8);
+            w.set_byte(0, saved_last_bytes.to_le_bytes()[0]);
+            w.set_byte(1, saved_last_bytes.to_le_bytes()[1]);
             store_uncompressed_meta_block(
                 is_last,
                 data,
@@ -573,16 +585,16 @@ fn should_compress(
     if num_commands >= (bytes >> 8) + 2 {
         return true;
     }
-    if num_literals as f64 <= LITERAL_FRACTION * bytes as f64 {
+    if f64_from_usize(num_literals) <= LITERAL_FRACTION * f64_from_usize(bytes) {
         return true;
     }
     let mut literal_histo = HistogramLiteral::default();
-    let bit_cost_threshold = bytes as f64 * MIN_ENTROPY / f64::from(SAMPLE_RATE);
-    let samples = crate::checked::div_ceil(bytes, SAMPLE_RATE as usize);
-    let mut pos = last_flush_pos as u32;
+    let bit_cost_threshold = f64_from_usize(bytes) * MIN_ENTROPY / f64::from(SAMPLE_RATE);
+    let samples = crate::checked::div_ceil(bytes, usize_from_u32(SAMPLE_RATE));
+    let mut pos = u32_low_bits_of_u64(last_flush_pos);
     for _ in 0..samples {
         literal_histo.add(usize::from(
-            data.get(pos as usize & mask).copied().unwrap_or(0),
+            data.get(usize_from_u32(pos) & mask).copied().unwrap_or(0),
         ));
         pos = pos.wrapping_add(SAMPLE_RATE);
     }
