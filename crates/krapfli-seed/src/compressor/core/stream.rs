@@ -13,7 +13,6 @@ use crate::shared::uninit::copy_to_uninit;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(super) enum Phase {
     Open,
-    Flushed,
     Finished,
     Failed,
 }
@@ -23,7 +22,6 @@ pub(super) enum Phase {
 pub(super) struct StreamState {
     pub(super) phase: Phase,
     limit: usize,
-    flint: bool,
     /// krapfli-seed: encode a block that a Process call fills at the end of
     /// its input (see [`StreamState::process`]).
     pub(super) eager: bool,
@@ -123,10 +121,7 @@ impl Delivery<'_, '_> {
         input: &[u8],
         operation: Operation,
     ) -> BrotliResult<()> {
-        let bytes = match operation {
-            Operation::Flush => encoder.flush_block(input, attached)?,
-            _ => encoder.encode_block_with(input, operation == Operation::Finish, attached)?,
-        };
+        let bytes = encoder.encode_block_with(input, operation == Operation::Finish, attached)?;
         let direct = self.output.append(bytes);
         if direct < bytes.len() {
             if !self.allow_pending {
@@ -144,11 +139,10 @@ impl Delivery<'_, '_> {
 }
 
 impl StreamState {
-    pub(super) const fn new(limit: usize, flint: bool) -> Self {
+    pub(super) const fn new(limit: usize) -> Self {
         Self {
             phase: Phase::Open,
             limit,
-            flint,
             eager: false,
         }
     }
@@ -156,7 +150,7 @@ impl StreamState {
     /// Returns the input one block holds: the most a stream gathers before
     /// it has to encode, which is when C's `UpdateSizeHint` runs.
     pub(super) const fn block_limit(&self) -> usize {
-        if self.flint { 2 } else { self.limit }
+        self.limit
     }
 
     /// Drains output first, then borrows complete blocks or stages an undecided tail.
@@ -185,21 +179,11 @@ impl StreamState {
             if self.phase == Phase::Finished {
                 break EncoderStatus::Finished;
             }
-            if self.phase == Phase::Flushed
-                && consumed == input.len()
-                && operation == Operation::Flush
-            {
-                break EncoderStatus::NeedsInput;
-            }
             let limit = self.block_limit();
             let take = (limit - buffers.staging.len()).min(input.len() - consumed);
             let at_end = consumed + take == input.len();
-            let restart = self.flint
-                && buffers.staging.len() + take == 2
-                && (!at_end || operation != Operation::Finish);
             let fills_block = buffers.staging.len() + take == limit;
-            if at_end && operation == Operation::Process && !restart && !(self.eager && fills_block)
-            {
+            if at_end && operation == Operation::Process && !(self.eager && fills_block) {
                 buffers
                     .staging
                     .extend_from_slice(&input[consumed..consumed + take]);
@@ -209,9 +193,7 @@ impl StreamState {
                 }
                 break EncoderStatus::NeedsInput;
             }
-            let block_operation = if restart {
-                Operation::Flush
-            } else if at_end {
+            let block_operation = if at_end {
                 operation
             } else {
                 Operation::Process
@@ -240,14 +222,11 @@ impl StreamState {
             }
             consumed += take;
             buffers.staging.clear();
-            self.phase = match block_operation {
-                Operation::Finish => Phase::Finished,
-                Operation::Flush if !restart => Phase::Flushed,
-                _ => Phase::Open,
+            self.phase = if block_operation == Operation::Finish {
+                Phase::Finished
+            } else {
+                Phase::Open
             };
-            if restart {
-                self.flint = false;
-            }
         };
         Ok(Progress {
             consumed,

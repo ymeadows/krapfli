@@ -15,7 +15,6 @@ use alloc::boxed::Box;
 use crate::backend::Backend;
 
 use super::hq::encoder::HqEncoder;
-use super::hq::params::HqParams;
 use super::rfc9841::context::SharedContextInner;
 use crate::compressor::{BrotliCompressError, BrotliResult, CompressParams, QualityLevel};
 
@@ -58,55 +57,6 @@ impl<const INDEPENDENT: bool> Encoder<INDEPENDENT> {
         }
     }
 
-    /// Restores the encoder for another stream with the same parameters.
-    ///
-    /// Returns `false` when `params` and `size_hint` would not resolve to this
-    /// encoder's shape, in which case nothing is touched and the caller has to
-    /// build a new one. A greedy encoder keeps its shape across size hints
-    /// and windows unless they select another match finder; a new window only
-    /// reshapes the ring buffer, keeping its allocation. A `true` return leaves
-    /// the encoder exactly as [`Encoder::new`] would have: every allocation
-    /// is kept, but no state from the previous stream survives.
-    pub(crate) fn reset_for(&mut self, params: &CompressParams, size_hint: usize) -> bool {
-        let _ = size_hint;
-        match self {
-            Self::Hq(encoder) => {
-                let Ok(fresh) = HqParams::new(params) else {
-                    return false;
-                };
-                if fresh != *encoder.params() {
-                    return false;
-                }
-                encoder.reset();
-                true
-            }
-        }
-    }
-
-    /// Re-aims an encoder that has not encoded any input at `params`' size
-    /// hint, the way C's first `EncodeData` sets up its hasher, with storage
-    /// sized for `expected_input` bytes (zero if unknown).
-    ///
-    /// Only the greedy family reads the hint. Its encoder is retargeted in
-    /// place when the hint keeps its shape and `expected_input` its match
-    /// finder variant, and is otherwise rebuilt; the rebuilt one keeps the
-    /// header bits an earlier empty flush may already have written. Either
-    /// way its full quick table is allocated here, before the window is.
-    ///
-    /// # Errors
-    ///
-    /// Propagates what [`GreedyEncoder::expecting`] reports.
-    pub(crate) fn retarget_size_hint(
-        &mut self,
-        backend: Backend,
-        params: &CompressParams,
-        expected_input: usize,
-    ) -> BrotliResult<()> {
-        // Only the greedy family (dropped in krapfli-seed) reads the hint.
-        let _ = (backend, params, expected_input);
-        Ok(())
-    }
-
     /// Compresses one block, consulting `attached` for matches.
     ///
     /// `None` is exactly [`Encoder::encode_block`]. A non-empty context only
@@ -126,30 +76,6 @@ impl<const INDEPENDENT: bool> Encoder<INDEPENDENT> {
             Self::Hq(encoder) => encoder.encode_block_with(input, is_last, attached),
         }
     }
-
-    /// Compresses one block, closes the meta-block and realigns the stream.
-    ///
-    /// Mirrors `BROTLI_OPERATION_FLUSH`. Unlike [`Encoder::encode_block`] this
-    /// never leaves a meta-block half-gathered, so every byte returned by the
-    /// encoder so far decodes to every byte fed into it so far. The stream
-    /// stays open: a later [`Encoder::encode_block`] with `is_last` still
-    /// terminates it.
-    ///
-    /// The result is empty only when nothing was buffered and the stream was
-    /// already byte-aligned.
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`BrotliCompressError::BufferOverflow`] from the encoders.
-    pub(crate) fn flush_block(
-        &mut self,
-        input: &[u8],
-        attached: Option<&SharedContextInner>,
-    ) -> BrotliResult<&[u8]> {
-        match self {
-            Self::Hq(encoder) => encoder.flush_block(input, attached),
-        }
-    }
 }
 
 /// A retained encoder, reused when the next call resolves to the same shape.
@@ -162,22 +88,10 @@ impl<const INDEPENDENT: bool> Encoder<INDEPENDENT> {
 pub(crate) struct EncoderCache {
     /// The retained encoder, absent until the first call fills it.
     encoder: Option<Encoder>,
-    /// The backend the retained encoder was built for; a reuse has to agree
-    /// on it, since it selects the kernels every block runs.
-    backend: Option<Backend>,
-}
-
-impl core::fmt::Debug for EncoderCache {
-    /// Reports whether an encoder is retained, without naming its type.
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("EncoderCache")
-            .field("retained", &self.encoder.is_some())
-            .finish_non_exhaustive()
-    }
 }
 
 impl EncoderCache {
-    /// Returns an encoder for `params`, reusing the retained one if it fits.
+    /// Builds the encoder for `params` and retains it for the session.
     ///
     /// # Errors
     ///
@@ -189,21 +103,11 @@ impl EncoderCache {
         params: &CompressParams,
         size_hint: usize,
     ) -> BrotliResult<&mut Encoder> {
-        let reusable = self.backend == Some(backend)
-            && self
-                .encoder
-                .as_mut()
-                .is_some_and(|encoder| encoder.reset_for(params, size_hint));
-        if !reusable {
-            self.encoder = Some(Encoder::new(backend, params, size_hint)?);
-            self.backend = Some(backend);
-        }
-        match self.encoder.as_mut() {
-            Some(encoder) => Ok(encoder),
-            // Unreachable: the branch above assigns `Some` on every path that
-            // did not already hold one.
-            None => Err(BrotliCompressError::BufferOverflow),
-        }
+        // krapfli-seed starts one stream per compressor, so there is never
+        // a retained encoder to reuse.
+        Ok(self
+            .encoder
+            .insert(Encoder::new(backend, params, size_hint)?))
     }
 
     /// Returns the retained encoder, if a call has already built one.
@@ -219,7 +123,6 @@ impl EncoderCache {
     /// removes the question.
     pub(crate) fn invalidate(&mut self) {
         self.encoder = None;
-        self.backend = None;
     }
 }
 
