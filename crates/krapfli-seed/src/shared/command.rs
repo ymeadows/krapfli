@@ -210,7 +210,8 @@ impl Command {
             prefix_encode_copy_distance(distance_code, dist.num_direct, dist.postfix_bits);
         let cmd_prefix = length_code(
             insertlen,
-            (copylen as i64 + copylen_code_delta as i64) as usize,
+            // The i64 sum of C, cut to `usize`: the same bits as this wrapping sum.
+            copylen.wrapping_add(crate::cast::i32_to_usize(copylen_code_delta)),
             (dist_prefix & DIST_CODE_MASK) == 0,
         );
         Self {

@@ -44,7 +44,7 @@ fn log2_beyond_table(value: usize) -> f64 {
 /// directly.
 #[inline]
 pub(crate) fn log2(value: usize) -> f64 {
-    (value as f64).log2()
+    crate::cast::usize_to_f64(value).log2()
 }
 
 #[cfg(test)]
