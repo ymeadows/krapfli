@@ -58,6 +58,10 @@ MSRV: `RUSTUP_TOOLCHAIN=1.95 cargo build --workspace --all-targets --all-feature
 succeeds on rustc 1.95 (installed with `rustup toolchain install 1.95 --profile minimal`). The
 declared `rust-version = "1.95"` is accurate for the build. Tests were not run on 1.95.
 
+**Full gate, December 13, 2026, 4:25 pm** (`scripts/check.sh`, unfiltered reference test matrix,
+after the `krapfli-seed` merge): fmt, clippy, doc, test (1,054 s), deny, audit, vet, typos,
+machete, file-length, allows, spdx, and canary all PASS.
+
 ## 2. Coverage (`cargo llvm-cov`)
 
 **Latest run: December 13, 2026** (`WARN_ONLY=1 KRAPFLI_REF_FILTER=alice scripts/coverage.sh`,
