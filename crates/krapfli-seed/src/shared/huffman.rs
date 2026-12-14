@@ -16,6 +16,7 @@ use super::constants::{
 use super::tables::{
     CODE_LENGTH_HUFFMAN_DEPTHS, CODE_LENGTH_HUFFMAN_SYMBOLS, REVERSE_LUT, SHELL_GAPS, STORAGE_ORDER,
 };
+use crate::cast::{i32_to_usize, low_u8, u32_to_usize, usize_low_i16, usize_low_u16, usize_to_u64};
 
 /// Number of nodes a Huffman build over `n` symbols needs.
 pub(crate) const fn tree_capacity(symbols: usize) -> usize {
@@ -84,23 +85,25 @@ fn set_depth(root: usize, pool: &[HuffmanNode], depth: &mut [u8], max_depth: i32
             if level > max_depth {
                 return false;
             }
-            if let Some(slot) = stack.get_mut(level as usize) {
+            if let Some(slot) = stack.get_mut(i32_to_usize(level)) {
                 *slot = i32::from(node.index_right_or_value);
             }
-            p = node.index_left as usize;
+            p = i32_to_usize(i32::from(node.index_left));
             continue;
         }
-        if let Some(slot) = depth.get_mut(node.index_right_or_value as usize) {
-            *slot = level as u8;
+        if let Some(slot) = depth.get_mut(i32_to_usize(i32::from(node.index_right_or_value))) {
+            // `level` is between 0 and `max_depth`, at most 15; keep its low byte.
+            let [low, ..] = level.to_le_bytes();
+            *slot = low;
         }
-        while level >= 0 && stack[level as usize] == -1 {
+        while level >= 0 && stack[i32_to_usize(level)] == -1 {
             level -= 1;
         }
         if level < 0 {
             return true;
         }
-        p = stack[level as usize] as usize;
-        stack[level as usize] = -1;
+        p = i32_to_usize(stack[i32_to_usize(level)]);
+        stack[i32_to_usize(level)] = -1;
     }
 }
 
@@ -161,18 +164,18 @@ const EXACT_COUNT_BUCKETS: usize = 64;
 /// Buckets `sort_leaves` uses: the exact ones, then one per power of two up
 /// to `u32::MAX`.
 const COUNT_BUCKETS: usize =
-    EXACT_COUNT_BUCKETS + 32 - EXACT_COUNT_BUCKETS.trailing_zeros() as usize;
+    EXACT_COUNT_BUCKETS + 32 - u32_to_usize(EXACT_COUNT_BUCKETS.trailing_zeros());
 
 /// Returns the bucket of a leaf with `count` occurrences.
 const fn count_bucket(count: u32) -> usize {
-    if (count as usize) < EXACT_COUNT_BUCKETS {
-        count as usize
+    if u32_to_usize(count) < EXACT_COUNT_BUCKETS {
+        u32_to_usize(count)
     } else {
         let log2 = match count.checked_ilog2() {
             Some(log2) => log2,
             None => 0,
         };
-        EXACT_COUNT_BUCKETS + (log2 - EXACT_COUNT_BUCKETS.trailing_zeros()) as usize
+        EXACT_COUNT_BUCKETS + u32_to_usize(log2 - EXACT_COUNT_BUCKETS.trailing_zeros())
     }
 }
 
@@ -208,7 +211,7 @@ fn sort_leaves<'a>(
     if n < INSERTION_SORT_LIMIT {
         let mut k = 0usize;
         super::scan::for_each_nonzero_u32_rev(&data[..length], |i, count| {
-            tree[k] = HuffmanNode::leaf(count.max(count_limit), i as i16);
+            tree[k] = HuffmanNode::leaf(count.max(count_limit), usize_low_i16(i));
             k += 1;
         });
         sort_items::<true>(tree, n);
@@ -224,7 +227,7 @@ fn sort_leaves<'a>(
     super::scan::for_each_nonzero_u32_rev(&data[..length], |i, count| {
         let count = count.max(count_limit);
         let slot = &mut rank[count_bucket(count)];
-        tree[usize::from(*slot)] = HuffmanNode::leaf(count, i as i16);
+        tree[usize::from(*slot)] = HuffmanNode::leaf(count, usize_low_i16(i));
         *slot += 1;
     });
     for b in EXACT_COUNT_BUCKETS..COUNT_BUCKETS {
@@ -274,8 +277,9 @@ fn merge_nodes(tree: &mut [HuffmanNode], n: usize) -> usize {
             // Wrapping matches the reference, which relies on unsigned
             // wraparound for histograms that saturate a 32-bit counter.
             total_count: left_count.wrapping_add(right_count),
-            index_left: left as i16,
-            index_right_or_value: right as i16,
+            // Node indices stay below 2 * 704 + 1, so they fit i16.
+            index_left: usize_low_i16(left),
+            index_right_or_value: usize_low_i16(right),
         };
         tree[parent + 1] = HuffmanNode::SENTINEL;
     }
@@ -297,7 +301,7 @@ pub(crate) fn create_huffman_tree(
     loop {
         let (nodes, n) = sort_leaves(data, length, count_limit, tree);
         if n == 1 {
-            depth[nodes[0].index_right_or_value as usize] = 1;
+            depth[i32_to_usize(i32::from(nodes[0].index_right_or_value))] = 1;
             return;
         }
 
@@ -320,7 +324,8 @@ fn reverse_bits(num_bits: usize, bits: u16) -> u16 {
         retval |= usize::from(REVERSE_LUT[usize::from(bits & 0x0F)]);
         i += 4;
     }
-    (retval >> (num_bits.wrapping_neg() & 0x03)) as u16
+    // At most 16 reversed bits remain after the shift, as in C's `uint16_t`.
+    usize_low_u16(retval >> (num_bits.wrapping_neg() & 0x03))
 }
 
 /// Turns canonical bit depths into the bit patterns Brotli expects.
@@ -333,7 +338,8 @@ pub(crate) fn convert_bit_depths_to_symbols(depth: &[u8], len: usize, bits: &mut
     super::scan::for_each_nonzero_u8(&depth[..len], |i, d| {
         bl_count[usize::from(d) & 15] += 1;
         if let Some(slot) = nonzero.get_mut(n) {
-            *slot = i as u16;
+            // Symbol indices are below 704.
+            *slot = usize_low_u16(i);
         }
         n += 1;
     });
@@ -410,7 +416,10 @@ impl CodeLengthRuns {
         let start = self.len;
         repetitions -= 3;
         loop {
-            self.push(REPEAT_PREVIOUS_CODE_LENGTH as u8, (repetitions & 0x3) as u8);
+            self.push(
+                low_u8(REPEAT_PREVIOUS_CODE_LENGTH),
+                low_u8(repetitions & 0x3),
+            );
             repetitions >>= 2;
             if repetitions == 0 {
                 break;
@@ -435,7 +444,7 @@ impl CodeLengthRuns {
         let start = self.len;
         repetitions -= 3;
         loop {
-            self.push(REPEAT_ZERO_CODE_LENGTH as u8, (repetitions & 0x7) as u8);
+            self.push(low_u8(REPEAT_ZERO_CODE_LENGTH), low_u8(repetitions & 0x7));
             repetitions >>= 3;
             if repetitions == 0 {
                 break;
@@ -525,7 +534,7 @@ fn store_code_length_code(
             2
         };
     }
-    w.write(2, skip_some as u64);
+    w.write(2, usize_to_u64(skip_some));
     for &order in &STORAGE_ORDER[skip_some..codes_to_store] {
         let l = usize::from(bitdepth[order]);
         w.write(
@@ -596,7 +605,7 @@ fn store_simple_code(
     w: &mut BitWriter<'_, impl ByteBuffer + ?Sized>,
 ) {
     w.write(2, 1);
-    w.write(2, (count - 1) as u64);
+    w.write(2, usize_to_u64(count - 1));
     for i in 0..count {
         for j in (i + 1)..count {
             if depth[symbols[j]] < depth[symbols[i]]
@@ -608,7 +617,7 @@ fn store_simple_code(
         }
     }
     for &symbol in &symbols[..count] {
-        w.write(max_bits, symbol as u64);
+        w.write(max_bits, usize_to_u64(symbol));
     }
     if count == 4 {
         w.write(1, u64::from(depth[symbols[0]] == 1));
@@ -656,7 +665,7 @@ pub(crate) fn build_and_store_huffman_tree(
 
     if count <= 1 {
         w.write(4, 1);
-        w.write(max_bits, symbols[0] as u64);
+        w.write(max_bits, usize_to_u64(symbols[0]));
         depth[symbols[0]] = 0;
         bits[symbols[0]] = 0;
         return;
