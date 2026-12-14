@@ -385,30 +385,5 @@ impl LiteralPrefix {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    clippy::disallowed_macros,
-    reason = "tests build small fixtures with `vec!` and sort and slice them directly"
-)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn perturbation_is_seeded_and_bounded() {
-        let base = vec![vec![1.0, 2.0, f64::INFINITY, 8.0]; 3];
-        let run = |seed: u64| {
-            let mut t = base.clone();
-            let mut state = seed;
-            perturb_costs(&mut t, &mut state, 0.25);
-            t
-        };
-        assert_eq!(run(7), run(7));
-        assert_ne!(run(7), run(8));
-        let out = run(7);
-        let pairs = out.iter().flatten().zip(base.iter().flatten());
-        for (&c, &o) in pairs {
-            let bounded = c >= o * 0.75 && c <= o * 1.25;
-            assert!(bounded || (o.is_infinite() && c.is_infinite()));
-        }
-    }
-}
+#[path = "model_tests.rs"]
+mod tests;

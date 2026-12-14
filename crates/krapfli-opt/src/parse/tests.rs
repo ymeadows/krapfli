@@ -226,3 +226,195 @@ fn predictions_track_exact_costs() {
         );
     }
 }
+
+/// Every field of the settings of each effort tier, on both sides of every
+/// boundary (0, 1, 2, 10, 11, 100, 101).
+#[test]
+fn from_effort_fields_per_tier() {
+    // (level, starts, labels, iterations, length_cap)
+    let tiers = [
+        (0, 4, 1, 1, 150),
+        (1, 8, 2, 1, 150),
+        (2, 8, 4, 2, 325),
+        (10, 8, 4, 2, 325),
+        (11, 16, 8, 2, 1000),
+        (100, 16, 8, 2, 1000),
+        (101, 32, 16, 3, 4096),
+        (1000, 32, 16, 3, 4096),
+        (u32::MAX, 32, 16, 3, 4096),
+    ];
+    for (level, starts, labels, iterations, length_cap) in tiers {
+        let cfg = ParseConfig::from_effort(&Effort { level, seed: 9 });
+        let want = ParseConfig {
+            starts,
+            labels,
+            iterations,
+            length_cap,
+            skip_len: length_cap.max(4096),
+            cost_mode: CostMode::Shannon,
+            missing_penalty: 2.0,
+            label_memory: 1 << 30,
+            perturb: None,
+            segment: 65_536,
+        };
+        assert_eq!(cfg, want, "level {level}");
+    }
+    assert_eq!(DEFAULT_LABEL_MEMORY, 1_073_741_824);
+    assert_eq!(DEFAULT_SEGMENT, 65_536);
+}
+
+#[test]
+fn segment_span_adds_an_eighth_of_lookahead() {
+    let cfg = |segment| ParseConfig {
+        segment,
+        ..ParseConfig::from_effort(&Effort::default())
+    };
+    // No segments: the whole meta-block.
+    assert_eq!(segment_span(&cfg(0), 1000), 1000);
+    assert_eq!(segment_span(&cfg(0), 0), 0);
+    // 100 positions plus 100 / 8 = 12 of lookahead.
+    assert_eq!(segment_span(&cfg(100), 1000), 112);
+    assert_eq!(segment_span(&cfg(64), 1000), 72);
+    assert_eq!(segment_span(&cfg(7), 1000), 7);
+    // Capped by the meta-block length.
+    assert_eq!(segment_span(&cfg(100), 50), 50);
+    assert_eq!(segment_span(&cfg(100), 112), 112);
+    assert_eq!(segment_span(&cfg(100), 111), 111);
+    assert_eq!(segment_span(&cfg(usize::MAX), 5), 5);
+}
+
+/// The capped table is the uncapped one when the matches fit, and nothing
+/// when they do not (one match too few is already over).
+#[test]
+fn capped_match_table_respects_its_cap() {
+    let data = text(3000, 5);
+    let env = MetaBlockEnv {
+        data: &data,
+        start: 0,
+        window_bits: 18,
+    };
+    let config = Config::practical();
+    let full = build_match_table(&env, data.len(), config).unwrap();
+    let total = full.total_matches();
+    assert!(total > 100);
+    let fits = build_match_table_capped(&env, data.len(), config, total)
+        .unwrap()
+        .unwrap();
+    assert_eq!(fits.total_matches(), total);
+    assert_eq!(fits.range(), full.range());
+    for pos in [0usize, 1, 500, 2999] {
+        assert_eq!(fits.get(pos), full.get(pos));
+    }
+    let over = build_match_table_capped(&env, data.len(), config, total - 1).unwrap();
+    assert!(over.is_none());
+    assert!(
+        build_match_table_capped(&env, data.len(), config, 0)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        build_match_table_capped(&env, data.len(), config, usize::MAX)
+            .unwrap()
+            .is_some()
+    );
+    // A meta-block outside the data is an error, as for the uncapped build.
+    assert!(build_match_table_capped(&env, data.len() + 1, config, usize::MAX).is_err());
+}
+
+/// Random-looking bytes from a fixed generator.
+fn noise(len: usize, seed: u32) -> Vec<u8> {
+    let mut x = seed | 1;
+    (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x >> 8) as u8
+        })
+        .collect()
+}
+
+/// A block of noise, 3000 bytes of other noise, and the first block again.
+fn far_repeat() -> Vec<u8> {
+    let head = noise(64, 11);
+    let mut data = head.clone();
+    data.extend(noise(3000, 12));
+    data.extend(head);
+    data
+}
+
+/// The match distance is clamped to the window: with a 10-bit window (1008
+/// bytes back) the repeat 3064 bytes back is not offered, with an 18-bit
+/// window it is.
+#[test]
+fn match_tables_clamp_the_distance_to_the_window() {
+    let data = far_repeat();
+    let start = 3064;
+    let config = Config {
+        max_distance: 1 << 24,
+        ..Config::exact()
+    };
+    let longest = |window_bits| {
+        let env = MetaBlockEnv {
+            data: &data,
+            start,
+            window_bits,
+        };
+        let table = build_match_table(&env, 64, config).unwrap();
+        let capped = build_match_table_capped(&env, 64, config, usize::MAX)
+            .unwrap()
+            .unwrap();
+        assert_eq!(capped.total_matches(), table.total_matches());
+        (start..start + 64)
+            .flat_map(|p| table.get(p).iter().copied())
+            .map(|m| (m.len, m.dist))
+            .max()
+    };
+    assert_eq!(longest(18), Some((64, 3064)));
+    let small = longest(10);
+    assert!(small.is_none_or(|(_, dist)| dist <= 1008), "{small:?}");
+}
+
+/// A sliding finder clamps its distance to the window like a table does, so
+/// both give the same parse of a block whose repeats lie beyond the window.
+#[test]
+fn finder_source_clamps_the_distance_to_the_window() {
+    let mut data = far_repeat();
+    data.extend(text(2000, 4));
+    data.extend(far_repeat());
+    let params = krapfli_cref::Params {
+        quality: 9,
+        lgwin: 10,
+        ..krapfli_cref::Params::default()
+    };
+    let bytes = krapfli_cref::compress(&data, &params).unwrap();
+    let stream = krapfli::parse(&bytes, &Limits::unlimited()).unwrap();
+    assert_eq!(stream.window_bits, 10);
+    let mb = stream
+        .meta_blocks
+        .iter()
+        .find_map(|b| match b {
+            MetaBlock::Compressed(mb) => Some((**mb).clone()),
+            MetaBlock::Uncompressed(_) => None,
+        })
+        .unwrap();
+    let env = MetaBlockEnv {
+        data: &data,
+        start: 0,
+        window_bits: 10,
+    };
+    let len = meta_block_len(&mb, &env).unwrap();
+    assert!(len > 4000);
+    let config = Config {
+        max_distance: 1 << 24,
+        ..Config::exact()
+    };
+    let table = build_match_table(&env, len, config).unwrap();
+    let cfg = ParseConfig::from_effort(&Effort { level: 2, seed: 0 });
+    let (a, _) = reparsed(&mb, &env, &cfg, MatchSource::Table(&table));
+    let (b, _) = reparsed(&mb, &env, &cfg, MatchSource::Finder(config));
+    assert_eq!(a, b);
+}
+
+#[path = "pin_tests.rs"]
+mod pins;

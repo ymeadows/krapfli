@@ -437,3 +437,33 @@ impl<'a, 'e> Session<'a, 'e> {
         Ok(improved)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An explicit thread count is used as is, with or without a scope; 0
+    /// means the innermost scope, else the available parallelism (at most 8).
+    #[test]
+    fn resolve_threads_counts() {
+        for n in [1u32, 2, 3, 7, 8, 64] {
+            assert_eq!(resolve_threads(n), usize::try_from(n).unwrap());
+        }
+        let available = std::thread::available_parallelism().map_or(1, usize::from);
+        assert_eq!(resolve_threads(0), available.min(8));
+        {
+            let _outer = scoped_threads(3);
+            assert_eq!(resolve_threads(0), 3);
+            assert_eq!(resolve_threads(5), 5);
+            {
+                let _inner = scoped_threads(2);
+                assert_eq!(resolve_threads(0), 2);
+            }
+            assert_eq!(resolve_threads(0), 3);
+            // A scope of 0 restores the default (it does not keep the outer count).
+            let _default = scoped_threads(0);
+            assert_eq!(resolve_threads(0), available.min(8));
+        }
+        assert_eq!(resolve_threads(0), available.min(8));
+    }
+}
