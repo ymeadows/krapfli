@@ -38,7 +38,7 @@ library (non-test) sites, from `cargo clippy` with the lints turned to warnings 
 | --- | --- | --- |
 | Indexing and slicing (`indexing_slicing`) | 445 | Index arithmetic follows the C encoder; bounds hold by the same invariants (block sizes, ring buffer masks, alphabet sizes). |
 | Arithmetic that can overflow (`arithmetic_side_effects`) | 775 | Overflow checks are on in release (workspace profile), so overflow panics instead of wrapping. Intentional wrapping is written as `wrapping_*` (31 sites). |
-| `as` conversions | 367 | Mostly widening (`u32` to `usize`) or masked narrowing; 120 flagged as possibly truncating, 22 as sign-losing, 11 as possibly wrapping. |
+| `as` conversions | 0 in library code (was 370) | Enforced by the crate's lint table since December 13, 2026. Conversions go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs`, which hold the only remaining casts; test modules keep plain casts. |
 | `unreachable!` | 1 | `shared/fixed.rs`: a boxed slice of `N` entries converted to `[T; N]`, which cannot fail. |
 | `assert!` | 2 | Both are compile-time `const` assertions (`h10.rs`, `literal_cost.rs`). |
 | `debug_assert!` | 14 | Off in release; they document C invariants and fire in tests and fuzzing. |

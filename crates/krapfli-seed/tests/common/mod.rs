@@ -289,7 +289,7 @@ pub(crate) fn text_like(len: usize, mut state: u64) -> Vec<u8> {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
-        out.extend_from_slice(WORDS[(state % 16) as usize].as_bytes());
+        out.extend_from_slice(WORDS[usize::try_from(state % 16).unwrap()].as_bytes());
         out.push(match state % 23 {
             0 => b'\n',
             1 | 2 => b',',

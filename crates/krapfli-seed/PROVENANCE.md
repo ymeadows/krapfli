@@ -201,16 +201,16 @@ below):
 | --- | ---: | --- |
 | `arithmetic_side_effects` | 775 | port of C integer arithmetic; overflow checks stay on in release |
 | `indexing_slicing` | 445 | port of C array indexing; see the audit for the invariants |
-| `as_conversions` | 367 | port of C casts |
-| `cast_possible_truncation` | 120 | port of C casts |
+| `as_conversions` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
+| `cast_possible_truncation` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
 | `inline_always` | 99 | kept from mbrotli (measured there) |
 | `excessive_nesting` | 67 | function structure kept comparable with the C source |
-| `cast_precision_loss` | 23 | cost model uses `f64` like the C source |
-| `cast_sign_loss` | 22 | port of C casts |
+| `cast_precision_loss` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
+| `cast_sign_loss` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
 | `too_many_arguments` | 19 | C function signatures |
 | `disallowed_macros` | 14 | `debug_assert` 12, `debug_assert_eq` 2 |
 | `too_many_lines` | 11 | C function structure |
-| `cast_possible_wrap` | 11 | port of C casts |
+| `cast_possible_wrap` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
 | `cognitive_complexity` | 4 | C function structure |
 | `float_cmp` | 2 | exact comparisons the C source makes |
 | `large_stack_arrays` | 1 | the 64 KiB output buffer in `api.rs` |
