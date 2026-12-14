@@ -9,6 +9,7 @@
 //! compare per sixteen entries instead of a branch per entry. Every scan
 //! reports exactly what the plain loop would, in the same order.
 
+use crate::cast::{low_u32, u32_to_usize};
 use crate::simd::{Simd, u8x16, u32x16};
 
 use super::baseline::{self, Kernel};
@@ -22,17 +23,21 @@ const FULL: u32 = (1 << LANES) - 1;
 /// Bit `b` is set when `chunk[b] == value`.
 #[inline(always)]
 fn equal_u32<S: Simd>(simd: S, chunk: &[u32; LANES], value: u32) -> u32 {
-    u32x16::load_array_ref(simd, chunk)
-        .simd_eq(u32x16::splat(simd, value))
-        .to_bitmask() as u32
+    low_u32(
+        u32x16::load_array_ref(simd, chunk)
+            .simd_eq(u32x16::splat(simd, value))
+            .to_bitmask(),
+    )
 }
 
 /// Bit `b` is set when `chunk[b] == value`.
 #[inline(always)]
 fn equal_u8<S: Simd>(simd: S, chunk: &[u8; LANES], value: u8) -> u32 {
-    u8x16::load_array_ref(simd, chunk)
-        .simd_eq(u8x16::splat(simd, value))
-        .to_bitmask() as u32
+    low_u32(
+        u8x16::load_array_ref(simd, chunk)
+            .simd_eq(u8x16::splat(simd, value))
+            .to_bitmask(),
+    )
 }
 
 /// Calls `f(i, data[i])` for every non-zero entry, in ascending order.
@@ -97,7 +102,7 @@ impl<F: FnMut(usize, u32)> Kernel for NonzeroU32<'_, F> {
                 continue;
             }
             while mask != 0 {
-                let b = mask.trailing_zeros() as usize;
+                let b = u32_to_usize(mask.trailing_zeros());
                 (self.f)(base + b, chunk[b]);
                 mask &= mask - 1;
             }
@@ -139,7 +144,7 @@ impl<F: FnMut(usize, u32)> Kernel for NonzeroU32Rev<'_, F> {
                 continue;
             }
             while mask != 0 {
-                let b = 31 - mask.leading_zeros() as usize;
+                let b = 31 - u32_to_usize(mask.leading_zeros());
                 (self.f)(base + b, chunk[b]);
                 mask &= !(1 << b);
             }
@@ -163,7 +168,7 @@ impl<F: FnMut(usize, u8)> Kernel for NonzeroU8<'_, F> {
             let base = c * LANES;
             let mut mask = !equal_u8(simd, chunk, 0) & FULL;
             while mask != 0 {
-                let b = mask.trailing_zeros() as usize;
+                let b = u32_to_usize(mask.trailing_zeros());
                 (self.f)(base + b, chunk[b]);
                 mask &= mask - 1;
             }
@@ -196,7 +201,7 @@ impl Kernel for RunEndU8<'_> {
         while let Some(chunk) = data.get(k..).and_then(<[u8]>::first_chunk::<LANES>) {
             let differ = !equal_u8(simd, chunk, value) & FULL;
             if differ != 0 {
-                return k + differ.trailing_zeros() as usize;
+                return k + u32_to_usize(differ.trailing_zeros());
             }
             k += LANES;
         }
@@ -226,7 +231,7 @@ impl Kernel for RunEndU32<'_> {
         while let Some(chunk) = data.get(k..).and_then(<[u32]>::first_chunk::<LANES>) {
             let differ = !equal_u32(simd, chunk, value) & FULL;
             if differ != 0 {
-                return k + differ.trailing_zeros() as usize;
+                return k + u32_to_usize(differ.trailing_zeros());
             }
             k += LANES;
         }
@@ -256,7 +261,7 @@ impl Kernel for TrimZerosU8<'_> {
         {
             let nonzero = !equal_u8(simd, chunk, 0) & FULL;
             if nonzero != 0 {
-                return end - LANES + (32 - nonzero.leading_zeros() as usize);
+                return end - LANES + (32 - u32_to_usize(nonzero.leading_zeros()));
             }
             end -= LANES;
         }
