@@ -139,17 +139,24 @@ pub(crate) const fn u64_low_usize(value: u64) -> usize {
     low
 }
 
-/// Converts an `i32` that the caller knows is non-negative to `usize`. A
-/// negative value would sign-extend and wrap, exactly as `as` does.
+/// Converts an `i32` to `usize` exactly as `as` (and C) do: sign-extended,
+/// so a negative value wraps modulo `2^usize::BITS`. Callers either pass a
+/// non-negative index or rely on that wrapping for ring arithmetic.
 #[inline(always)]
 pub(crate) const fn i32_to_usize(value: i32) -> usize {
     #[expect(
         clippy::as_conversions,
         clippy::cast_sign_loss,
-        reason = "callers pass non-negative indices; otherwise identical to C's conversion"
+        reason = "sign extension and wrapping are the intended semantics, as in C"
     )]
     let index = value as usize;
     index
+}
+
+/// The bits of an `i32` as a `u32` (C's `(uint32_t)` of a signed value).
+#[inline(always)]
+pub(crate) const fn i32_bits_u32(value: i32) -> u32 {
+    u32::from_le_bytes(value.to_le_bytes())
 }
 
 /// The low 16 bits of a `usize`, reinterpreted as `i16` (C's `(int16_t)`).
