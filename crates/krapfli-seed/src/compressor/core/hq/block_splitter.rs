@@ -18,6 +18,7 @@ use alloc::vec::Vec;
 
 use crate::simd::Simd;
 
+use super::cast::{f64_from_usize, u32_low_bits, u64_from_f64, u64_from_usize, usize_from_u32};
 use super::cluster::{HistogramPair, combine_batch, move_cost};
 use super::params::HqParams;
 use crate::shared::bit_cost::population_cost;
@@ -130,7 +131,7 @@ fn bit_cost(count: u32) -> f64 {
     if count == 0 {
         -2.0
     } else {
-        fast_log2(count as usize)
+        fast_log2(usize_from_u32(count))
     }
 }
 
@@ -208,7 +209,7 @@ fn initial_entropy_codes<const N: usize>(
     for (index, histogram) in histograms.iter_mut().enumerate().take(num_histograms) {
         let mut pos = length * index / num_histograms;
         if index != 0 && block_length != 0 {
-            pos += seed.next() as usize % block_length;
+            pos += usize_from_u32(seed.next()) % block_length;
         }
         if pos + stride >= length {
             pos = length.saturating_sub(stride + 1);
@@ -237,7 +238,7 @@ fn refine_entropy_codes<const N: usize>(
         let sample = if stride >= length {
             length
         } else {
-            pos = seed.next() as usize % (length - stride + 1);
+            pos = usize_from_u32(seed.next()) % (length - stride + 1);
             stride
         };
         tmp.add_vector(&data[pos..pos + sample]);
@@ -287,8 +288,8 @@ fn assign_blocks_scalar(input: BlockCosts<'_>) {
         // Switching is cheaper near the start, which lets the partition adapt
         // quickly before the statistics settle.
         if byte_ix < PROLOGUE_LENGTH {
-            block_switch_cost *=
-                PROLOGUE_BASE + PROLOGUE_GROWTH * byte_ix as f64 / PROLOGUE_LENGTH as f64;
+            block_switch_cost *= PROLOGUE_BASE
+                + PROLOGUE_GROWTH * f64_from_usize(byte_ix) / f64_from_usize(PROLOGUE_LENGTH);
         }
         for (k, slot) in cost.iter_mut().enumerate() {
             *slot -= min_cost;
@@ -341,23 +342,25 @@ pub(crate) fn assign_blocks<S: Simd>(simd: S, input: BlockCosts<'_>) {
         // smallest id among the equal minima wins, as in the scalar
         // scan. Costs are never NaN, so both minima are exact.
         let mut min_cost = minima.iter().copied().fold(f64::INFINITY, f64::min);
-        let mut best_id = minima
-            .iter()
-            .zip(&ids)
-            .map(|(&m, &id)| if m == min_cost { id } else { NO_HISTOGRAM })
-            .fold(f64::INFINITY, f64::min) as u64;
+        let mut best_id = u64_from_f64(
+            minima
+                .iter()
+                .zip(&ids)
+                .map(|(&m, &id)| if m == min_cost { id } else { NO_HISTOGRAM })
+                .fold(f64::INFINITY, f64::min),
+        );
         for k in vector_end..num_histograms {
             cost[k] += row[k];
             if cost[k] < min_cost {
                 min_cost = cost[k];
-                best_id = k as u64;
+                best_id = u64_from_usize(k);
             }
         }
-        block_id[byte_ix] = best_id as u8;
+        block_id[byte_ix] = best_id.to_le_bytes()[0];
         let mut switch_cost = block_switch_bitcost;
         if byte_ix < PROLOGUE_LENGTH {
-            switch_cost *=
-                PROLOGUE_BASE + PROLOGUE_GROWTH * byte_ix as f64 / PROLOGUE_LENGTH as f64;
+            switch_cost *= PROLOGUE_BASE
+                + PROLOGUE_GROWTH * f64_from_usize(byte_ix) / f64_from_usize(PROLOGUE_LENGTH);
         }
         let signal = &mut switch_signal[byte_ix * bitmap_len..][..bitmap_len];
         for (values, signal) in cost[..vector_end]
@@ -494,7 +497,7 @@ fn remap_block_ids(block_ids: &mut [u8], new_id: &mut [u16], num_histograms: usi
         }
     }
     for id in block_ids.iter_mut() {
-        *id = new_id[usize::from(*id)] as u8;
+        *id = new_id[usize::from(*id)].to_le_bytes()[0];
     }
     usize::from(next_id)
 }
@@ -551,7 +554,7 @@ fn cluster_blocks<const N: usize>(
         .iter_mut()
         .zip(block_ids[..length].chunk_by(|left, right| left == right))
     {
-        *block_length = run.len() as u32;
+        *block_length = u32_low_bits(run.len());
     }
 
     let expected_num_clusters =
@@ -565,13 +568,13 @@ fn cluster_blocks<const N: usize>(
     while index < num_blocks {
         let num_to_combine = (num_blocks - index).min(HISTOGRAMS_PER_BATCH);
         for j in 0..num_to_combine {
-            let block_length = arena.block_lengths[index + j] as usize;
+            let block_length = usize_from_u32(arena.block_lengths[index + j]);
             arena.batch[j].clear();
             arena.batch[j].add_vector(&data[pos..pos + block_length]);
             pos += block_length;
             arena.batch[j].bit_cost = population_cost(&arena.batch[j], alphabet_size);
-            arena.new_clusters[j] = j as u32;
-            arena.symbols[j] = j as u32;
+            arena.new_clusters[j] = u32_low_bits(j);
+            arena.symbols[j] = u32_low_bits(j);
             arena.sizes[j] = 1;
         }
         let max_num_pairs = HISTOGRAMS_PER_BATCH * HISTOGRAMS_PER_BATCH / 2;
@@ -589,16 +592,17 @@ fn cluster_blocks<const N: usize>(
             max_num_pairs,
         );
         for (j, &cluster) in arena.new_clusters[..num_new_clusters].iter().enumerate() {
-            let cluster = cluster as usize;
+            let cluster = usize_from_u32(cluster);
             arena.all_histograms.push(arena.batch[cluster].clone());
             arena.cluster_size.push(arena.sizes[cluster]);
-            arena.remap[cluster] = j as u32;
+            arena.remap[cluster] = u32_low_bits(j);
         }
         for (slot, &symbol) in arena.histogram_symbols[index..index + num_to_combine]
             .iter_mut()
             .zip(&arena.symbols[..num_to_combine])
         {
-            *slot = (num_clusters + arena.remap[symbol as usize] as usize) as u32;
+            *slot =
+                u32_low_bits(num_clusters + usize_from_u32(arena.remap[usize_from_u32(symbol)]));
         }
         num_clusters += num_new_clusters;
         index += HISTOGRAMS_PER_BATCH;
@@ -607,7 +611,7 @@ fn cluster_blocks<const N: usize>(
     // Everything that survived the batches now competes.
     let max_num_pairs = (64 * num_clusters).min((num_clusters / 2) * num_clusters);
     arena.clusters.clear();
-    arena.clusters.extend(0..num_clusters as u32);
+    arena.clusters.extend(0..u32_low_bits(num_clusters));
     let num_final_clusters = combine_batch(
         &mut arena.all_histograms,
         &mut arena.tmp,
@@ -629,7 +633,7 @@ fn cluster_blocks<const N: usize>(
     {
         let mut next_index = 0u32;
         for index in 0..num_blocks {
-            let block_length = arena.block_lengths[index] as usize;
+            let block_length = usize_from_u32(arena.block_lengths[index]);
             arena.assign.clear();
             arena.assign.add_vector(&data[pos..pos + block_length]);
             pos += block_length;
@@ -642,14 +646,14 @@ fn cluster_blocks<const N: usize>(
             };
             let mut best_bits = move_cost(
                 &arena.assign,
-                &arena.all_histograms[best_out as usize],
+                &arena.all_histograms[usize_from_u32(best_out)],
                 &mut arena.tmp,
                 alphabet_size,
             );
             for &cluster in &arena.clusters[..num_final_clusters] {
                 let bits = move_cost(
                     &arena.assign,
-                    &arena.all_histograms[cluster as usize],
+                    &arena.all_histograms[usize_from_u32(cluster)],
                     &mut arena.tmp,
                     alphabet_size,
                 );
@@ -659,8 +663,8 @@ fn cluster_blocks<const N: usize>(
                 }
             }
             arena.histogram_symbols[index] = best_out;
-            if arena.new_index[best_out as usize] == u32::MAX {
-                arena.new_index[best_out as usize] = next_index;
+            if arena.new_index[usize_from_u32(best_out)] == u32::MAX {
+                arena.new_index[usize_from_u32(best_out)] = next_index;
                 next_index += 1;
             }
         }
@@ -676,7 +680,8 @@ fn cluster_blocks<const N: usize>(
         if index + 1 == num_blocks
             || arena.histogram_symbols[index] != arena.histogram_symbols[index + 1]
         {
-            let id = arena.new_index[arena.histogram_symbols[index] as usize] as u8;
+            let id =
+                arena.new_index[usize_from_u32(arena.histogram_symbols[index])].to_le_bytes()[0];
             split.types.push(id);
             split.lengths.push(cur_length);
             max_type = max_type.max(id);
@@ -716,7 +721,7 @@ fn split_byte_vector<const N: usize>(
     if length < MIN_LENGTH_FOR_BLOCK_SPLITTING {
         split.num_types = 1;
         split.types.push(0);
-        split.lengths.push(length as u32);
+        split.lengths.push(u32_low_bits(length));
         split.num_blocks = split.types.len();
         return;
     }
@@ -817,12 +822,12 @@ impl BlockSplitter {
         self.literals.clear();
         let mut from_pos = pos & mask;
         for command in commands {
-            let insert_len = command.insert_len as usize;
+            let insert_len = usize_from_u32(command.insert_len);
             self.literals.extend(
                 (from_pos..from_pos + insert_len)
                     .map(|offset| u16::from(data.get(offset & mask).copied().unwrap_or(0))),
             );
-            from_pos = (from_pos + insert_len + command.copy_len() as usize) & mask;
+            from_pos = (from_pos + insert_len + usize_from_u32(command.copy_len())) & mask;
         }
         split_byte_vector(
             backend,
