@@ -29,7 +29,7 @@ fn match_len_words(left: &[u8], right: &[u8]) -> usize {
     for (left_word, right_word) in left_words.iter().zip(right_words) {
         let difference = u64::from_le_bytes(*left_word) ^ u64::from_le_bytes(*right_word);
         if difference != 0 {
-            return matched + (difference.trailing_zeros() as usize >> 3);
+            return matched + (crate::cast::u32_to_usize(difference.trailing_zeros()) >> 3);
         }
         matched += 8;
     }
@@ -57,7 +57,7 @@ macro_rules! vector_scan {
                 let equal = $vector::<S>::load_array_ref(simd, left_lanes)
                     .simd_eq($vector::<S>::load_array_ref(simd, right_lanes));
                 if equal.any_false() {
-                    return matched + equal.to_bitmask().trailing_ones() as usize;
+                    return matched + crate::cast::u32_to_usize(equal.to_bitmask().trailing_ones());
                 }
                 matched += $lanes;
             }

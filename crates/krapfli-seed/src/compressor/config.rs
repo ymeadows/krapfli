@@ -237,7 +237,10 @@ impl DistanceParams {
             Self::Explicit {
                 postfix_bits,
                 direct_codes,
-            } => DistanceCodes::from_raw(postfix_bits as u32, direct_codes as u32),
+            } => DistanceCodes::from_raw(
+                crate::cast::u8_to_u32(postfix_bits),
+                crate::cast::u16_to_u32(direct_codes),
+            ),
         }
     }
 }
