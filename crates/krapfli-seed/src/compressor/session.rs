@@ -111,29 +111,12 @@ impl StreamConfig {
     }
 }
 
-impl From<InputSize> for StreamConfig {
-    /// Builds a stream configuration from its size alone, at offset zero.
-    fn from(value: InputSize) -> Self {
-        Self {
-            input_size: value,
-            stream_offset: 0,
-        }
-    }
-}
-
 /// What a call to [`EncoderSession::process`] should do with the stream.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
 pub(crate) enum Operation {
     /// Take input and emit whatever completes; keep gathering otherwise.
     #[default]
     Process,
-    /// Make everything accepted so far decodable, without ending the stream.
-    ///
-    /// Costs ratio: the meta-block ends early, so its entropy codes are built
-    /// from less data, and an empty metadata block is added to realign the
-    /// stream to a byte boundary. Flushing per small write can make the output
-    /// larger than the input; flush on the boundaries the protocol has.
-    Flush,
     /// Emit everything left and terminate the stream.
     Finish,
 }
@@ -173,7 +156,6 @@ pub(crate) struct Progress {
 /// Dropping a session before it finishes abandons the stream: the bytes emitted
 /// so far are not a complete Brotli stream and no decoder will accept them. The
 /// compressor is left ready for the next stream either way.
-#[derive(Debug)]
 pub(crate) struct EncoderSession<'c, 'd> {
     core: super::core::session::SessionCore<'c, 'd>,
 }
@@ -187,10 +169,9 @@ impl<'c, 'd> EncoderSession<'c, 'd> {
         compressor: &'c mut Compressor,
         dictionary: Option<&'d PreparedDictionary>,
         limit: usize,
-        stream: StreamConfig,
     ) -> Self {
         Self {
-            core: super::core::session::SessionCore::new(compressor, dictionary, limit, stream),
+            core: super::core::session::SessionCore::new(compressor, dictionary, limit),
         }
     }
 
@@ -256,7 +237,7 @@ mod tests {
     #[test]
     fn the_operation_and_status_values_are_distinct() {
         assert_eq!(Operation::default(), Operation::Process);
-        assert_ne!(Operation::Flush, Operation::Finish);
+        assert_ne!(Operation::Process, Operation::Finish);
         assert_ne!(EncoderStatus::NeedsInput, EncoderStatus::NeedsOutput);
         assert_ne!(EncoderStatus::NeedsOutput, EncoderStatus::Finished);
     }

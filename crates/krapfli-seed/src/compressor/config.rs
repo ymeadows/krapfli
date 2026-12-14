@@ -62,13 +62,6 @@ impl Quality {
     }
 }
 
-impl Default for Quality {
-    /// Returns [`Quality::Q11`], the reference encoder's default.
-    fn default() -> Self {
-        Self::Q11
-    }
-}
-
 impl TryFrom<u8> for Quality {
     type Error = ConfigError;
 
@@ -106,13 +99,6 @@ pub(crate) enum BlockSize {
     /// Qualities below four ignore this and always work in blocks of `1 << 14`
     /// bytes, exactly as the reference does.
     Bits(BlockBits),
-}
-
-impl From<BlockBits> for BlockSize {
-    /// Wraps an explicit block size.
-    fn from(value: BlockBits) -> Self {
-        Self::Bits(value)
-    }
 }
 
 /// Base-2 logarithm of the encoder's input block size.
@@ -386,22 +372,6 @@ impl EncoderConfig {
         self
     }
 
-    /// Checks the cross-field constraints one value cannot check alone.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ConfigError::LargeWindowUnsupportedForQuality`] for a Large
-    /// Window at a quality that writes distances through a model built for the
-    /// RFC 7932 alphabet, which is qualities zero, one and two.
-    pub(crate) const fn validate(&self) -> Result<(), ConfigError> {
-        if matches!(self.window.encoding(), WindowEncoding::Large) && self.quality.0 <= 2 {
-            return Err(ConfigError::LargeWindowUnsupportedForQuality {
-                quality: self.quality,
-            });
-        }
-        Ok(())
-    }
-
     /// Lowers the configuration into the shape the encoders take.
     ///
     /// `size_hint` is the operation's total-input knowledge, which is not part
@@ -435,7 +405,6 @@ impl Window {
         // `const fn` without an unreachable panic.
         let outcome = match self.encoding() {
             WindowEncoding::Standard => WindowBits::standard(self.bits()),
-            WindowEncoding::Large => WindowBits::large(self.bits()),
         };
         match outcome {
             Ok(bits) => bits,

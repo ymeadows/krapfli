@@ -155,12 +155,6 @@ macro_rules! vector {
                 Self::from_array(*lanes)
             }
 
-            /// Writes the lanes to `out`.
-            #[inline(always)]
-            pub(crate) fn store_array(self, out: &mut [$lane; $n]) {
-                *out = self.lanes;
-            }
-
             #[inline(always)]
             fn compare(self, other: Self, test: impl Fn($lane, $lane) -> bool) -> Mask<$n> {
                 let mut bits = 0u64;

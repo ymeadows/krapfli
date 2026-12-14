@@ -328,37 +328,6 @@ struct UpdateContext<'a> {
     starting_dist_cache: &'a [i32; 4],
     /// Total attached prefix bytes; the reference's `gap`, zero without one.
     gap: usize,
-    /// The attached prefix, when a cached distance may address it.
-    attached: Option<&'a SharedContextInner>,
-}
-
-/// Measures a cached distance that reaches past the window, or returns `None`
-/// when the reference would not price it.
-///
-/// The cold arm of `UpdateNodes`'s distance-cache loop: a distance beyond the
-/// window is either a static-dictionary reference, which the match list
-/// already covers, a copy from the attached prefix, or in the "gray" area a
-/// decoder could address but this encoder does not hold. Only the prefix copy
-/// is measured, and it stops at the end of the attachment it started in,
-/// exactly as the reference's `limit` does.
-#[cold]
-#[inline(never)]
-fn prefix_copy_length(
-    ctx: &UpdateContext<'_>,
-    backward: usize,
-    dictionary_start: usize,
-    best_len: usize,
-    continuation: u8,
-    cur_ix_masked: usize,
-    max_len: usize,
-) -> Option<usize> {
-    let gap = ctx.gap;
-    if backward > dictionary_start + gap || backward <= dictionary_start {
-        return None;
-    }
-    let _ = (best_len, continuation, cur_ix_masked, max_len);
-    let context = ctx.attached?;
-    match *context {}
 }
 
 /// Prices every command that could start at `pos`, returning the longest copy.
@@ -532,16 +501,6 @@ fn update_nodes<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool, con
                         (window.get(prev_ix + best_len) == Some(&continuation)).then(|| {
                             find_match_length(simd, ctx.ringbuffer, prev_ix, cur_ix_masked, max_len)
                         })
-                    } else if ENABLE_PREFIX {
-                        prefix_copy_length(
-                            ctx,
-                            backward,
-                            dictionary_start,
-                            best_len,
-                            continuation,
-                            cur_ix_masked,
-                            max_len,
-                        )
                     } else {
                         None
                     };
@@ -747,7 +706,6 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
     ringbuffer_mask: usize,
     params: &HqParams,
     gap: usize,
-    attached: Option<&SharedContextInner>,
     starting_dist_cache: &[i32; 4],
     model: &ZopfliCostModel,
     num_matches: &[u32],
@@ -764,7 +722,6 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
         max_backward_limit: params.max_backward_limit(),
         starting_dist_cache,
         gap,
-        attached,
     };
     let max_zopfli_len = params.max_zopfli_len();
 
@@ -868,7 +825,6 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
         max_backward_limit,
         starting_dist_cache,
         gap,
-        attached,
     };
     // Scratch for the attached dictionary's own candidates, merged into the
     // tree's below. Sixty-four is the reference's `LookupAllCompoundDictionary`
@@ -1162,7 +1118,6 @@ pub(crate) fn create_hq_zopfli_backward_references<
             ringbuffer_mask,
             params,
             gap,
-            attached,
             &orig_dist_cache,
             model,
             num_matches,

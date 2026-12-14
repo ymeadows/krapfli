@@ -320,7 +320,6 @@ pub(crate) struct CommandExtension<'a> {
     pub(crate) last_distance: i32,
     pub(crate) window: super::ringbuffer::Window<'a>,
     pub(crate) last_processed_pos: u64,
-    pub(crate) attached: Option<&'a crate::compressor::core::rfc9841::context::SharedContextInner>,
     pub(crate) span: &'a mut super::ringbuffer::BlockSpan,
 }
 
@@ -335,7 +334,6 @@ pub(crate) fn extend_last_command<S: crate::simd::Simd>(simd: S, input: CommandE
         last_distance,
         window,
         last_processed_pos,
-        attached,
         span,
     } = input;
     let super::ringbuffer::Window {
@@ -371,17 +369,6 @@ pub(crate) fn extend_last_command<S: crate::simd::Simd>(simd: S, input: CommandE
                     break;
                 }
             }
-        } else {
-            extend_into_prefix(
-                command,
-                attached,
-                cmd_dist,
-                max_distance,
-                last_copy_len,
-                ringbuffer,
-                mask,
-                span,
-            );
         }
         // Rebuild from the encoded length, including signed dictionary
         // deltas and experimental absolute-length tags, even without growth.
@@ -391,45 +378,6 @@ pub(crate) fn extend_last_command<S: crate::simd::Simd>(simd: S, input: CommandE
             command.distance_code() == 0,
         );
     }
-}
-
-/// Runs a copy that addresses the attached dictionary on past its command.
-///
-/// The distance is beyond the window, so it addresses the concatenated prefix
-/// instead. `ExtendLastCommand` walks that concatenation across attachment
-/// seams — unlike the *search*, which stops at the end of the attachment a
-/// candidate was found in.
-///
-/// Does nothing when nothing is attached, when the distance lands past the
-/// concatenation, or when the copy already reached back further than the
-/// window boundary, which are the reference's three guards.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the branch of ExtendLastCommand it mirrors needs all of them"
-)]
-fn extend_into_prefix(
-    command: &mut Command,
-    attached: Option<&crate::compressor::core::rfc9841::context::SharedContextInner>,
-    cmd_dist: u64,
-    max_distance: u64,
-    last_copy_len: u64,
-    ringbuffer: &[u8],
-    mask: usize,
-    span: &mut super::ringbuffer::BlockSpan,
-) {
-    let Some(context) = attached else {
-        return;
-    };
-    let _ = (
-        command,
-        cmd_dist,
-        max_distance,
-        last_copy_len,
-        ringbuffer,
-        mask,
-        span,
-    );
-    match *context {}
 }
 
 #[cfg(test)]
