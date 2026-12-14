@@ -19,7 +19,10 @@ use alloc::vec::Vec;
 use crate::simd::Simd;
 
 use super::super::cache_probe::{ProbeSite, derived_distances};
-use super::cast::{f32_from_u32, u8_low_bits, u32_low_bits, usize_from_u32};
+use super::cast::{
+    f32_from_u32, i32_from_u32_bits, i32_low_bits, u8_low_bits, u32_low_bits, usize_from_i32_bits,
+    usize_from_u32,
+};
 use super::cost::ZopfliCostModel;
 use super::h10::{BackwardMatch, BinaryTreeMatcher, HASH_TYPE_LENGTH, STORE_LOOKAHEAD};
 use super::nodes::{INFINITY, PosData, StartPosQueue, ZopfliNode};
@@ -50,7 +53,7 @@ impl CacheProbe {
     #[inline(always)]
     fn distance(self, cache: &[i32; 4]) -> usize {
         // The slot is always below four; the mask only spares a range check.
-        (cache[usize::from(self.slot) & 3] + i32::from(self.offset)) as usize
+        usize_from_i32_bits(cache[usize::from(self.slot) & 3] + i32::from(self.offset))
     }
 }
 
@@ -266,7 +269,7 @@ fn compute_distance_cache(
         let node = &nodes[p];
         let i_len = usize_from_u32(node.insert_length());
         let c_len = usize_from_u32(node.copy_length());
-        dist_cache[idx] = node.copy_distance() as i32;
+        dist_cache[idx] = i32_from_u32_bits(node.copy_distance());
         idx += 1;
         // The shortcut invariant guarantees `p >= c_len + i_len >= 2`.
         p = usize_from_u32(nodes[p - c_len - i_len].shortcut());
@@ -671,7 +674,7 @@ fn create_commands(
             &params.dist,
             insert_length,
             copy_length,
-            len_code as i32 - copy_length as i32,
+            i32_low_bits(len_code) - i32_low_bits(copy_length),
             dist_code,
         ));
 
@@ -679,7 +682,7 @@ fn create_commands(
             state.dist_cache[3] = state.dist_cache[2];
             state.dist_cache[2] = state.dist_cache[1];
             state.dist_cache[1] = state.dist_cache[0];
-            state.dist_cache[0] = distance as i32;
+            state.dist_cache[0] = i32_low_bits(distance);
         }
 
         state.num_literals += insert_length;

@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 
 use crate::simd::Simd;
 
-use super::cast::{f64_from_usize, u32_low_bits, u64_from_usize, usize_from_u32};
+use super::cast::{f64_from_usize, u32_low_bits, u64_from_f64, u64_from_usize, usize_from_u32};
 use super::cluster::{HistogramPair, combine_batch, move_cost};
 use super::params::HqParams;
 use crate::shared::bit_cost::population_cost;
@@ -342,11 +342,13 @@ pub(crate) fn assign_blocks<S: Simd>(simd: S, input: BlockCosts<'_>) {
         // smallest id among the equal minima wins, as in the scalar
         // scan. Costs are never NaN, so both minima are exact.
         let mut min_cost = minima.iter().copied().fold(f64::INFINITY, f64::min);
-        let mut best_id = minima
-            .iter()
-            .zip(&ids)
-            .map(|(&m, &id)| if m == min_cost { id } else { NO_HISTOGRAM })
-            .fold(f64::INFINITY, f64::min) as u64;
+        let mut best_id = u64_from_f64(
+            minima
+                .iter()
+                .zip(&ids)
+                .map(|(&m, &id)| if m == min_cost { id } else { NO_HISTOGRAM })
+                .fold(f64::INFINITY, f64::min),
+        );
         for k in vector_end..num_histograms {
             cost[k] += row[k];
             if cost[k] < min_cost {

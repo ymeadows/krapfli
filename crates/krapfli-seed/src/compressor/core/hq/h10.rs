@@ -18,7 +18,7 @@ use core::mem;
 
 use crate::simd::{Simd, u8x32};
 
-use super::cast::{u32_low_bits, usize_from_u32};
+use super::cast::{u32_low_bits, u32_low_bits_of_u64, usize_from_u32};
 use crate::shared::constants::{HASH_MUL32, WINDOW_GAP};
 use crate::shared::dictionary::MAX_STATIC_DICTIONARY_MATCH_LEN;
 use crate::shared::dictionary::all_matches::{self, INVALID_MATCH};
@@ -81,8 +81,8 @@ impl BackwardMatch {
     #[inline(always)]
     pub(crate) const fn new(distance: usize, length: usize) -> Self {
         Self {
-            distance: distance as u32,
-            length_and_code: (length as u32) << 5,
+            distance: u32_low_bits(distance),
+            length_and_code: u32_low_bits(length) << 5,
         }
     }
 
@@ -100,8 +100,8 @@ impl BackwardMatch {
             length_code
         };
         Self {
-            distance: distance as u32,
-            length_and_code: ((length as u32) << 5) | (code as u32),
+            distance: u32_low_bits(distance),
+            length_and_code: (u32_low_bits(length) << 5) | u32_low_bits(code),
         }
     }
 
@@ -203,7 +203,7 @@ fn scan_recent_positions<S: Simd>(
             };
             let agree = u8x32::load_array_ref(simd, head).simd_eq(first)
                 & u8x32::load_array_ref(simd, next).simd_eq(second);
-            let mut lanes = agree.to_bitmask() as u32;
+            let mut lanes = u32_low_bits_of_u64(agree.to_bitmask());
             // Distances past the span occupy the low lanes; drop them.
             let remaining = span - backward + 1;
             if remaining < SHORT_SCAN_LANES {
