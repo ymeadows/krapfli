@@ -29,7 +29,6 @@ use crate::shared::bitstream::{MetaBlockWriter, store_uncompressed_meta_block};
 use crate::shared::command::{Command, CommandExtension, extend_last_command};
 use crate::shared::constants::{OUTPUT_RESERVE_CONST, OUTPUT_SLACK};
 use crate::shared::distance::DistanceParams;
-use crate::shared::fixed::grow_zeroed;
 use crate::shared::format::ContextMode;
 use crate::shared::histogram::{HistogramLiteral, bits_entropy};
 use crate::shared::metablock::{MetaBlockSplit, optimize_histograms};
@@ -254,7 +253,19 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         else {
             return Err(BrotliCompressError::BufferOverflow);
         };
-        grow_zeroed(&mut self.storage, reserve);
+        if self.storage.len() < reserve {
+            // A fresh buffer, as `GetBrotliStorage` allocates: growing in place
+            // would copy (and so keep resident) the whole previous buffer, and
+            // the writer only reads bytes it wrote. Output still waiting in the
+            // buffer is carried over; the rest is freed first.
+            self.storage.truncate(self.output_len);
+            self.storage.shrink_to_fit();
+            let mut fresh = vec![0u8; reserve];
+            if let Some(target) = fresh.get_mut(..self.storage.len()) {
+                target.copy_from_slice(&self.storage);
+            }
+            self.storage = fresh;
+        }
         Ok(())
     }
 
@@ -361,8 +372,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         // the next block in without reallocating.
         let needed = self.commands.len() + span.bytes as usize / 2 + 1;
         if self.commands.capacity() < needed {
+            // Exactly the reference's size: `reserve` would double instead.
             self.commands
-                .reserve(needed + span.bytes as usize / 4 + 16 - self.commands.len());
+                .reserve_exact(needed + span.bytes as usize / 4 + 16 - self.commands.len());
         }
 
         self.prepare_matcher(span.position as usize, span.bytes as usize, is_last);

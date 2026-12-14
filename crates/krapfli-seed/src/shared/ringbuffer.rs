@@ -118,8 +118,11 @@ impl RingBuffer {
         // Previously initialized capacity remains usable after reset. History
         // outside the written range is never a valid match; write establishes
         // the sentinel/tail and clear_margin establishes the lookahead bytes.
-        self.data
-            .resize(HEAD_ROOM + buflen + SLACK_FOR_EIGHT_BYTE_HASHING, 0);
+        let len = HEAD_ROOM + buflen + SLACK_FOR_EIGHT_BYTE_HASHING;
+        // Exactly the reference's size: `resize` alone would round a growing
+        // prefix up to twice its capacity, a whole window more than C holds.
+        self.data.reserve_exact(len.saturating_sub(self.data.len()));
+        self.data.resize(len, 0);
         self.cur_size = buflen;
         // The two head bytes and the margin are zero, exactly as the reference
         // leaves them; `vec!` already provided that for a fresh allocation and
@@ -149,8 +152,14 @@ impl RingBuffer {
         } else {
             self.expected_input.max(end)
         };
-        self.data
-            .reserve(HEAD_ROOM + expected + SLACK_FOR_EIGHT_BYTE_HASHING - self.data.len());
+        // The prefix grows by doubling, but never past the full layout (the
+        // reference allocates exactly that much once the stream outgrows it).
+        let needed = HEAD_ROOM + expected + SLACK_FOR_EIGHT_BYTE_HASHING;
+        if self.data.capacity() < needed {
+            let full = HEAD_ROOM + self.total_size + SLACK_FOR_EIGHT_BYTE_HASHING;
+            let target = needed.max(self.data.capacity() * 2).min(full).max(needed);
+            self.data.reserve_exact(target - self.data.len());
+        }
         self.data.resize(start, 0);
         self.data.extend_from_slice(bytes);
         self.data
