@@ -143,9 +143,9 @@ impl Pricing<'_, '_> {
         // The node array extends one past the block, so the range is always
         // inside it; an empty one prices nothing.
         let first = pos.saturating_add(best_len).saturating_add(1);
-        let reached = nodes
-            .get_mut(first..=pos.saturating_add(len))
-            .unwrap_or_default();
+        let Some(reached) = nodes.get_mut(first..=pos.saturating_add(len)) else {
+            return;
+        };
         let cheap_insert = code == 0 && inscode < 8;
         let short_code = code.saturating_add(1);
         let mut longest = *result;
@@ -256,10 +256,12 @@ impl Pricing<'_, '_> {
         }
         let (pos, start) = (self.pos, self.start);
         let command_costs = model.command_costs(self.inscode, false, &mut self.scratch);
-        let reached = self
+        let Some(reached) = self
             .nodes
             .get_mut(pos.saturating_add(len)..=pos.saturating_add(max_match_len))
-            .unwrap_or_default();
+        else {
+            return max_match_len.saturating_add(1);
+        };
         let mut longest = self.result;
         for (l, node) in (len..).zip(reached) {
             let len_code = if is_dictionary_match {
