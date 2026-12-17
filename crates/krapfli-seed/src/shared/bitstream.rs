@@ -23,6 +23,7 @@ use super::format::{ContextMode, NUM_BLOCK_LEN_SYMBOLS, PREFIX_CODE_RANGES};
 use super::huffman::{HuffmanNode, build_and_store_huffman_tree};
 use super::metablock::{DISTANCE_CONTEXT_BITS, LITERAL_CONTEXT_BITS, MetaBlockSplit};
 use crate::cast::{low_u8, u32_to_usize, usize_low_u32, usize_to_u64};
+use crate::ix;
 
 /// Symbols a context map may use (`BROTLI_MAX_CONTEXT_MAP_SYMBOLS`).
 const MAX_CONTEXT_MAP_SYMBOLS: usize = MAX_NUMBER_OF_BLOCK_TYPES + 16;
@@ -35,24 +36,31 @@ const CONTEXT_MAP_SYMBOL_BITS: u32 = 9;
 
 /// Returns the prefix code of a block length (`BlockLengthPrefixCode`).
 fn block_length_prefix_code(len: u32) -> usize {
-    let mut code = if len >= 177 {
+    let start: usize = if len >= 177 {
         if len >= 753 { 20 } else { 14 }
     } else if len >= 41 {
         7
     } else {
         0
     };
-    while code < NUM_BLOCK_LEN_SYMBOLS - 1 && len >= PREFIX_CODE_RANGES[code + 1].0 {
-        code += 1;
-    }
-    code
+    // Steps past every following range that still starts at or below `len`.
+    let later = ix::sub(
+        &PREFIX_CODE_RANGES,
+        start.saturating_add(1)..NUM_BLOCK_LEN_SYMBOLS,
+    );
+    start.saturating_add(
+        later
+            .iter()
+            .take_while(|&&(offset, _)| len >= offset)
+            .count(),
+    )
 }
 
 /// Splits a block length into its prefix code and extra bits.
 fn block_length_code(len: u32) -> (usize, u32, u32) {
     let code = block_length_prefix_code(len);
-    let (offset, nbits) = PREFIX_CODE_RANGES[code];
-    (code, nbits, len - offset)
+    let (offset, nbits) = ix::at(&PREFIX_CODE_RANGES, code);
+    (code, nbits, len.saturating_sub(offset))
 }
 
 /// Writes a number between zero and 255 (`StoreVarLenUint8`).
@@ -64,22 +72,21 @@ fn store_var_len_uint8(n: usize, w: &mut BitWriter<'_>) {
     let nbits = log2_floor_non_zero(n);
     w.write(1, 1);
     w.write(3, u64::from(nbits));
-    w.write(nbits, usize_to_u64(n - (1usize << nbits)));
+    w.write(nbits, usize_to_u64(n.saturating_sub(1usize << nbits)));
 }
 
 /// Splits a meta-block length into its nibble count and value (`BrotliEncodeMlen`).
 fn encode_mlen(length: usize) -> (u64, u32, u64) {
-    debug_assert!((1..=1 << 24).contains(&length));
     let lg = if length == 1 {
         1
     } else {
-        log2_floor_non_zero(length - 1) + 1
+        log2_floor_non_zero(length.saturating_sub(1)).saturating_add(1)
     };
-    let mnibbles = (if lg < 16 { 16 } else { lg + 3 }) / 4;
+    let mnibbles = (if lg < 16 { 16 } else { lg.saturating_add(3) }) / 4;
     (
-        u64::from(mnibbles - 4),
-        mnibbles * 4,
-        usize_to_u64(length - 1),
+        u64::from(mnibbles.saturating_sub(4)),
+        mnibbles.saturating_mul(4),
+        usize_to_u64(length.saturating_sub(1)),
     )
 }
 
@@ -140,12 +147,12 @@ impl BlockTypeCodeCalculator {
     /// Returns the code for switching to `block_type`.
     fn next(&mut self, block_type: u8) -> usize {
         let block_type = usize::from(block_type);
-        let type_code = if block_type == self.last_type + 1 {
+        let type_code = if block_type == self.last_type.saturating_add(1) {
             1
         } else if block_type == self.second_last_type {
             0
         } else {
-            block_type + 2
+            block_type.saturating_add(2)
         };
         self.second_last_type = self.last_type;
         self.last_type = block_type;
@@ -185,14 +192,14 @@ impl BlockSplitCode {
         let typecode = self.calculator.next(block_type);
         if !is_first_block {
             w.write(
-                u32::from(self.type_depths[typecode]),
-                u64::from(self.type_bits[typecode]),
+                u32::from(ix::at(&self.type_depths, typecode)),
+                u64::from(ix::at(&self.type_bits, typecode)),
             );
         }
         let (lencode, nextra, extra) = block_length_code(block_len);
         w.write(
-            u32::from(self.length_depths[lencode]),
-            u64::from(self.length_bits[lencode]),
+            u32::from(ix::at(&self.length_depths, lencode)),
+            u64::from(ix::at(&self.length_bits, lencode)),
         );
         w.write(nextra, u64::from(extra));
     }
@@ -211,21 +218,21 @@ fn build_and_store_block_split_code(
     let mut type_histo = [0u32; MAX_BLOCK_TYPE_SYMBOLS];
     let mut length_histo = [0u32; NUM_BLOCK_LEN_SYMBOLS];
     let mut calculator = BlockTypeCodeCalculator::new();
-    let types = &split.types[..split.num_blocks];
-    let lengths = &split.lengths[..split.num_blocks];
+    let types = ix::head(&split.types, split.num_blocks);
+    let lengths = ix::head(&split.lengths, split.num_blocks);
     for (index, (&block_type, &length)) in types.iter().zip(lengths).enumerate() {
         let type_code = calculator.next(block_type);
         if index != 0 {
-            type_histo[type_code] += 1;
+            increment(&mut type_histo, type_code);
         }
-        length_histo[block_length_prefix_code(length)] += 1;
+        increment(&mut length_histo, block_length_prefix_code(length));
     }
-    store_var_len_uint8(num_types - 1, w);
+    store_var_len_uint8(num_types.saturating_sub(1), w);
     if num_types > 1 {
         build_and_store_huffman_tree(
             &type_histo,
-            num_types + 2,
-            num_types + 2,
+            num_types.saturating_add(2),
+            num_types.saturating_add(2),
             tree,
             &mut code.type_depths,
             &mut code.type_bits,
@@ -240,7 +247,15 @@ fn build_and_store_block_split_code(
             &mut code.length_bits,
             w,
         );
-        code.store_block_switch(split.lengths[0], split.types[0], true, w);
+        code.store_block_switch(ix::at(&split.lengths, 0), ix::at(&split.types, 0), true, w);
+    }
+}
+
+/// Adds one to `histogram[index]`, ignoring an index past the end.
+#[inline]
+fn increment(histogram: &mut [u32], index: usize) {
+    if let Some(count) = histogram.get_mut(index) {
+        *count = count.saturating_add(1);
     }
 }
 
@@ -253,11 +268,12 @@ fn index_of(v: &[u8], value: u8) -> usize {
 
 /// Moves `v[index]` to the front, shifting everything before it up.
 fn move_to_front(v: &mut [u8], index: usize) {
-    if let Some(&value) = v.get(index) {
-        for k in (1..=index).rev() {
-            v[k] = v[k - 1];
-        }
-        v[0] = value;
+    if let Some(prefix) = v.get_mut(..=index) {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the prefix holds `index + 1` elements, so a rotation by one cannot panic"
+        )]
+        prefix.rotate_right(1);
     }
 }
 
@@ -270,11 +286,10 @@ fn move_to_front_transform(input: &[u32], output: &mut Vec<u32>) {
         return;
     }
     let max_value = input.iter().copied().max().unwrap_or(0);
-    debug_assert!(max_value < 256);
     // Indices below 256 and context-map values below 256 fit a byte; the
     // MTF position is below 256 too, so it fits u32.
     let mut values = core::array::from_fn::<_, 256, _>(low_u8);
-    let mtf = &mut values[..=u32_to_usize(max_value)];
+    let mtf = ix::head_mut(&mut values, u32_to_usize(max_value).saturating_add(1));
     for &value in input {
         let index = index_of(mtf, low_u8(u32_to_usize(value)));
         output.push(usize_low_u32(index));
@@ -289,19 +304,7 @@ fn move_to_front_transform(input: &[u32], output: &mut Vec<u32>) {
 /// produced and the run-length prefix actually used.
 fn run_length_code_zeros(v: &mut Vec<u32>, max_run_length_prefix: u32) -> (usize, u32) {
     let in_size = v.len();
-    let mut max_reps = 0u32;
-    let mut index = 0usize;
-    while index < in_size {
-        while index < in_size && v[index] != 0 {
-            index += 1;
-        }
-        let mut reps = 0u32;
-        while index < in_size && v[index] == 0 {
-            reps += 1;
-            index += 1;
-        }
-        max_reps = max_reps.max(reps);
-    }
+    let max_reps = longest_zero_run(v);
     let max_prefix = if max_reps > 0 {
         log2_floor_non_zero(u32_to_usize(max_reps))
     } else {
@@ -309,39 +312,69 @@ fn run_length_code_zeros(v: &mut Vec<u32>, max_run_length_prefix: u32) -> (usize
     };
     let max_prefix = max_prefix.min(max_run_length_prefix);
 
+    // Compacts in place: `out_size` never passes `index`.
     let mut out_size = 0usize;
     let mut index = 0usize;
     while index < in_size {
-        debug_assert!(out_size <= index);
-        if v[index] != 0 {
-            v[out_size] = v[index] + max_prefix;
-            index += 1;
-            out_size += 1;
+        let value = ix::at(v, index);
+        if value != 0 {
+            ix::set(v, out_size, value.saturating_add(max_prefix));
+            index = index.saturating_add(1);
+            out_size = out_size.saturating_add(1);
             continue;
         }
-        let mut reps = 1u32;
-        let mut k = index + 1;
-        while k < in_size && v[k] == 0 {
-            reps += 1;
-            k += 1;
-        }
-        index += u32_to_usize(reps);
-        while reps != 0 {
-            if reps < (2u32 << max_prefix) {
-                let run_length_prefix = log2_floor_non_zero(u32_to_usize(reps));
-                let extra_bits = reps - (1u32 << run_length_prefix);
-                v[out_size] = run_length_prefix + (extra_bits << CONTEXT_MAP_SYMBOL_BITS);
-                out_size += 1;
-                break;
-            }
-            let extra_bits = (1u32 << max_prefix) - 1;
-            v[out_size] = max_prefix + (extra_bits << CONTEXT_MAP_SYMBOL_BITS);
-            reps -= (2u32 << max_prefix) - 1;
-            out_size += 1;
-        }
+        let run = ix::tail(v, index)
+            .iter()
+            .take_while(|&&entry| entry == 0)
+            .count();
+        index = index.saturating_add(run);
+        // A run is no longer than the context map, which has far fewer than
+        // 2^32 entries.
+        out_size = store_zero_run(v, out_size, usize_low_u32(run), max_prefix);
     }
     v.truncate(out_size);
     (out_size, max_prefix)
+}
+
+/// The length of the longest run of zeros in `v`.
+fn longest_zero_run(v: &[u32]) -> u32 {
+    let mut longest = 0u32;
+    let mut reps = 0u32;
+    for &value in v {
+        if value == 0 {
+            reps = reps.saturating_add(1);
+            longest = longest.max(reps);
+        } else {
+            reps = 0;
+        }
+    }
+    longest
+}
+
+/// Writes the run-length symbols for `reps` zeros at `v[out_size..]`;
+/// returns the new output length.
+fn store_zero_run(v: &mut [u32], mut out_size: usize, mut reps: u32, max_prefix: u32) -> usize {
+    // `max_prefix` is at most 6, so these shifts and codes stay far below
+    // 2^32, and a prefix symbol is below 2^CONTEXT_MAP_SYMBOL_BITS.
+    let longest = (2u32 << max_prefix).saturating_sub(1);
+    while reps != 0 {
+        if reps < (2u32 << max_prefix) {
+            let run_length_prefix = log2_floor_non_zero(u32_to_usize(reps));
+            let extra_bits = reps.saturating_sub(1u32 << run_length_prefix);
+            let symbol = run_length_prefix.saturating_add(extra_bits << CONTEXT_MAP_SYMBOL_BITS);
+            ix::set(v, out_size, symbol);
+            return out_size.saturating_add(1);
+        }
+        let extra_bits = (1u32 << max_prefix).saturating_sub(1);
+        ix::set(
+            v,
+            out_size,
+            max_prefix.saturating_add(extra_bits << CONTEXT_MAP_SYMBOL_BITS),
+        );
+        reps = reps.saturating_sub(longest);
+        out_size = out_size.saturating_add(1);
+    }
+    out_size
 }
 
 /// Scratch buffers the context map encoder reuses.
@@ -364,6 +397,31 @@ impl ContextMapArena {
     }
 }
 
+/// A context map and the number of context bits per block type.
+#[derive(Copy, Clone)]
+struct ContextMap<'a> {
+    map: &'a [u32],
+    bits: usize,
+}
+
+impl ContextMapArena {
+    /// Writes `context` for `num_clusters` histograms: the trivial map when
+    /// it is empty, else the run-length coded one.
+    fn store(
+        &mut self,
+        context: ContextMap<'_>,
+        num_clusters: usize,
+        tree: &mut Vec<HuffmanNode>,
+        w: &mut BitWriter<'_>,
+    ) {
+        if context.map.is_empty() {
+            store_trivial_context_map(self, num_clusters, context.bits, tree, w);
+        } else {
+            encode_context_map(self, context.map, num_clusters, tree, w);
+        }
+    }
+}
+
 /// Writes a context map (`EncodeContextMap`).
 fn encode_context_map(
     arena: &mut ContextMapArena,
@@ -372,7 +430,7 @@ fn encode_context_map(
     tree: &mut Vec<HuffmanNode>,
     w: &mut BitWriter<'_>,
 ) {
-    store_var_len_uint8(num_clusters - 1, w);
+    store_var_len_uint8(num_clusters.saturating_sub(1), w);
     if num_clusters == 1 {
         return;
     }
@@ -382,15 +440,15 @@ fn encode_context_map(
     arena.histogram.fill(0);
     let symbol_mask = (1u32 << CONTEXT_MAP_SYMBOL_BITS) - 1;
     for &symbol in &arena.rle_symbols {
-        arena.histogram[u32_to_usize(symbol & symbol_mask)] += 1;
+        increment(&mut arena.histogram, u32_to_usize(symbol & symbol_mask));
     }
 
     let use_rle = max_run_length_prefix > 0;
     w.write(1, u64::from(use_rle));
     if use_rle {
-        w.write(4, u64::from(max_run_length_prefix - 1));
+        w.write(4, u64::from(max_run_length_prefix.saturating_sub(1)));
     }
-    let alphabet = num_clusters + u32_to_usize(max_run_length_prefix);
+    let alphabet = num_clusters.saturating_add(u32_to_usize(max_run_length_prefix));
     build_and_store_huffman_tree(
         &arena.histogram,
         alphabet,
@@ -400,12 +458,12 @@ fn encode_context_map(
         &mut arena.bits,
         w,
     );
-    for index in 0..num_rle_symbols {
-        let symbol = arena.rle_symbols[index] & symbol_mask;
-        let extra = arena.rle_symbols[index] >> CONTEXT_MAP_SYMBOL_BITS;
+    for &rle_symbol in arena.rle_symbols.iter().take(num_rle_symbols) {
+        let symbol = rle_symbol & symbol_mask;
+        let extra = rle_symbol >> CONTEXT_MAP_SYMBOL_BITS;
         w.write(
-            u32::from(arena.depths[u32_to_usize(symbol)]),
-            u64::from(arena.bits[u32_to_usize(symbol)]),
+            u32::from(ix::at(&arena.depths, u32_to_usize(symbol))),
+            u64::from(ix::at(&arena.bits, u32_to_usize(symbol))),
         );
         if symbol > 0 && symbol <= max_run_length_prefix {
             w.write(symbol, u64::from(extra));
@@ -425,22 +483,23 @@ fn store_trivial_context_map(
     tree: &mut Vec<HuffmanNode>,
     w: &mut BitWriter<'_>,
 ) {
-    store_var_len_uint8(num_types - 1, w);
+    store_var_len_uint8(num_types.saturating_sub(1), w);
     if num_types <= 1 {
         return;
     }
-    let repeat_code = context_bits - 1;
-    let repeat_bits = (1usize << repeat_code) - 1;
-    let alphabet_size = num_types + repeat_code;
-    arena.histogram[..alphabet_size].fill(0);
+    let repeat_code = context_bits.saturating_sub(1);
+    // `repeat_code` is a bit count below 64, and `1 << repeat_code` is at
+    // least 1.
+    let repeat_bits = (1usize << repeat_code).wrapping_sub(1);
+    let alphabet_size = num_types.saturating_add(repeat_code);
+    ix::head_mut(&mut arena.histogram, alphabet_size).fill(0);
     w.write(1, 1);
-    w.write(4, usize_to_u64(repeat_code - 1));
+    w.write(4, usize_to_u64(repeat_code.saturating_sub(1)));
     // At most 256 block types.
-    arena.histogram[repeat_code] = usize_low_u32(num_types);
+    ix::set(&mut arena.histogram, repeat_code, usize_low_u32(num_types));
     arena.histogram[0] = 1;
-    // `num_types > 1`, so `context_bits < alphabet_size`, and the slice above
-    // already bounded `alphabet_size`.
-    arena.histogram[context_bits..alphabet_size].fill(1);
+    // `num_types > 1`, so `context_bits < alphabet_size`.
+    ix::sub_mut(&mut arena.histogram, context_bits..alphabet_size).fill(1);
     build_and_store_huffman_tree(
         &arena.histogram,
         alphabet_size,
@@ -454,14 +513,16 @@ fn store_trivial_context_map(
         let code = if index == 0 {
             0
         } else {
-            index + context_bits - 1
+            index.saturating_add(context_bits).saturating_sub(1)
         };
-        w.write(u32::from(arena.depths[code]), u64::from(arena.bits[code]));
         w.write(
-            u32::from(arena.depths[repeat_code]),
-            u64::from(arena.bits[repeat_code]),
+            u32::from(ix::at(&arena.depths, code)),
+            u64::from(ix::at(&arena.bits, code)),
         );
-        // `repeat_code` is a bit count below 64.
+        w.write(
+            u32::from(ix::at(&arena.depths, repeat_code)),
+            u64::from(ix::at(&arena.bits, repeat_code)),
+        );
         w.write(usize_low_u32(repeat_code), usize_to_u64(repeat_bits));
     }
     w.write(1, 1);
@@ -499,7 +560,7 @@ impl<'a> BlockEncoder<'a> {
             block_len: if split.num_blocks == 0 {
                 0
             } else {
-                u32_to_usize(split.lengths[0])
+                u32_to_usize(ix::at(&split.lengths, 0))
             },
             entropy_ix: 0,
             depths,
@@ -527,20 +588,20 @@ impl<'a> BlockEncoder<'a> {
         tree: &mut Vec<HuffmanNode>,
         w: &mut BitWriter<'_>,
     ) {
-        let table_size = histograms.len() * self.histogram_length;
+        let table_size = histograms.len().saturating_mul(self.histogram_length);
         self.depths.clear();
         self.depths.resize(table_size, 0);
         self.bits.clear();
         self.bits.resize(table_size, 0);
         for (index, histogram) in histograms.iter().enumerate() {
-            let ix = index * self.histogram_length;
+            let offset = index.saturating_mul(self.histogram_length);
             build_and_store_huffman_tree(
                 &histogram.data,
                 self.histogram_length,
                 alphabet_size,
                 tree,
-                &mut self.depths[ix..],
-                &mut self.bits[ix..],
+                ix::tail_mut(self.depths, offset),
+                ix::tail_mut(self.bits, offset),
                 w,
             );
         }
@@ -551,9 +612,9 @@ impl<'a> BlockEncoder<'a> {
         if self.block_len != 0 {
             return;
         }
-        self.block_ix += 1;
-        let block_len = self.block_lengths[self.block_ix];
-        let block_type = self.block_types[self.block_ix];
+        self.block_ix = self.block_ix.saturating_add(1);
+        let block_len = ix::at(self.block_lengths, self.block_ix);
+        let block_type = ix::at(self.block_types, self.block_ix);
         self.block_len = u32_to_usize(block_len);
         self.entropy_ix = entropy_ix(block_type);
         self.split_code
@@ -563,10 +624,21 @@ impl<'a> BlockEncoder<'a> {
     /// Writes one symbol with the current block's code (`StoreSymbol`).
     fn store_symbol(&mut self, symbol: usize, w: &mut BitWriter<'_>) {
         let histogram_length = self.histogram_length;
-        self.advance_block(|block_type| usize::from(block_type) * histogram_length, w);
-        self.block_len -= 1;
-        let ix = self.entropy_ix + symbol;
-        w.write(u32::from(self.depths[ix]), u64::from(self.bits[ix]));
+        self.advance_block(
+            |block_type| usize::from(block_type).saturating_mul(histogram_length),
+            w,
+        );
+        self.block_len = self.block_len.saturating_sub(1);
+        self.write_code(self.entropy_ix.saturating_add(symbol), w);
+    }
+
+    /// Writes the code word at `slot` of the code tables.
+    #[inline]
+    fn write_code(&self, slot: usize, w: &mut BitWriter<'_>) {
+        w.write(
+            u32::from(ix::at(self.depths, slot)),
+            u64::from(ix::at(self.bits, slot)),
+        );
     }
 
     /// Writes one symbol in `context` (`StoreSymbolWithContext`).
@@ -574,15 +646,19 @@ impl<'a> BlockEncoder<'a> {
         &mut self,
         symbol: usize,
         context: usize,
-        context_map: &[u32],
-        context_bits: usize,
+        context_map: ContextMap<'_>,
         w: &mut BitWriter<'_>,
     ) {
-        self.advance_block(|block_type| usize::from(block_type) << context_bits, w);
-        self.block_len -= 1;
-        let histo_ix = u32_to_usize(context_map[self.entropy_ix + context]);
-        let ix = histo_ix * self.histogram_length + symbol;
-        w.write(u32::from(self.depths[ix]), u64::from(self.bits[ix]));
+        self.advance_block(|block_type| usize::from(block_type) << context_map.bits, w);
+        self.block_len = self.block_len.saturating_sub(1);
+        let histo_ix = u32_to_usize(ix::at(
+            context_map.map,
+            self.entropy_ix.saturating_add(context),
+        ));
+        let slot = histo_ix
+            .saturating_mul(self.histogram_length)
+            .saturating_add(symbol);
+        self.write_code(slot, w);
     }
 }
 
@@ -628,28 +704,46 @@ impl MetaBlockWriter {
 
         store_compressed_meta_block_header(is_last, length, w);
 
-        let mut literal_enc = BlockEncoder::new(
-            NUM_LITERAL_SYMBOLS,
-            &mb.literal_split,
-            &mut self.literal_depth,
-            &mut self.literal_bits,
-        );
-        let mut command_enc = BlockEncoder::new(
-            NUM_COMMAND_SYMBOLS,
-            &mb.command_split,
-            &mut self.command_depth,
-            &mut self.command_bits,
-        );
-        let mut distance_enc = BlockEncoder::new(
-            num_effective_distance_symbols,
-            &mb.distance_split,
-            &mut self.distance_depth,
-            &mut self.distance_bits,
-        );
+        let Self {
+            tree,
+            arena,
+            literal_depth,
+            literal_bits,
+            command_depth,
+            command_bits,
+            distance_depth,
+            distance_bits,
+        } = self;
+        let mut encoders = SymbolEncoders {
+            literal: BlockEncoder::new(
+                NUM_LITERAL_SYMBOLS,
+                &mb.literal_split,
+                literal_depth,
+                literal_bits,
+            ),
+            command: BlockEncoder::new(
+                NUM_COMMAND_SYMBOLS,
+                &mb.command_split,
+                command_depth,
+                command_bits,
+            ),
+            distance: BlockEncoder::new(
+                num_effective_distance_symbols,
+                &mb.distance_split,
+                distance_depth,
+                distance_bits,
+            ),
+        };
 
-        literal_enc.build_and_store_block_switch_codes(&mb.literal_split, &mut self.tree, w);
-        command_enc.build_and_store_block_switch_codes(&mb.command_split, &mut self.tree, w);
-        distance_enc.build_and_store_block_switch_codes(&mb.distance_split, &mut self.tree, w);
+        encoders
+            .literal
+            .build_and_store_block_switch_codes(&mb.literal_split, tree, w);
+        encoders
+            .command
+            .build_and_store_block_switch_codes(&mb.command_split, tree, w);
+        encoders
+            .distance
+            .build_and_store_block_switch_codes(&mb.distance_split, tree, w);
 
         w.write(2, u64::from(dist.postfix_bits));
         w.write(4, u64::from(dist.num_direct >> dist.postfix_bits));
@@ -657,111 +751,159 @@ impl MetaBlockWriter {
             w.write(2, context_mode.code());
         }
 
-        if mb.literal_context_map.is_empty() {
-            store_trivial_context_map(
-                self.arena.get_or_insert_with(ContextMapArena::new),
-                mb.literal_histograms.len(),
-                LITERAL_CONTEXT_BITS,
-                &mut self.tree,
-                w,
-            );
-        } else {
-            encode_context_map(
-                self.arena.get_or_insert_with(ContextMapArena::new),
-                &mb.literal_context_map,
-                mb.literal_histograms.len(),
-                &mut self.tree,
-                w,
-            );
-        }
-        if mb.distance_context_map.is_empty() {
-            store_trivial_context_map(
-                self.arena.get_or_insert_with(ContextMapArena::new),
-                mb.distance_histograms.len(),
-                DISTANCE_CONTEXT_BITS,
-                &mut self.tree,
-                w,
-            );
-        } else {
-            encode_context_map(
-                self.arena.get_or_insert_with(ContextMapArena::new),
-                &mb.distance_context_map,
-                mb.distance_histograms.len(),
-                &mut self.tree,
-                w,
-            );
-        }
+        let arena = arena.get_or_insert_with(ContextMapArena::new);
+        let literal_map = ContextMap {
+            map: &mb.literal_context_map,
+            bits: LITERAL_CONTEXT_BITS,
+        };
+        let distance_map = ContextMap {
+            map: &mb.distance_context_map,
+            bits: DISTANCE_CONTEXT_BITS,
+        };
+        arena.store(literal_map, mb.literal_histograms.len(), tree, w);
+        arena.store(distance_map, mb.distance_histograms.len(), tree, w);
 
-        literal_enc.build_and_store_entropy_codes(
-            &mb.literal_histograms,
-            NUM_LITERAL_SYMBOLS,
-            &mut self.tree,
-            w,
-        );
-        command_enc.build_and_store_entropy_codes(
-            &mb.command_histograms,
-            NUM_COMMAND_SYMBOLS,
-            &mut self.tree,
-            w,
-        );
-        distance_enc.build_and_store_entropy_codes(
-            &mb.distance_histograms,
-            num_distance_symbols,
-            &mut self.tree,
-            w,
-        );
+        encoders.build_and_store_entropy_codes(mb, num_distance_symbols, tree, w);
 
-        let mut pos = start_pos;
-        let mut prev_byte = prev_byte;
-        let mut prev_byte2 = prev_byte2;
+        let mut source = LiteralSource {
+            input,
+            mask,
+            pos: start_pos,
+            prev_byte,
+            prev_byte2,
+            context_mode,
+        };
         for command in commands {
-            command_enc.store_symbol(usize::from(command.cmd_prefix), w);
-            let (nbits, bits) = command.extra_bits();
-            w.write(nbits, bits);
-            if mb.literal_context_map.is_empty() {
-                for _ in 0..command.insert_len {
-                    let literal = input.get(pos & mask).copied().unwrap_or(0);
-                    literal_enc.store_symbol(usize::from(literal), w);
-                    pos += 1;
-                }
-            } else {
-                for _ in 0..command.insert_len {
-                    let literal = input.get(pos & mask).copied().unwrap_or(0);
-                    literal_enc.store_symbol_with_context(
-                        usize::from(literal),
-                        context_mode.context(prev_byte, prev_byte2),
-                        &mb.literal_context_map,
-                        LITERAL_CONTEXT_BITS,
-                        w,
-                    );
-                    prev_byte2 = prev_byte;
-                    prev_byte = literal;
-                    pos += 1;
-                }
-            }
-            pos += u32_to_usize(command.copy_len());
-            if command.copy_len() != 0 {
-                prev_byte2 = input.get((pos - 2) & mask).copied().unwrap_or(0);
-                prev_byte = input.get((pos - 1) & mask).copied().unwrap_or(0);
-                if command.cmd_prefix >= 128 {
-                    let dist_code = usize::from(command.distance_code());
-                    if mb.distance_context_map.is_empty() {
-                        distance_enc.store_symbol(dist_code, w);
-                    } else {
-                        distance_enc.store_symbol_with_context(
-                            dist_code,
-                            command.distance_context(),
-                            &mb.distance_context_map,
-                            DISTANCE_CONTEXT_BITS,
-                            w,
-                        );
-                    }
-                    w.write(command.distance_extra_bits(), u64::from(command.dist_extra));
-                }
-            }
+            encoders.store_command(command, (literal_map, distance_map), &mut source, w);
         }
         if is_last {
             w.jump_to_byte_boundary();
+        }
+    }
+}
+
+/// The three symbol streams of a meta-block.
+struct SymbolEncoders<'a> {
+    literal: BlockEncoder<'a>,
+    command: BlockEncoder<'a>,
+    distance: BlockEncoder<'a>,
+}
+
+/// The input the literals come from, with the position of the next one and
+/// the two bytes before it.
+struct LiteralSource<'a> {
+    input: &'a [u8],
+    mask: usize,
+    pos: usize,
+    prev_byte: u8,
+    prev_byte2: u8,
+    context_mode: ContextMode,
+}
+
+impl LiteralSource<'_> {
+    /// The byte at `pos`, which then advances past it.
+    #[inline]
+    fn next(&mut self) -> u8 {
+        let literal = ix::at(self.input, self.pos & self.mask);
+        self.pos = self.pos.saturating_add(1);
+        literal
+    }
+}
+
+impl SymbolEncoders<'_> {
+    /// Builds and writes the prefix codes of all three streams.
+    fn build_and_store_entropy_codes(
+        &mut self,
+        mb: &MetaBlockSplit,
+        num_distance_symbols: usize,
+        tree: &mut Vec<HuffmanNode>,
+        w: &mut BitWriter<'_>,
+    ) {
+        self.literal.build_and_store_entropy_codes(
+            &mb.literal_histograms,
+            NUM_LITERAL_SYMBOLS,
+            tree,
+            w,
+        );
+        self.command.build_and_store_entropy_codes(
+            &mb.command_histograms,
+            NUM_COMMAND_SYMBOLS,
+            tree,
+            w,
+        );
+        self.distance.build_and_store_entropy_codes(
+            &mb.distance_histograms,
+            num_distance_symbols,
+            tree,
+            w,
+        );
+    }
+
+    /// Writes one command with its literals and distance; `maps` are the
+    /// literal and distance context maps.
+    #[inline]
+    fn store_command(
+        &mut self,
+        command: &Command,
+        maps: (ContextMap<'_>, ContextMap<'_>),
+        source: &mut LiteralSource<'_>,
+        w: &mut BitWriter<'_>,
+    ) {
+        let (literal_map, distance_map) = maps;
+        self.command
+            .store_symbol(usize::from(command.cmd_prefix), w);
+        let (nbits, bits) = command.extra_bits();
+        w.write(nbits, bits);
+        self.store_literals(command.insert_len, literal_map, source, w);
+        source.pos = source.pos.saturating_add(u32_to_usize(command.copy_len()));
+        if command.copy_len() == 0 {
+            return;
+        }
+        // C's `size_t` arithmetic: the masked result is a ring position.
+        source.prev_byte2 = ix::at(source.input, source.pos.wrapping_sub(2) & source.mask);
+        source.prev_byte = ix::at(source.input, source.pos.wrapping_sub(1) & source.mask);
+        if command.cmd_prefix < 128 {
+            return;
+        }
+        let dist_code = usize::from(command.distance_code());
+        if distance_map.map.is_empty() {
+            self.distance.store_symbol(dist_code, w);
+        } else {
+            self.distance.store_symbol_with_context(
+                dist_code,
+                command.distance_context(),
+                distance_map,
+                w,
+            );
+        }
+        w.write(command.distance_extra_bits(), u64::from(command.dist_extra));
+    }
+
+    /// Writes `count` literals from `source`.
+    #[inline]
+    fn store_literals(
+        &mut self,
+        count: u32,
+        literal_map: ContextMap<'_>,
+        source: &mut LiteralSource<'_>,
+        w: &mut BitWriter<'_>,
+    ) {
+        if literal_map.map.is_empty() {
+            for _ in 0..count {
+                let literal = source.next();
+                self.literal.store_symbol(usize::from(literal), w);
+            }
+            return;
+        }
+        for _ in 0..count {
+            let context = source
+                .context_mode
+                .context(source.prev_byte, source.prev_byte2);
+            let literal = source.next();
+            self.literal
+                .store_symbol_with_context(usize::from(literal), context, literal_map, w);
+            source.prev_byte2 = source.prev_byte;
+            source.prev_byte = literal;
         }
     }
 }
@@ -786,16 +928,16 @@ pub(crate) fn store_uncompressed_meta_block<B: ByteBuffer + ?Sized>(
     // `mask + 1` is the window size; a mask of every bit set means the caller
     // is handing over a flat buffer that cannot wrap.
     if let Some(window_size) = mask.checked_add(1)
-        && masked_pos + len > window_size
+        && masked_pos.saturating_add(len) > window_size
     {
-        let head = window_size - masked_pos;
-        if let Some(slice) = input.get(masked_pos..masked_pos + head) {
+        let head = window_size.saturating_sub(masked_pos);
+        if let Some(slice) = input.get(masked_pos..masked_pos.saturating_add(head)) {
             w.write_bytes(slice);
         }
-        len -= head;
+        len = len.saturating_sub(head);
         masked_pos = 0;
     }
-    if let Some(slice) = input.get(masked_pos..masked_pos + len) {
+    if let Some(slice) = input.get(masked_pos..masked_pos.saturating_add(len)) {
         w.write_bytes(slice);
     }
     w.prepare_storage();
