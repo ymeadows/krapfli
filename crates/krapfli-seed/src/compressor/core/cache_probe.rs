@@ -128,8 +128,7 @@ impl ProbeSite<'_> {
         simd: S,
         distances: u32x16<S>,
         remembered: &[i32; 4],
-        best_len: usize,
-        continuation: u8,
+        (best_len, continuation): (usize, u8),
     ) -> Candidates {
         // The scalar `backward.wrapping_sub(1) < max_distance`, lane by lane:
         // a zero distance wraps below the bound and a negative one above it.
@@ -252,9 +251,9 @@ mod tests {
     ) -> Candidates {
         let distances = derived_distances(simd, remembered);
         if wide {
-            site.candidates::<S, true>(simd, distances, remembered, best_len, continuation)
+            site.candidates::<S, true>(simd, distances, remembered, (best_len, continuation))
         } else {
-            site.candidates::<S, false>(simd, distances, remembered, best_len, continuation)
+            site.candidates::<S, false>(simd, distances, remembered, (best_len, continuation))
         }
     }
 

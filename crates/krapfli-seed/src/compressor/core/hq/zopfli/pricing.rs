@@ -326,7 +326,7 @@ pub(super) fn probe_cache<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT:
         let found =
             search
                 .site
-                .candidates::<S, true>(simd, distances, cache, best_len, continuation);
+                .candidates::<S, true>(simd, distances, cache, (best_len, continuation));
         // With an attached prefix, a distance outside the window is the
         // prefix arm's to decide, whatever its byte.
         let admitted = if ENABLE_PREFIX {

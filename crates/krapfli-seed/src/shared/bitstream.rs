@@ -22,6 +22,7 @@ use super::fast_log::log2_floor_non_zero;
 use super::format::{ContextMode, NUM_BLOCK_LEN_SYMBOLS, PREFIX_CODE_RANGES};
 use super::huffman::{Alphabet, CodeTables, HuffmanNode, build_and_store_huffman_tree};
 use super::metablock::{DISTANCE_CONTEXT_BITS, LITERAL_CONTEXT_BITS, MetaBlockSplit};
+use super::ringbuffer::Window;
 use crate::cast::{u32_to_usize, usize_to_u64};
 use crate::ix;
 
@@ -397,14 +398,15 @@ impl MetaBlockWriter {
 ///
 /// Mirrors `BrotliStoreUncompressedMetaBlock`. An uncompressed meta-block is
 /// never final, so a final empty one is appended when the stream ends here.
+/// The `len` bytes from `position` are copied out of `window`.
 pub(crate) fn store_uncompressed_meta_block<B: ByteBuffer + ?Sized>(
     is_final_block: bool,
-    input: &[u8],
+    window: Window<'_>,
     position: usize,
-    mask: usize,
     len: usize,
     w: &mut BitWriter<'_, B>,
 ) {
+    let Window { data: input, mask } = window;
     let mut masked_pos = position & mask;
     let mut len = len;
     store_uncompressed_meta_block_header(len, w);

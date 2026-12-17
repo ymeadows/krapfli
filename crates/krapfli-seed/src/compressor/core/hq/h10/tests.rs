@@ -364,7 +364,7 @@ fn stitching_stores_the_positions_before_the_boundary() {
     let mut early = BinaryTreeMatcher::new(22);
     early.prepare(false, 0);
     dispatch!(level, simd => early.stitch_to_previous_block(
-        simd, 64, MAX_TREE_COMP_LENGTH - 1, &data, usize::MAX));
+        simd, 64, MAX_TREE_COMP_LENGTH - 1, Window { data: &data, mask: usize::MAX }));
     let mut out = Vec::new();
     dispatch!(level, simd => early.find_all_matches(
         simd, &data, usize::MAX, 300, data.len() - 300, 300,
@@ -377,7 +377,7 @@ fn stitching_stores_the_positions_before_the_boundary() {
     let mut late = BinaryTreeMatcher::new(22);
     late.prepare(false, 0);
     dispatch!(level, simd => late.stitch_to_previous_block(
-        simd, 300, 300, &data, usize::MAX));
+        simd, 300, 300, Window { data: &data, mask: usize::MAX }));
     let mut out = Vec::new();
     // Position 250 is inside the stitched range, so its repeat at 550 is
     // reachable at distance 300.
