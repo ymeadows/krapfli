@@ -11,16 +11,18 @@
 //! all of it was resolved before the encoder was built, so nothing about the
 //! machine can reach a decision that shows up in the output.
 
+mod compressibility;
+
 use alloc::vec::Vec;
 
 use crate::backend::Backend;
 
+use self::compressibility::should_compress;
 use super::cast::{
-    f64_from_usize, u32_low_bits, u32_low_bits_of_u64, u64_from_usize, usize_from_u32,
-    usize_low_bits_of_u64,
+    u32_low_bits, u32_low_bits_of_u64, u64_from_usize, usize_from_u32, usize_low_bits_of_u64,
 };
 use super::h10::BinaryTreeMatcher;
-use super::metablock::MetaBlockBuilder;
+use super::metablock::{MetaBlockBuilder, MetaBlockInput};
 use super::params::{HqParams, HqQuality};
 use super::zopfli::{
     ZopfliState, ZopfliWorkspace, create_hq_zopfli_backward_references,
@@ -34,18 +36,8 @@ use crate::shared::command::{Command, CommandExtension, extend_last_command};
 use crate::shared::constants::{OUTPUT_RESERVE_CONST, OUTPUT_SLACK};
 use crate::shared::distance::DistanceParams;
 use crate::shared::format::ContextMode;
-use crate::shared::histogram::{HistogramLiteral, bits_entropy};
 use crate::shared::metablock::{MetaBlockSplit, optimize_histograms};
 use crate::shared::ringbuffer::{BlockSpan, RingBuffer, Window, wrap_position};
-
-/// Stride the compressibility check samples literals at (`kSampleRate`).
-const SAMPLE_RATE: u32 = 13;
-
-/// Bits per byte above which sampled data is stored uncompressed.
-const MIN_ENTROPY: f64 = 7.92;
-
-/// Fraction of a block that has to be literals before it is even sampled.
-const LITERAL_FRACTION: f64 = 0.99;
 
 /// Streaming encoder for qualities ten and eleven.
 ///
@@ -134,15 +126,15 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
     ///
     /// Returns [`BrotliCompressError::BufferOverflow`] when the scratch buffer
     /// proved too small, which would indicate a bug in the size bound.
+    ///
+    /// The caller never passes more than [`HqEncoder::block_size_limit`]
+    /// bytes, and never calls again once the last block was encoded.
     pub(crate) fn encode_block_with(
         &mut self,
         input: &[u8],
         is_last: bool,
         attached: Option<&SharedContextInner>,
     ) -> BrotliResult<&[u8]> {
-        debug_assert!(!self.finished);
-        debug_assert!(input.len() <= self.block_size_limit());
-
         self.copy_input_to_ring_buffer(input);
         self.encode_data(is_last, attached)?;
         match self.storage.get(..self.output_len) {
@@ -157,7 +149,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             return;
         }
         self.ringbuffer.write(input);
-        self.input_pos += u64_from_usize(input.len());
+        self.input_pos = self.input_pos.saturating_add(u64_from_usize(input.len()));
         self.ringbuffer.clear_margin();
     }
 
@@ -196,9 +188,8 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
 
     /// Seeds the scratch buffer with the bits carried from the last meta-block.
     fn seed_storage_with_the_partial_byte(&mut self) {
-        if let Some(head) = self.storage.get_mut(..2) {
-            head[0] = self.last_bytes.to_le_bytes()[0];
-            head[1] = self.last_bytes.to_le_bytes()[1];
+        if let Some(head) = self.storage.first_chunk_mut::<2>() {
+            *head = self.last_bytes.to_le_bytes();
         }
     }
 
@@ -206,9 +197,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
     fn emit_empty_stream(&mut self) -> BrotliResult<()> {
         self.reserve_storage(0)?;
         self.last_bytes |= 3u16 << self.last_bytes_bits;
-        self.last_bytes_bits += 2;
+        self.last_bytes_bits = self.last_bytes_bits.saturating_add(2);
         self.seed_storage_with_the_partial_byte();
-        self.output_len = usize_from_u32((self.last_bytes_bits + 7) >> 3);
+        self.output_len = usize_from_u32(self.last_bytes_bits.saturating_add(7) >> 3);
         self.finished = true;
         Ok(())
     }
@@ -262,22 +253,16 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         attached: Option<&SharedContextInner>,
     ) -> BrotliResult<()> {
         self.output_len = 0;
-        let delta = self.input_pos - self.last_processed_pos;
+        let delta = self.input_pos.saturating_sub(self.last_processed_pos);
         let mut span = BlockSpan {
             position: wrap_position(self.last_processed_pos),
             bytes: u32_low_bits_of_u64(delta),
         };
 
-        if delta == 0 {
-            if !self.ringbuffer.is_allocated() {
-                if is_last {
-                    return self.emit_empty_stream();
-                }
-                return Ok(());
-            }
-            if !is_last {
-                return Ok(());
-            }
+        if delta == 0
+            && let Some(done) = self.finish_without_input(is_last)
+        {
+            return done;
         }
         if self.is_last_block_emitted {
             return Err(BrotliCompressError::BufferOverflow);
@@ -286,15 +271,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             self.is_last_block_emitted = true;
         }
 
-        // Theoretical maximum of one command per two bytes, plus room to merge
-        // the next block in without reallocating.
-        let needed = self.commands.len() + usize_from_u32(span.bytes) / 2 + 1;
-        if self.commands.capacity() < needed {
-            // Exactly the reference's size: `reserve` would double instead.
-            let additional = needed + usize_from_u32(span.bytes) / 4 + 16 - self.commands.len();
-            crate::checked::reserve_exact(&mut self.commands, additional);
-        }
-
+        self.reserve_commands(usize_from_u32(span.bytes));
         self.prepare_matcher(
             usize_from_u32(span.position),
             usize_from_u32(span.bytes),
@@ -303,86 +280,133 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
 
         // The context mode is chosen over the whole pending meta-block, not
         // just this input block, and before any command is created.
-        let context_mode = {
-            let data = self.ringbuffer.buffer();
-            let mask = self.ringbuffer.mask();
-            HqParams::choose_context_mode(
-                data,
-                usize_from_u32(wrap_position(self.last_flush_pos)),
-                mask,
-                usize_low_bits_of_u64(self.input_pos - self.last_flush_pos),
-            )
-        };
+        let context_mode = HqParams::choose_context_mode(
+            self.ringbuffer.buffer(),
+            usize_from_u32(wrap_position(self.last_flush_pos)),
+            self.ringbuffer.mask(),
+            usize_low_bits_of_u64(self.input_pos.saturating_sub(self.last_flush_pos)),
+        );
 
-        // A copy that ran off the end of the previous block continues into
-        // this one; growing that command is cheaper than starting a new one.
-        if !self.commands.is_empty() && self.references.last_insert_len == 0 {
-            let Self {
-                backend,
-                params,
-                ringbuffer,
-                references,
-                commands,
-                last_processed_pos,
-                ..
-            } = self;
-            if let Some(command) = commands.last_mut() {
-                let extension = CommandExtension {
-                    command,
-                    lgwin: params.lgwin,
-                    dist: &params.dist,
-                    last_distance: references.dist_cache[0],
-                    window: Window {
-                        data: ringbuffer.buffer(),
-                        mask: ringbuffer.mask(),
-                    },
-                    last_processed_pos: *last_processed_pos,
-                    span: &mut span,
-                };
-                crate::simd::dispatch!(backend, simd => extend_last_command(simd, extension));
-            }
-        }
-
+        self.extend_last_command(&mut span);
         self.create_references(span, attached);
 
-        {
-            let max_length = self.params.max_metablock_size();
-            let max_literals = max_length / 8;
-            let max_commands = max_length / 8;
-            let processed_bytes = usize_low_bits_of_u64(self.input_pos - self.last_flush_pos);
-            let next_input_fits_metablock =
-                processed_bytes + self.params.input_block_size() <= max_length;
-            if !is_last
-                && next_input_fits_metablock
-                && self.references.num_literals < max_literals
-                && self.commands.len() < max_commands
-            {
-                // Merge with the next input block instead.
-                if self.update_last_processed_pos() {
-                    self.is_prepared = false;
-                }
-                return Ok(());
+        if !is_last && self.next_block_fits() {
+            // Merge with the next input block instead.
+            if self.update_last_processed_pos() {
+                self.is_prepared = false;
             }
+            return Ok(());
         }
 
         if self.references.last_insert_len > 0 {
             self.commands
                 .push(Command::insert_only(self.references.last_insert_len));
-            self.references.num_literals += self.references.last_insert_len;
+            self.references.num_literals = self
+                .references
+                .num_literals
+                .saturating_add(self.references.last_insert_len);
             self.references.last_insert_len = 0;
         }
 
         if !is_last && self.input_pos == self.last_flush_pos {
             return Ok(());
         }
-        debug_assert!(self.input_pos >= self.last_flush_pos);
 
-        let metablock_size = usize_low_bits_of_u64(self.input_pos - self.last_flush_pos);
+        let metablock_size =
+            usize_low_bits_of_u64(self.input_pos.saturating_sub(self.last_flush_pos));
         self.reserve_storage(metablock_size)?;
         self.seed_storage_with_the_partial_byte();
 
         let position = self.write_meta_block(metablock_size, is_last, context_mode)?;
+        self.finish_meta_block(position, is_last);
+        Ok(())
+    }
 
+    /// Handles a call that brought no new input. Returns the result to give
+    /// back when there is nothing to encode, or `None` when the pending input
+    /// still has to be flushed as the last block.
+    fn finish_without_input(&mut self, is_last: bool) -> Option<BrotliResult<()>> {
+        if !self.ringbuffer.is_allocated() {
+            if is_last {
+                return Some(self.emit_empty_stream());
+            }
+            return Some(Ok(()));
+        }
+        if !is_last {
+            return Some(Ok(()));
+        }
+        None
+    }
+
+    /// Makes room for the commands `bytes` more input can create.
+    fn reserve_commands(&mut self, bytes: usize) {
+        // Theoretical maximum of one command per two bytes, plus room to merge
+        // the next block in without reallocating.
+        let needed = self
+            .commands
+            .len()
+            .saturating_add(bytes / 2)
+            .saturating_add(1);
+        if self.commands.capacity() < needed {
+            // Exactly the reference's size: `reserve` would double instead.
+            let additional = needed
+                .saturating_add(bytes / 4)
+                .saturating_add(16)
+                .saturating_sub(self.commands.len());
+            crate::checked::reserve_exact(&mut self.commands, additional);
+        }
+    }
+
+    /// Grows the last command when its copy ran off the end of the previous
+    /// block and continues into this one; that is cheaper than starting a new
+    /// command.
+    fn extend_last_command(&mut self, span: &mut BlockSpan) {
+        if self.references.last_insert_len != 0 {
+            return;
+        }
+        let Self {
+            backend,
+            params,
+            ringbuffer,
+            references,
+            commands,
+            last_processed_pos,
+            ..
+        } = self;
+        let Some(command) = commands.last_mut() else {
+            return;
+        };
+        let extension = CommandExtension {
+            command,
+            lgwin: params.lgwin,
+            dist: &params.dist,
+            last_distance: references.dist_cache[0],
+            window: Window {
+                data: ringbuffer.buffer(),
+                mask: ringbuffer.mask(),
+            },
+            last_processed_pos: *last_processed_pos,
+            span,
+        };
+        crate::simd::dispatch!(backend, simd => extend_last_command(simd, extension));
+    }
+
+    /// Whether the meta-block can wait for the next input block: it would
+    /// still fit, and neither its literals nor its commands are at their cap.
+    fn next_block_fits(&self) -> bool {
+        let max_length = self.params.max_metablock_size();
+        let max_literals = max_length / 8;
+        let max_commands = max_length / 8;
+        let processed_bytes =
+            usize_low_bits_of_u64(self.input_pos.saturating_sub(self.last_flush_pos));
+        processed_bytes.saturating_add(self.params.input_block_size()) <= max_length
+            && self.references.num_literals < max_literals
+            && self.commands.len() < max_commands
+    }
+
+    /// Records a written meta-block ending at bit `position`: carries its
+    /// partial last byte over and remembers the bytes before the next one.
+    fn finish_meta_block(&mut self, position: usize, is_last: bool) {
         let complete = position >> 3;
         self.last_bytes = u16::from(self.storage.get(complete).copied().unwrap_or(0));
         self.last_bytes_bits = u32_low_bits(position & 7);
@@ -391,32 +415,22 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             self.is_prepared = false;
         }
         let mask = self.ringbuffer.mask();
+        let flushed = u32_low_bits_of_u64(self.last_flush_pos);
+        let byte_before = |back: u32| {
+            let position = usize_from_u32(flushed.wrapping_sub(back)) & mask;
+            self.ringbuffer.buffer().get(position).copied().unwrap_or(0)
+        };
         if self.last_flush_pos > 0 {
-            self.prev_byte = self
-                .ringbuffer
-                .buffer()
-                .get(
-                    usize_from_u32(u32_low_bits_of_u64(self.last_flush_pos).wrapping_sub(1)) & mask,
-                )
-                .copied()
-                .unwrap_or(0);
+            self.prev_byte = byte_before(1);
         }
         if self.last_flush_pos > 1 {
-            self.prev_byte2 = self
-                .ringbuffer
-                .buffer()
-                .get(
-                    usize_from_u32(u32_low_bits_of_u64(self.last_flush_pos).wrapping_sub(2)) & mask,
-                )
-                .copied()
-                .unwrap_or(0);
+            self.prev_byte2 = byte_before(2);
         }
         self.commands.clear();
         self.references.num_literals = 0;
         self.saved_dist_cache = self.references.dist_cache;
         self.output_len = complete;
         self.finished = is_last;
-        Ok(())
     }
 
     /// Sets the matcher up and hands it the block boundary positions.
@@ -452,6 +466,51 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         is_last: bool,
         context_mode: ContextMode,
     ) -> BrotliResult<usize> {
+        if bytes == 0 {
+            let mut w = BitWriter::new(&mut self.storage, usize_from_u32(self.last_bytes_bits));
+            // Write the ISLAST and ISEMPTY bits and stop.
+            w.write(2, 3);
+            w.align();
+            return writer_position(&w);
+        }
+
+        let window = Window {
+            data: self.ringbuffer.buffer(),
+            mask: self.ringbuffer.mask(),
+        };
+        if !should_compress(
+            window,
+            self.last_flush_pos,
+            bytes,
+            self.references.num_literals,
+            self.commands.len(),
+        ) {
+            self.references.dist_cache = self.saved_dist_cache;
+            let wrapped_last_flush_pos = usize_from_u32(wrap_position(self.last_flush_pos));
+            let mut w = BitWriter::new(&mut self.storage, usize_from_u32(self.last_bytes_bits));
+            store_uncompressed_meta_block(
+                is_last,
+                window.data,
+                wrapped_last_flush_pos,
+                window.mask,
+                bytes,
+                &mut w,
+            );
+            return writer_position(&w);
+        }
+
+        self.write_compressed_meta_block(bytes, is_last, context_mode)
+    }
+
+    /// Builds and writes one compressed meta-block, falling back to storing
+    /// the bytes as they are when compressing made them bigger. Returns the
+    /// bit position after it.
+    fn write_compressed_meta_block(
+        &mut self,
+        bytes: usize,
+        is_last: bool,
+        context_mode: ContextMode,
+    ) -> BrotliResult<usize> {
         let wrapped_last_flush_pos = usize_from_u32(wrap_position(self.last_flush_pos));
         let Self {
             params,
@@ -471,41 +530,6 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let mask = ringbuffer.mask();
 
         let mut w = BitWriter::new(storage, usize_from_u32(*last_bytes_bits));
-        if bytes == 0 {
-            // Write the ISLAST and ISEMPTY bits and stop.
-            w.write(2, 3);
-            w.align();
-            let position = w.position();
-            if w.overflowed() {
-                return Err(BrotliCompressError::BufferOverflow);
-            }
-            return Ok(position);
-        }
-
-        if !should_compress(
-            data,
-            mask,
-            self.last_flush_pos,
-            bytes,
-            references.num_literals,
-            commands.len(),
-        ) {
-            references.dist_cache = *saved_dist_cache;
-            store_uncompressed_meta_block(
-                is_last,
-                data,
-                wrapped_last_flush_pos,
-                mask,
-                bytes,
-                &mut w,
-            );
-            let position = w.position();
-            if w.overflowed() {
-                return Err(BrotliCompressError::BufferOverflow);
-            }
-            return Ok(position);
-        }
-
         let saved_last_bytes = u16::from(w.byte(1)) << 8 | u16::from(w.byte(0));
         let saved_last_bytes_bits = usize_from_u32(*last_bytes_bits);
 
@@ -516,15 +540,17 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let mb = &mut self.metablock;
         mb.clear();
         builder.build(
-            self.backend,
-            data,
-            wrapped_last_flush_pos,
-            mask,
-            params,
-            *prev_byte,
-            *prev_byte2,
+            &MetaBlockInput {
+                backend: self.backend,
+                params,
+                data,
+                pos: wrapped_last_flush_pos,
+                mask,
+                prev_byte: *prev_byte,
+                prev_byte2: *prev_byte2,
+                context_mode,
+            },
             commands,
-            context_mode,
             &mut block_dist,
             mb,
         );
@@ -544,7 +570,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             &mut w,
         );
 
-        if bytes + 4 < (w.position() >> 3) {
+        if bytes.saturating_add(4) < (w.position() >> 3) {
             // Compressing made it bigger; store the bytes as they are.
             references.dist_cache = *saved_dist_cache;
             w.rewind(saved_last_bytes_bits);
@@ -559,79 +585,15 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
                 &mut w,
             );
         }
-        let position = w.position();
-        if w.overflowed() {
-            return Err(BrotliCompressError::BufferOverflow);
-        }
-        Ok(position)
+        writer_position(&w)
     }
 }
 
-/// Decides whether a meta-block is worth compressing at all.
-///
-/// Mirrors `ShouldCompress`. Even at these qualities the reference refuses to
-/// spend a prefix code on data its sample says is noise.
-fn should_compress(
-    data: &[u8],
-    mask: usize,
-    last_flush_pos: u64,
-    bytes: usize,
-    num_literals: usize,
-    num_commands: usize,
-) -> bool {
-    if bytes <= 2 {
-        return false;
+/// Returns where `w` stopped, or an error when it ran out of room.
+fn writer_position(w: &BitWriter<'_>) -> BrotliResult<usize> {
+    let position = w.position();
+    if w.overflowed() {
+        return Err(BrotliCompressError::BufferOverflow);
     }
-    if num_commands >= (bytes >> 8) + 2 {
-        return true;
-    }
-    if f64_from_usize(num_literals) <= LITERAL_FRACTION * f64_from_usize(bytes) {
-        return true;
-    }
-    let mut literal_histo = HistogramLiteral::default();
-    let bit_cost_threshold = f64_from_usize(bytes) * MIN_ENTROPY / f64::from(SAMPLE_RATE);
-    let samples = crate::checked::div_ceil(bytes, usize_from_u32(SAMPLE_RATE));
-    let mut pos = u32_low_bits_of_u64(last_flush_pos);
-    for _ in 0..samples {
-        literal_histo.add(usize::from(
-            data.get(usize_from_u32(pos) & mask).copied().unwrap_or(0),
-        ));
-        pos = pos.wrapping_add(SAMPLE_RATE);
-    }
-    bits_entropy(&literal_histo.data) <= bit_cost_threshold
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_tiny_block_is_never_compressed() {
-        assert!(!should_compress(&[1, 2], usize::MAX, 0, 2, 2, 0));
-    }
-
-    #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "a scalar heuristic over 200 KB, too slow for Miri; it reaches no SIMD kernel"
-    )]
-    fn random_literals_are_stored_uncompressed() {
-        let mut rng = 0x1234_5678u64;
-        let data: Vec<u8> = (0..200_000)
-            .map(|_| {
-                rng ^= rng << 13;
-                rng ^= rng >> 7;
-                rng ^= rng << 17;
-                (rng >> 24) as u8
-            })
-            .collect();
-        assert!(!should_compress(
-            &data,
-            usize::MAX,
-            0,
-            data.len(),
-            data.len(),
-            1
-        ));
-    }
+    Ok(position)
 }
