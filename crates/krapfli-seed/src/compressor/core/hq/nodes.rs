@@ -64,20 +64,22 @@ impl Default for ZopfliNode {
 
 impl ZopfliNode {
     /// Returns how many bytes the copy arriving here spans.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn copy_length(&self) -> u32 {
         self.length & COPY_LEN_MASK
     }
 
     /// Returns the copy length the decoder reconstructs.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn length_code(&self) -> u32 {
+        // Modular, as in the reference's `uint32_t` arithmetic: the stored
+        // modifier is `len + 9 - len_code`, so this gives back `len_code`.
         let modifier = self.length >> LEN_CODE_SHIFT;
-        self.copy_length() + 9 - modifier
+        self.copy_length().wrapping_add(9).wrapping_sub(modifier)
     }
 
     /// Returns the distance of the copy arriving here.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn copy_distance(&self) -> u32 {
         self.distance
     }
@@ -86,60 +88,64 @@ impl ZopfliNode {
     ///
     /// A short code was stored one higher than its value, so zero means the
     /// distance is spelled out in full.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn distance_code(&self) -> u32 {
         let short_code = self.dcode_insert_length >> DCODE_SHIFT;
         if short_code == 0 {
-            self.copy_distance() + crate::shared::distance::NUM_DISTANCE_SHORT_CODES - 1
+            // Modular, as in the reference's `uint32_t` arithmetic.
+            self.copy_distance()
+                .wrapping_add(crate::shared::distance::NUM_DISTANCE_SHORT_CODES)
+                .wrapping_sub(1)
         } else {
-            short_code - 1
+            short_code.wrapping_sub(1)
         }
     }
 
     /// Returns how many literals precede the copy arriving here.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn insert_length(&self) -> u32 {
         self.dcode_insert_length & INSERT_LEN_MASK
     }
 
     /// Returns how many input bytes the whole command consumes.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn command_length(&self) -> u32 {
-        self.copy_length() + self.insert_length()
+        // Both parts are under 2^27, so the sum cannot wrap.
+        self.copy_length().wrapping_add(self.insert_length())
     }
 
     /// Returns the cost of reaching this byte, during the forward pass.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn cost(&self) -> f32 {
         f32::from_bits(self.payload)
     }
 
     /// Sets the cost of reaching this byte.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn set_cost(&mut self, cost: f32) {
         self.payload = cost.to_bits();
     }
 
     /// Returns the position whose command supplies the next cached distance.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn shortcut(&self) -> u32 {
         self.payload
     }
 
     /// Sets the distance shortcut, overwriting the cost.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn set_shortcut(&mut self, shortcut: u32) {
         self.payload = shortcut;
     }
 
     /// Returns the offset to the next node on the chosen path.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn next(&self) -> u32 {
         self.payload
     }
 
     /// Sets the offset to the next node on the chosen path.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn set_next(&mut self, next: u32) {
         self.payload = next;
     }
@@ -151,7 +157,7 @@ impl ZopfliNode {
         clippy::too_many_arguments,
         reason = "mirrors UpdateZopfliNode, whose parameters are all needed"
     )]
-    #[inline(always)]
+    #[inline]
     pub(crate) fn record(
         &mut self,
         pos: usize,
@@ -162,13 +168,15 @@ impl ZopfliNode {
         short_code: usize,
         cost: f32,
     ) {
-        let modifier = u32_low_bits(len + 9 - len_code);
+        // Bit packing: the reference computes this in modular arithmetic and
+        // keeps the low bits.
+        let modifier = u32_low_bits(len.wrapping_add(9).wrapping_sub(len_code));
         // The built-in dictionary never reaches 96. These upper tags
         // encode an absolute base length for long custom transforms.
         self.length = u32_low_bits(len) | (modifier << LEN_CODE_SHIFT);
         self.distance = u32_low_bits(dist);
         self.dcode_insert_length =
-            (u32_low_bits(short_code) << DCODE_SHIFT) | u32_low_bits(pos - start_pos);
+            (u32_low_bits(short_code) << DCODE_SHIFT) | u32_low_bits(pos.wrapping_sub(start_pos));
         self.set_cost(cost);
     }
 }
@@ -237,29 +245,41 @@ impl StartPosQueue {
     }
 
     /// Adds `posdata`, keeping the queue sorted (`StartPosQueuePush`).
-    pub(crate) const fn push(&mut self, posdata: PosData) {
-        let start = !self.idx & (START_POS_QUEUE_SIZE - 1);
-        self.idx += 1;
+    pub(crate) fn push(&mut self, posdata: PosData) {
+        const MASK: usize = START_POS_QUEUE_SIZE - 1;
+        let start = !self.idx & MASK;
+        // The reference's `size_t` counter; only its low bits and whether it
+        // has reached the queue size are ever used.
+        self.idx = self.idx.wrapping_add(1);
         let len = self.len();
         let mut here = start;
         // Costs are finite. Shift the cheaper prefix once; the untouched suffix
         // is sorted, and inserting before ties preserves the reference order.
-        let mut offset = 1;
+        let mut offset = 1usize;
         while offset < len {
-            let next = (start + offset) & (START_POS_QUEUE_SIZE - 1);
-            if posdata.costdiff <= self.queue[next].costdiff {
+            let next = start.wrapping_add(offset) & MASK;
+            let Some(&candidate) = self.queue.get(next) else {
+                break;
+            };
+            if posdata.costdiff <= candidate.costdiff {
                 break;
             }
-            self.queue[here] = self.queue[next];
+            if let Some(slot) = self.queue.get_mut(here) {
+                *slot = candidate;
+            }
             here = next;
-            offset += 1;
+            offset = offset.saturating_add(1);
         }
-        self.queue[here] = posdata;
+        if let Some(slot) = self.queue.get_mut(here) {
+            *slot = posdata;
+        }
     }
 
     /// Returns the `k`th cheapest candidate (`StartPosQueueAt`).
     pub(crate) fn at(&self, k: usize) -> &PosData {
-        &self.queue[k.wrapping_sub(self.idx) & (START_POS_QUEUE_SIZE - 1)]
+        let index = k.wrapping_sub(self.idx) & (START_POS_QUEUE_SIZE - 1);
+        let [first, ..] = &self.queue;
+        self.queue.get(index).unwrap_or(first)
     }
 }
 

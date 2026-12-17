@@ -22,8 +22,9 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use super::cast::{f32_from_f64, u16_low_bits, usize_from_u32};
-use super::literal_cost::{LiteralCostArena, estimate_bit_costs_for_literals};
+use super::literal_cost::{LiteralCostArena, RingSpan, bump, estimate_bit_costs_for_literals};
 use super::nodes::INFINITY;
+use crate::ix::{at, head, head_mut, sub_mut, tail, tail_mut};
 use crate::shared::command::{Command, combine_length_codes, insert_length_code};
 use crate::shared::constants::{NUM_COMMAND_SYMBOLS, NUM_LITERAL_SYMBOLS};
 use crate::shared::distance::NUM_HISTOGRAM_DISTANCE_SYMBOLS;
@@ -54,7 +55,8 @@ fn set_cost(histogram: &[u32], literal_histogram: bool, cost: &mut [f32]) {
 
     let mut missing_symbol_sum = sum;
     if !literal_histogram {
-        missing_symbol_sum += histogram.iter().filter(|&&count| count == 0).count();
+        missing_symbol_sum = missing_symbol_sum
+            .saturating_add(histogram.iter().filter(|&&count| count == 0).count());
     }
     let missing_symbol_cost = f32_from_f64(fast_log2(missing_symbol_sum)) + 2.0;
 
@@ -115,8 +117,9 @@ impl ZopfliCostModel {
     /// Growth is the only allocation the model ever does after construction,
     /// and it happens outside the dynamic program.
     pub(crate) fn reserve(&mut self, num_bytes: usize, alphabet_size: usize) {
-        if self.literal_costs.len() < num_bytes + 2 {
-            self.literal_costs.resize(num_bytes + 2, 0.0);
+        let needed = num_bytes.saturating_add(2);
+        if self.literal_costs.len() < needed {
+            self.literal_costs.resize(needed, 0.0);
         }
         if self.cost_dist.len() < alphabet_size {
             self.cost_dist.resize(alphabet_size, 0.0);
@@ -136,13 +139,16 @@ impl ZopfliCostModel {
         mask: usize,
         num_bytes: usize,
     ) {
-        estimate_bit_costs_for_literals(
-            position,
-            num_bytes,
+        let span = RingSpan {
+            data: ringbuffer,
+            pos: position,
             mask,
-            ringbuffer,
+            len: num_bytes,
+        };
+        estimate_bit_costs_for_literals(
+            span,
             &mut self.literal_arena,
-            &mut self.literal_costs[1..],
+            tail_mut(&mut self.literal_costs, 1),
         );
         accumulate_literal_costs(&mut self.literal_costs, num_bytes);
 
@@ -152,7 +158,7 @@ impl ZopfliCostModel {
             .take(NUM_COMMAND_SYMBOLS)
             .enumerate()
         {
-            *slot = f32_from_f64(fast_log2(COMMAND_PRIOR_OFFSET + symbol));
+            *slot = f32_from_f64(fast_log2(COMMAND_PRIOR_OFFSET.saturating_add(symbol)));
         }
         for (symbol, slot) in self
             .cost_dist
@@ -160,7 +166,7 @@ impl ZopfliCostModel {
             .take(self.distance_histogram_size)
             .enumerate()
         {
-            *slot = f32_from_f64(fast_log2(DISTANCE_PRIOR_OFFSET + symbol));
+            *slot = f32_from_f64(fast_log2(DISTANCE_PRIOR_OFFSET.saturating_add(symbol)));
         }
         self.min_cost_cmd = f32_from_f64(fast_log2(COMMAND_PRIOR_OFFSET));
         self.prepare_command_costs(num_bytes);
@@ -170,64 +176,77 @@ impl ZopfliCostModel {
     ///
     /// Mirrors `ZopfliCostModelSetFromCommands`, which quality eleven uses for
     /// its second pass: now that a plausible command sequence exists, its own
-    /// symbol frequencies are a far better price list than the priors.
+    /// symbol frequencies are a far better price list than the priors. `span`
+    /// is the block, starting at its first byte.
     pub(crate) fn set_from_commands(
         &mut self,
-        position: usize,
-        ringbuffer: &[u8],
-        mask: usize,
+        span: RingSpan<'_>,
         commands: &[Command],
         last_insert_len: usize,
-        num_bytes: usize,
     ) {
-        self.histogram_literal.fill(0);
-        self.histogram_cmd.fill(0);
-        self.histogram_dist.fill(0);
-
-        let mut pos = position - last_insert_len;
-        for command in commands {
-            let inslength = usize_from_u32(command.insert_len);
-            let copylength = usize_from_u32(command.copy_len());
-            let distcode = usize::from(command.distance_code());
-            let cmdcode = usize::from(command.cmd_prefix);
-
-            self.histogram_cmd[cmdcode] += 1;
-            if cmdcode >= 128
-                && let Some(slot) = self.histogram_dist.get_mut(distcode)
-            {
-                *slot += 1;
-            }
-            for offset in pos..pos + inslength {
-                let literal = ringbuffer.get(offset & mask).copied().unwrap_or(0);
-                self.histogram_literal[usize::from(literal)] += 1;
-            }
-            pos += inslength + copylength;
-        }
+        let RingSpan {
+            data: ringbuffer,
+            pos: position,
+            mask,
+            len: num_bytes,
+        } = span;
+        self.count_commands(
+            ringbuffer,
+            mask,
+            commands,
+            position.saturating_sub(last_insert_len),
+        );
 
         set_cost(&*self.histogram_literal, true, &mut *self.cost_literal);
         set_cost(
             &*self.histogram_cmd,
             false,
-            &mut self.cost_cmd[..NUM_COMMAND_SYMBOLS],
+            head_mut(&mut self.cost_cmd, NUM_COMMAND_SYMBOLS),
         );
         set_cost(
-            &self.histogram_dist[..self.distance_histogram_size],
+            head(&*self.histogram_dist, self.distance_histogram_size),
             false,
-            &mut self.cost_dist[..self.distance_histogram_size],
+            head_mut(&mut self.cost_dist, self.distance_histogram_size),
         );
 
-        self.min_cost_cmd = self.cost_cmd[..NUM_COMMAND_SYMBOLS]
+        self.min_cost_cmd = head(&self.cost_cmd, NUM_COMMAND_SYMBOLS)
             .iter()
             .copied()
             .fold(INFINITY, f32::min);
         self.prepare_command_costs(num_bytes);
 
         // Spread the per-symbol literal costs over the block, then accumulate.
-        for (index, slot) in (position..).zip(&mut self.literal_costs[1..=num_bytes]) {
-            let literal = ringbuffer.get(index & mask).copied().unwrap_or(0);
-            *slot = self.cost_literal[usize::from(literal)];
+        let slots = sub_mut(&mut self.literal_costs, 1..num_bytes.saturating_add(1));
+        for (index, slot) in (position..).zip(slots) {
+            let literal = at(ringbuffer, index & mask);
+            *slot = at(&*self.cost_literal, usize::from(literal));
         }
         accumulate_literal_costs(&mut self.literal_costs, num_bytes);
+    }
+
+    /// Counts the symbols of `commands`, whose literals start at `pos`.
+    fn count_commands(&mut self, ringbuffer: &[u8], mask: usize, commands: &[Command], pos: usize) {
+        self.histogram_literal.fill(0);
+        self.histogram_cmd.fill(0);
+        self.histogram_dist.fill(0);
+
+        let mut pos = pos;
+        for command in commands {
+            let inslength = usize_from_u32(command.insert_len);
+            let copylength = usize_from_u32(command.copy_len());
+            let distcode = usize::from(command.distance_code());
+            let cmdcode = usize::from(command.cmd_prefix);
+
+            bump(&mut *self.histogram_cmd, cmdcode);
+            if cmdcode >= 128 {
+                bump(&mut *self.histogram_dist, distcode);
+            }
+            for offset in pos..pos.saturating_add(inslength) {
+                let literal = at(ringbuffer, offset & mask);
+                bump(&mut *self.histogram_literal, usize::from(literal));
+            }
+            pos = pos.saturating_add(inslength).saturating_add(copylength);
+        }
     }
 
     /// Rearranges exact command prices once per model rebuild.
@@ -241,22 +260,20 @@ impl ZopfliCostModel {
             self.cost_cmd.truncate(NUM_COMMAND_SYMBOLS);
             return;
         }
-        let insert_codes = usize::from(insert_length_code(num_bytes)) + 1;
-        let required = NUM_COMMAND_SYMBOLS + insert_codes * 64;
+        let insert_codes = usize::from(insert_length_code(num_bytes)).saturating_add(1);
+        let required = NUM_COMMAND_SYMBOLS.saturating_add(insert_codes.saturating_mul(64));
         if self.cost_cmd.len() < required {
             self.cost_cmd.resize(required, INFINITY);
         }
-        for insert in 0..insert_codes {
-            for use_last in [false, true] {
-                for copy in 0..24 {
-                    // Exact: insert is below 25 and copy below 24.
-                    let code =
-                        combine_length_codes(u16_low_bits(insert), u16_low_bits(copy), use_last);
-                    let cost = self.command_cost(code);
-                    self.cost_cmd
-                        [NUM_COMMAND_SYMBOLS + insert * 64 + usize::from(use_last) * 32 + copy] =
-                        cost;
-                }
+        let Some((symbols, rows)) = self.cost_cmd.split_at_mut_checked(NUM_COMMAND_SYMBOLS) else {
+            return;
+        };
+        let symbols = &*symbols;
+        let rows = rows.as_chunks_mut::<64>().0.iter_mut().take(insert_codes);
+        for (insert, row) in rows.enumerate() {
+            let halves = row.as_chunks_mut::<32>().0;
+            for (use_last, half) in [false, true].into_iter().zip(halves) {
+                fill_command_row(symbols, insert, use_last, half);
             }
         }
     }
@@ -266,50 +283,49 @@ impl ZopfliCostModel {
     /// Short blocks fill caller-owned scratch only after a useful match is
     /// found. Larger blocks borrow the retained rows. Callers use copy codes
     /// below 24 and insert codes reachable within the current block.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn command_costs<'a>(
         &'a self,
         insert: u16,
         use_last: bool,
         scratch: &'a mut [f32; 32],
     ) -> &'a [f32; 32] {
-        if self.cost_cmd.len() == NUM_COMMAND_SYMBOLS {
-            for (copy, slot) in scratch.iter_mut().take(24).enumerate() {
-                *slot =
-                    self.command_cost(combine_length_codes(insert, u16_low_bits(copy), use_last));
-            }
-            scratch
-        } else {
-            &self.cost_cmd[NUM_COMMAND_SYMBOLS..].as_chunks::<64>().0[usize::from(insert) & 31]
-                .as_chunks::<32>()
-                .0[usize::from(use_last)]
+        if self.cost_cmd.len() != NUM_COMMAND_SYMBOLS
+            && let Some(row) = tail(&self.cost_cmd, NUM_COMMAND_SYMBOLS)
+                .as_chunks::<64>()
+                .0
+                .get(usize::from(insert) & 31)
+            && let Some(half) = row.as_chunks::<32>().0.get(usize::from(use_last))
+        {
+            return half;
         }
+        for (copy, slot) in scratch.iter_mut().take(24).enumerate() {
+            *slot = self.command_cost(combine_length_codes(insert, u16_low_bits(copy), use_last));
+        }
+        scratch
     }
 
     /// Returns what coding command symbol `cmdcode` would cost.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn command_cost(&self, cmdcode: u16) -> f32 {
-        self.cost_cmd[..NUM_COMMAND_SYMBOLS]
-            .get(usize::from(cmdcode))
-            .copied()
-            .unwrap_or(INFINITY)
+        symbol_cost(&self.cost_cmd, cmdcode)
     }
 
     /// Returns what coding distance symbol `distcode` would cost.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn distance_cost(&self, distcode: usize) -> f32 {
         self.cost_dist.get(distcode).copied().unwrap_or(INFINITY)
     }
 
     /// Returns what coding `from..to` as literals would cost.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn literal_costs(&self, from: usize, to: usize) -> f32 {
         let at = |index: usize| self.literal_costs.get(index).copied().unwrap_or(0.0);
         at(to) - at(from)
     }
 
     /// Returns the cheapest command symbol in the model.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn min_cost_cmd(&self) -> f32 {
         self.min_cost_cmd
     }
@@ -325,13 +341,36 @@ impl ZopfliCostModel {
 fn accumulate_literal_costs(costs: &mut [f32], num_bytes: usize) {
     let mut literal_carry = 0f32;
     let mut total = 0f32;
-    costs[0] = 0.0;
-    for slot in &mut costs[1..=num_bytes] {
+    let Some((first, rest)) = costs.split_first_mut() else {
+        return;
+    };
+    *first = 0.0;
+    for slot in head_mut(rest, num_bytes) {
         literal_carry += *slot;
         let next = total + literal_carry;
         literal_carry -= next - total;
         *slot = next;
         total = next;
+    }
+}
+
+/// Returns the price of command symbol `cmdcode` from the symbol prices at
+/// the start of `cost_cmd`.
+#[inline]
+fn symbol_cost(cost_cmd: &[f32], cmdcode: u16) -> f32 {
+    head(cost_cmd, NUM_COMMAND_SYMBOLS)
+        .get(usize::from(cmdcode))
+        .copied()
+        .unwrap_or(INFINITY)
+}
+
+/// Fills one 32-slot row of copy-code prices for insert code `insert`.
+///
+/// `insert` is below 25 and copy codes below 24, so the narrowing is exact.
+fn fill_command_row(symbols: &[f32], insert: usize, use_last: bool, row: &mut [f32; 32]) {
+    for (copy, slot) in row.iter_mut().take(24).enumerate() {
+        let code = combine_length_codes(u16_low_bits(insert), u16_low_bits(copy), use_last);
+        *slot = symbol_cost(symbols, code);
     }
 }
 
@@ -405,7 +444,16 @@ mod tests {
         let mut scratch = [INFINITY; 32];
         for use_commands in [false, true, false] {
             if use_commands {
-                model.set_from_commands(0, &data, usize::MAX, &commands, 0, data.len());
+                model.set_from_commands(
+                    RingSpan {
+                        data: &data,
+                        pos: 0,
+                        mask: usize::MAX,
+                        len: data.len(),
+                    },
+                    &commands,
+                    0,
+                );
             } else {
                 model.set_from_literal_costs(0, &data, usize::MAX, data.len());
             }
@@ -450,7 +498,16 @@ mod tests {
                     }
                 }
             }
-            model.set_from_commands(0, &data, usize::MAX, &[], 0, length);
+            model.set_from_commands(
+                RingSpan {
+                    data: &data,
+                    pos: 0,
+                    mask: usize::MAX,
+                    len: length,
+                },
+                &[],
+                0,
+            );
             assert_eq!(model.cost_cmd.capacity(), capacity);
             assert_eq!(
                 model.command_costs(0, true, &mut scratch)[0],
@@ -533,7 +590,16 @@ mod tests {
 
         let mut model = ZopfliCostModel::new(alphabet());
         model.reserve(4096, alphabet());
-        model.set_from_commands(200, &data, usize::MAX, &commands, 0, 2048);
+        model.set_from_commands(
+            RingSpan {
+                data: &data,
+                pos: 200,
+                mask: usize::MAX,
+                len: 2048,
+            },
+            &commands,
+            0,
+        );
 
         let used = commands[0].cmd_prefix;
         let unused = (0..NUM_COMMAND_SYMBOLS as u16)
@@ -548,7 +614,16 @@ mod tests {
         let data = vec![b'q'; 1024];
         let mut model = ZopfliCostModel::new(alphabet());
         model.reserve(1024, alphabet());
-        model.set_from_commands(0, &data, usize::MAX, &[], 0, 1024);
+        model.set_from_commands(
+            RingSpan {
+                data: &data,
+                pos: 0,
+                mask: usize::MAX,
+                len: 1024,
+            },
+            &[],
+            0,
+        );
         for symbol in [0u16, 1, 100, (NUM_COMMAND_SYMBOLS - 1) as u16] {
             assert!(model.command_cost(symbol).is_finite());
         }
@@ -563,12 +638,30 @@ mod tests {
 
         let mut fresh = ZopfliCostModel::new(alphabet());
         fresh.reserve(4096, alphabet());
-        fresh.set_from_commands(100, &data, usize::MAX, &commands, 0, 1024);
+        fresh.set_from_commands(
+            RingSpan {
+                data: &data,
+                pos: 100,
+                mask: usize::MAX,
+                len: 1024,
+            },
+            &commands,
+            0,
+        );
 
         let mut reused = ZopfliCostModel::new(alphabet());
         reused.reserve(4096, alphabet());
         reused.set_from_literal_costs(0, &data, usize::MAX, 4096);
-        reused.set_from_commands(100, &data, usize::MAX, &commands, 0, 1024);
+        reused.set_from_commands(
+            RingSpan {
+                data: &data,
+                pos: 100,
+                mask: usize::MAX,
+                len: 1024,
+            },
+            &commands,
+            0,
+        );
 
         for symbol in 0..NUM_COMMAND_SYMBOLS as u16 {
             assert_eq!(fresh.command_cost(symbol), reused.command_cost(symbol));

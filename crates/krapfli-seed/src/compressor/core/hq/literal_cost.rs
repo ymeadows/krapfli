@@ -18,6 +18,7 @@ use alloc::boxed::Box;
 
 use super::cast::{f32_from_f64, f64_from_usize, usize_from_u32};
 use super::utf8::is_mostly_utf8;
+use crate::ix::{at, head, head_mut};
 use crate::shared::fast_log::log2;
 use crate::shared::tables::LOG2_TABLE;
 
@@ -121,14 +122,16 @@ struct WindowLog2<'a> {
 }
 
 impl WindowLog2<'_> {
-    #[inline(always)]
+    #[inline]
     fn get(self, count: usize) -> f64 {
-        match count.checked_sub(LOG2_TABLE.len()) {
-            None => LOG2_TABLE[count],
-            Some(index) => match self.tail.and_then(|tail| tail.get(index)) {
-                Some(&log) => log,
-                None => log2(count),
-            },
+        if let Some(&log) = LOG2_TABLE.get(count) {
+            return log;
+        }
+        // `count` is at least the table length here.
+        let index = count.wrapping_sub(LOG2_TABLE.len());
+        match self.tail.and_then(|tail| tail.get(index)) {
+            Some(&log) => log,
+            None => log2(count),
         }
     }
 }
@@ -146,7 +149,7 @@ pub(crate) fn contiguous_block<'a>(
     len: usize,
     scratch: &'a mut Vec<u8>,
 ) -> &'a [u8] {
-    let end = pos + len;
+    let end = pos.saturating_add(len);
     let direct = end <= data.len() && (end.saturating_sub(1) <= mask || len == 0);
     if let (true, Some(block)) = (direct, data.get(pos..end)) {
         return block;
@@ -188,26 +191,45 @@ fn decide_multi_byte_stats_level(block: &[u8]) -> usize {
     let mut last_c = 0usize;
     for &byte in block {
         let c = usize::from(byte);
-        counts[utf8_position(last_c, c, 2)] += 1;
+        if let Some(count) = counts.get_mut(utf8_position(last_c, c, 2)) {
+            *count = count.saturating_add(1);
+        }
         last_c = c;
     }
     // `max_utf8` starts at one and only ever falls, which is what the
     // reference's comment about two compressing worse than one describes.
-    usize::from(counts[1] + counts[2] >= 25)
+    let [_, second, third] = counts;
+    usize::from(second.saturating_add(third) >= 25)
 }
 
-/// Prices every literal of `pos..pos + len` into `cost`.
+/// A run of `len` bytes from `pos` in a ring buffer addressed through `mask`.
+#[derive(Clone, Copy)]
+pub(crate) struct RingSpan<'a> {
+    /// The ring buffer.
+    pub(crate) data: &'a [u8],
+    /// Position of the first byte, before masking.
+    pub(crate) pos: usize,
+    /// Mask applied to every position.
+    pub(crate) mask: usize,
+    /// Number of bytes in the run.
+    pub(crate) len: usize,
+}
+
+/// Prices every literal of `span` into `cost`.
 ///
 /// Mirrors `BrotliEstimateBitCostsForLiterals`, choosing between its UTF-8 and
-/// its single-histogram model. `cost` must be at least `len` long.
+/// its single-histogram model. `cost` must be at least `span.len` long.
 pub(crate) fn estimate_bit_costs_for_literals(
-    pos: usize,
-    len: usize,
-    mask: usize,
-    data: &[u8],
+    span: RingSpan<'_>,
     arena: &mut LiteralCostArena,
     cost: &mut [f32],
 ) {
+    let RingSpan {
+        data,
+        pos,
+        mask,
+        len,
+    } = span;
     let LiteralCostArena {
         histogram,
         block,
@@ -232,14 +254,38 @@ pub(crate) fn estimate_bit_costs_for_literals(
     }
 }
 
+/// Index of byte `c` in the histogram of position class `utf8_pos`.
+///
+/// `c` is below 256, so this is `256 * utf8_pos + c`.
+#[inline]
+const fn utf8_slot(utf8_pos: usize, c: usize) -> usize {
+    (utf8_pos << 8) | c
+}
+
+/// Adds one to `histogram[index]`.
+#[inline]
+pub(crate) fn bump(histogram: &mut [u32], index: usize) {
+    if let Some(count) = histogram.get_mut(index) {
+        *count = count.saturating_add(1);
+    }
+}
+
+/// Takes one from `histogram[index]`.
+#[inline]
+fn drop_one(histogram: &mut [u32], index: usize) {
+    if let Some(count) = histogram.get_mut(index) {
+        *count = count.saturating_sub(1);
+    }
+}
+
 /// The three-histogram model for text (`EstimateBitCostsForLiteralsUTF8`).
 ///
 /// `block` and `cost` are the same length.
 fn estimate_utf8(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, cost: &mut [f32]) {
     let len = block.len().min(cost.len());
-    let block = &block[..len];
-    let cost = &mut cost[..len];
-    let Some(histogram) = histogram.get_mut(..UTF8_POSITIONS * 256) else {
+    let block = head(block, len);
+    let cost = head_mut(cost, len);
+    let Some(histogram) = histogram.first_chunk_mut::<{ UTF8_POSITIONS * 256 }>() else {
         return;
     };
     let max_utf8 = decide_multi_byte_stats_level(block);
@@ -247,65 +293,65 @@ fn estimate_utf8(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, cost
     let in_window = window_half.min(len);
     let mut in_window_utf8 = [0usize; UTF8_POSITIONS];
     histogram.fill(0);
-    let at = |index: usize| usize::from(block[index]);
+    // A position before the start reads as zero, as the reference's guards do:
+    // the subtraction wraps to an index past the end.
+    let byte_at = |index: usize| usize::from(at(block, index));
 
     {
         // Bootstrap the histograms over the first window.
         let mut last_c = 0usize;
         let mut utf8_pos = 0usize;
-        for &byte in &block[..in_window] {
+        for &byte in head(block, in_window) {
             let c = usize::from(byte);
-            histogram[256 * utf8_pos + c] += 1;
-            in_window_utf8[utf8_pos] += 1;
+            bump(histogram, utf8_slot(utf8_pos, c));
+            if let Some(count) = in_window_utf8.get_mut(utf8_pos) {
+                *count = count.saturating_add(1);
+            }
             utf8_pos = utf8_position(last_c, c, max_utf8);
             last_c = c;
         }
     }
 
-    for index in 0..len {
-        if index >= window_half {
+    for (index, (&byte, slot)) in block.iter().zip(cost.iter_mut()).enumerate() {
+        if let Some(&leaving) = block.get(index.wrapping_sub(window_half)) {
             // Drop the byte leaving the window behind.
-            let c = if index < window_half + 1 {
-                0
-            } else {
-                at(index - window_half - 1)
-            };
-            let last_c = if index < window_half + 2 {
-                0
-            } else {
-                at(index - window_half - 2)
-            };
+            let c = byte_at(index.wrapping_sub(window_half + 1));
+            let last_c = byte_at(index.wrapping_sub(window_half + 2));
             let utf8_pos = utf8_position(last_c, c, max_utf8);
-            histogram[256 * utf8_pos + at(index - window_half)] -= 1;
-            in_window_utf8[utf8_pos] -= 1;
+            drop_one(histogram, utf8_slot(utf8_pos, usize::from(leaving)));
+            if let Some(count) = in_window_utf8.get_mut(utf8_pos) {
+                *count = count.saturating_sub(1);
+            }
         }
-        if index + window_half < len {
+        if let Some(&entering) = block.get(index.saturating_add(window_half)) {
             // Take in the byte entering the window ahead.
-            let c = at(index + window_half - 1);
-            let last_c = at(index + window_half - 2);
+            let ahead = index.saturating_add(window_half);
+            let c = byte_at(ahead.wrapping_sub(1));
+            let last_c = byte_at(ahead.wrapping_sub(2));
             let utf8_pos = utf8_position(last_c, c, max_utf8);
-            histogram[256 * utf8_pos + at(index + window_half)] += 1;
-            in_window_utf8[utf8_pos] += 1;
-        }
-        {
-            let c = if index < 1 { 0 } else { at(index - 1) };
-            let last_c = if index < 2 { 0 } else { at(index - 2) };
-            let utf8_pos = utf8_position(last_c, c, max_utf8);
-            let histo = usize_from_u32(histogram[256 * utf8_pos + at(index)].max(1));
-            let mut lit_cost = logs.get(in_window_utf8[utf8_pos]) - logs.get(histo);
-            lit_cost += UTF8_NUDGE;
-            if lit_cost < 1.0 {
-                lit_cost *= 0.5;
-                lit_cost += 0.5;
+            bump(histogram, utf8_slot(utf8_pos, usize::from(entering)));
+            if let Some(count) = in_window_utf8.get_mut(utf8_pos) {
+                *count = count.saturating_add(1);
             }
-            // The reference makes the first bytes dearer; its comment offers
-            // the beginning of a file being a statistical anomaly as the
-            // reason, and leaves it at that.
-            if index < PROLOGUE_LENGTH {
-                lit_cost += PROLOGUE_BASE + PROLOGUE_MULTIPLIER * f64_from_usize(index);
-            }
-            cost[index] = f32_from_f64(lit_cost);
         }
+        let c = byte_at(index.wrapping_sub(1));
+        let last_c = byte_at(index.wrapping_sub(2));
+        let utf8_pos = utf8_position(last_c, c, max_utf8);
+        let count = at(histogram, utf8_slot(utf8_pos, usize::from(byte)));
+        let histo = usize_from_u32(count.max(1));
+        let mut lit_cost = logs.get(at(&in_window_utf8, utf8_pos)) - logs.get(histo);
+        lit_cost += UTF8_NUDGE;
+        if lit_cost < 1.0 {
+            lit_cost *= 0.5;
+            lit_cost += 0.5;
+        }
+        // The reference makes the first bytes dearer; its comment offers the
+        // beginning of a file being a statistical anomaly as the reason, and
+        // leaves it at that.
+        if index < PROLOGUE_LENGTH {
+            lit_cost += PROLOGUE_BASE + PROLOGUE_MULTIPLIER * f64_from_usize(index);
+        }
+        *slot = f32_from_f64(lit_cost);
     }
 }
 
@@ -314,37 +360,36 @@ fn estimate_utf8(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, cost
 /// `block` and `cost` are the same length.
 fn estimate_binary(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, cost: &mut [f32]) {
     let len = block.len().min(cost.len());
-    let block = &block[..len];
-    let cost = &mut cost[..len];
-    let Some(histogram) = histogram.get_mut(..256) else {
+    let block = head(block, len);
+    let cost = head_mut(cost, len);
+    let Some(histogram) = histogram.first_chunk_mut::<256>() else {
         return;
     };
     let window_half = BINARY_WINDOW_HALF;
     let mut in_window = window_half.min(len);
     histogram.fill(0);
-    let at = |index: usize| usize::from(block[index]);
 
-    for &byte in &block[..in_window] {
-        histogram[usize::from(byte)] += 1;
+    for &byte in head(block, in_window) {
+        bump(histogram, usize::from(byte));
     }
 
-    for index in 0..len {
-        if index >= window_half {
-            histogram[at(index - window_half)] -= 1;
-            in_window -= 1;
+    for (index, (&byte, slot)) in block.iter().zip(cost.iter_mut()).enumerate() {
+        if let Some(&leaving) = block.get(index.wrapping_sub(window_half)) {
+            drop_one(histogram, usize::from(leaving));
+            in_window = in_window.saturating_sub(1);
         }
-        if index + window_half < len {
-            histogram[at(index + window_half)] += 1;
-            in_window += 1;
+        if let Some(&entering) = block.get(index.saturating_add(window_half)) {
+            bump(histogram, usize::from(entering));
+            in_window = in_window.saturating_add(1);
         }
-        let histo = usize_from_u32(histogram[at(index)].max(1));
+        let histo = usize_from_u32(at(histogram, usize::from(byte)).max(1));
         let mut lit_cost = logs.get(in_window) - logs.get(histo);
         lit_cost += BINARY_NUDGE;
         if lit_cost < 1.0 {
             lit_cost *= 0.5;
             lit_cost += 0.5;
         }
-        cost[index] = f32_from_f64(lit_cost);
+        *slot = f32_from_f64(lit_cost);
     }
 }
 
@@ -361,7 +406,16 @@ mod tests {
     fn costs(data: &[u8]) -> Vec<f32> {
         let mut cost = vec![0f32; data.len()];
         let mut arena = LiteralCostArena::default();
-        estimate_bit_costs_for_literals(0, data.len(), usize::MAX, data, &mut arena, &mut cost);
+        estimate_bit_costs_for_literals(
+            RingSpan {
+                data,
+                pos: 0,
+                mask: usize::MAX,
+                len: data.len(),
+            },
+            &mut arena,
+            &mut cost,
+        );
         cost
     }
 
@@ -437,11 +491,29 @@ mod tests {
         let mut cost = vec![0f32; data.len()];
 
         let short = data.len() - 1;
-        estimate_bit_costs_for_literals(0, short, usize::MAX, &data, &mut arena, &mut cost);
+        estimate_bit_costs_for_literals(
+            RingSpan {
+                data: &data,
+                pos: 0,
+                mask: usize::MAX,
+                len: short,
+            },
+            &mut arena,
+            &mut cost,
+        );
         assert!(arena.log2_tail.is_none());
         assert_eq!(arena.retained_bytes(), empty);
 
-        estimate_bit_costs_for_literals(0, data.len(), usize::MAX, &data, &mut arena, &mut cost);
+        estimate_bit_costs_for_literals(
+            RingSpan {
+                data: &data,
+                pos: 0,
+                mask: usize::MAX,
+                len: data.len(),
+            },
+            &mut arena,
+            &mut cost,
+        );
         assert!(arena.log2_tail.is_some());
         assert_eq!(
             arena.retained_bytes(),
@@ -450,10 +522,28 @@ mod tests {
 
         // A later short block keeps the tail, and its costs are unchanged.
         let mut again = vec![0f32; short];
-        estimate_bit_costs_for_literals(0, short, usize::MAX, &data, &mut arena, &mut again);
+        estimate_bit_costs_for_literals(
+            RingSpan {
+                data: &data,
+                pos: 0,
+                mask: usize::MAX,
+                len: short,
+            },
+            &mut arena,
+            &mut again,
+        );
         let mut fresh = vec![0f32; short];
         let mut arena = LiteralCostArena::default();
-        estimate_bit_costs_for_literals(0, short, usize::MAX, &data, &mut arena, &mut fresh);
+        estimate_bit_costs_for_literals(
+            RingSpan {
+                data: &data,
+                pos: 0,
+                mask: usize::MAX,
+                len: short,
+            },
+            &mut arena,
+            &mut fresh,
+        );
         assert_eq!(again, fresh);
     }
 
@@ -567,7 +657,16 @@ mod tests {
         }
         let mut wrapped = vec![0f32; text.len()];
         let mut arena = LiteralCostArena::default();
-        estimate_bit_costs_for_literals(start, text.len(), mask, &ring, &mut arena, &mut wrapped);
+        estimate_bit_costs_for_literals(
+            RingSpan {
+                data: &ring,
+                pos: start,
+                mask,
+                len: text.len(),
+            },
+            &mut arena,
+            &mut wrapped,
+        );
         assert_eq!(wrapped, costs(text));
     }
 
@@ -579,10 +678,12 @@ mod tests {
 
         let mut once = vec![0f32; second.len()];
         estimate_bit_costs_for_literals(
-            0,
-            second.len(),
-            usize::MAX,
-            &second,
+            RingSpan {
+                data: &second,
+                pos: 0,
+                mask: usize::MAX,
+                len: second.len(),
+            },
             &mut arena,
             &mut once,
         );
@@ -590,19 +691,23 @@ mod tests {
         let mut scratch = vec![0f32; first.len()];
         let mut reused = LiteralCostArena::default();
         estimate_bit_costs_for_literals(
-            0,
-            first.len(),
-            usize::MAX,
-            first,
+            RingSpan {
+                data: first,
+                pos: 0,
+                mask: usize::MAX,
+                len: first.len(),
+            },
             &mut reused,
             &mut scratch,
         );
         let mut twice = vec![0f32; second.len()];
         estimate_bit_costs_for_literals(
-            0,
-            second.len(),
-            usize::MAX,
-            &second,
+            RingSpan {
+                data: &second,
+                pos: 0,
+                mask: usize::MAX,
+                len: second.len(),
+            },
             &mut reused,
             &mut twice,
         );

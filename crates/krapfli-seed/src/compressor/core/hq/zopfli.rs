@@ -25,6 +25,7 @@ use super::cast::{
 };
 use super::cost::ZopfliCostModel;
 use super::h10::{BackwardMatch, BinaryTreeMatcher, HASH_TYPE_LENGTH, STORE_LOOKAHEAD};
+use super::literal_cost::RingSpan;
 use super::nodes::{INFINITY, PosData, StartPosQueue, ZopfliNode};
 use super::params::HqParams;
 use crate::compressor::core::rfc9841::context::SharedContextInner;
@@ -1090,12 +1091,14 @@ pub(crate) fn create_hq_zopfli_backward_references<
             );
         } else {
             workspace.model.set_from_commands(
-                position,
-                ringbuffer,
-                ringbuffer_mask,
+                RingSpan {
+                    data: ringbuffer,
+                    pos: position,
+                    mask: ringbuffer_mask,
+                    len: num_bytes,
+                },
                 &commands[orig_num_commands..],
                 orig_last_insert_len,
-                num_bytes,
             );
         }
         commands.truncate(orig_num_commands);
