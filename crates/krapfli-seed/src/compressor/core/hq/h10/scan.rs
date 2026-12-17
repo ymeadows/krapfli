@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use crate::simd::{Simd, u8x32};
 
-use super::BackwardMatch;
+use super::{BackwardMatch, MatchQuery};
 use crate::compressor::core::hq::cast::{u32_low_bits_of_u64, usize_from_u32};
 use crate::shared::match_len::find_match_length;
 
@@ -41,21 +41,20 @@ pub(super) fn keep_if_longer(
 /// the matches of the reference's byte-by-byte walk are recorded in its order.
 /// Candidates the vector loop cannot reach — a window that wraps around the
 /// ring, or one within two bytes of the buffer's end — take that walk instead.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the scan needs every bound FindAllMatches was given"
-)]
 #[inline]
 pub(super) fn scan_recent_positions<S: Simd>(
     simd: S,
-    data: &[u8],
-    ring_buffer_mask: usize,
-    cur_ix: usize,
-    max_length: usize,
-    max_backward: usize,
+    query: MatchQuery<'_>,
     short_scan: usize,
     matches: &mut Vec<BackwardMatch>,
 ) -> usize {
+    let MatchQuery {
+        data,
+        ring_buffer_mask,
+        cur_ix,
+        max_length,
+        max_backward,
+    } = query;
     let cur_ix_masked = cur_ix & ring_buffer_mask;
     let mut best_len = 1usize;
     // The distances the reference's `for (i = cur_ix - 1; i > stop; --i)`

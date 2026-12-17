@@ -124,20 +124,21 @@ pub(super) fn compute_distance_cache(
 ///
 /// Mirrors `EvaluateNode`. Reading the cost has to happen first: computing the
 /// shortcut overwrites it, since the two share a word.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors EvaluateNode, whose parameters are all needed"
-)]
-pub(super) fn evaluate_node(
-    block_start: usize,
-    pos: usize,
-    max_backward_limit: usize,
-    gap: usize,
-    starting_dist_cache: &[i32; 4],
-    model: &ZopfliCostModel,
-    queue: &mut StartPosQueue,
-    nodes: &mut [ZopfliNode],
-) {
+///
+/// `gap` is `ctx.gap`, passed apart so a caller without an attached prefix can
+/// hand in a compile-time zero.
+pub(super) fn evaluate_node(ctx: &UpdateContext<'_>, gap: usize, pos: usize, dp: &mut DpState<'_>) {
+    let UpdateContext {
+        block_start,
+        max_backward_limit,
+        starting_dist_cache,
+        ..
+    } = *ctx;
+    let DpState {
+        model,
+        ref mut queue,
+        ref mut nodes,
+    } = *dp;
     let Some(node_cost) = nodes.get(pos).map(ZopfliNode::cost) else {
         return;
     };

@@ -9,7 +9,7 @@ use crate::compressor::core::cache_probe::{ProbeSite, derived_distances};
 use crate::compressor::core::hq::cast::{f32_from_u32, u8_low_bits, u32_low_bits, usize_from_u32};
 use crate::compressor::core::hq::cost::ZopfliCostModel;
 use crate::compressor::core::hq::h10::BackwardMatch;
-use crate::compressor::core::hq::nodes::{INFINITY, ZopfliNode};
+use crate::compressor::core::hq::nodes::{INFINITY, NodeCommand, ZopfliNode};
 use crate::ix::{at, set, sub};
 use crate::shared::command::{copy_length_code, insert_length_code, prefix_encode_copy_distance};
 use crate::shared::distance::NUM_DISTANCE_SHORT_CODES;
@@ -158,7 +158,15 @@ impl Pricing<'_, '_> {
             } + f32_from_u32(at(&COPY_EXTRA, usize::from(copycode)))
                 + at(command_costs, usize::from(copycode) & 31);
             if cost < node.cost() {
-                node.record(pos, start, l, l, backward, short_code, cost);
+                let command = NodeCommand {
+                    pos,
+                    start_pos: start,
+                    len: l,
+                    len_code: l,
+                    dist: backward,
+                    short_code,
+                };
+                node.record(command, cost);
                 longest = longest.max(l);
             }
         }
@@ -274,7 +282,15 @@ impl Pricing<'_, '_> {
                 + f32_from_u32(at(&COPY_EXTRA, usize::from(copycode)))
                 + at(command_costs, usize::from(copycode) & 31);
             if cost < node.cost() {
-                node.record(pos, start, l, len_code, dist, 0, cost);
+                let command = NodeCommand {
+                    pos,
+                    start_pos: start,
+                    len: l,
+                    len_code,
+                    dist,
+                    short_code: 0,
+                };
+                node.record(command, cost);
                 longest = longest.max(l);
             }
         }
@@ -391,16 +407,7 @@ pub(super) fn update_nodes<
         .unwrap_or(ctx.ringbuffer);
     let max_iters = ctx.params.max_zopfli_candidates();
 
-    evaluate_node(
-        ctx.block_start,
-        pos,
-        ctx.max_backward_limit,
-        gap,
-        ctx.starting_dist_cache,
-        dp.model,
-        dp.queue,
-        dp.nodes,
-    );
+    evaluate_node(ctx, gap, pos, dp);
 
     let min_len = {
         let posdata = dp.queue.at(0);

@@ -153,21 +153,16 @@ impl ZopfliNode {
     /// Records the command arriving at this node, which sits `len` bytes past
     /// `pos`: the copy of `len` bytes from `dist` back that follows the
     /// literals since `start_pos`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors UpdateZopfliNode, whose parameters are all needed"
-    )]
     #[inline]
-    pub(crate) fn record(
-        &mut self,
-        pos: usize,
-        start_pos: usize,
-        len: usize,
-        len_code: usize,
-        dist: usize,
-        short_code: usize,
-        cost: f32,
-    ) {
+    pub(crate) fn record(&mut self, command: NodeCommand, cost: f32) {
+        let NodeCommand {
+            pos,
+            start_pos,
+            len,
+            len_code,
+            dist,
+            short_code,
+        } = command;
         // Bit packing: the reference computes this in modular arithmetic and
         // keeps the low bits.
         let modifier = u32_low_bits(len.wrapping_add(9).wrapping_sub(len_code));
@@ -179,6 +174,23 @@ impl ZopfliNode {
             (u32_low_bits(short_code) << DCODE_SHIFT) | u32_low_bits(pos.wrapping_sub(start_pos));
         self.set_cost(cost);
     }
+}
+
+/// The command [`ZopfliNode::record`] stores (`UpdateZopfliNode`'s operands).
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct NodeCommand {
+    /// Position the copy starts at.
+    pub(crate) pos: usize,
+    /// Position the command's literals start at.
+    pub(crate) start_pos: usize,
+    /// Bytes the copy covers.
+    pub(crate) len: usize,
+    /// Length the decoder reconstructs; differs from `len` for dictionary words.
+    pub(crate) len_code: usize,
+    /// Backward distance of the copy.
+    pub(crate) dist: usize,
+    /// Short distance code plus one, or zero for a full distance code.
+    pub(crate) short_code: usize,
 }
 
 /// One candidate command start, with the distance cache it would carry.
@@ -313,7 +325,17 @@ mod tests {
     #[test]
     fn a_node_round_trips_its_packed_fields() {
         let mut nodes = vec![ZopfliNode::default(); 64];
-        nodes[10 + 20].record(10, 4, 20, 20, 1234, 0, 7.5);
+        nodes[10 + 20].record(
+            NodeCommand {
+                pos: 10,
+                start_pos: 4,
+                len: 20,
+                len_code: 20,
+                dist: 1234,
+                short_code: 0,
+            },
+            7.5,
+        );
         let node = nodes[30];
         assert_eq!(node.copy_length(), 20);
         assert_eq!(node.length_code(), 20);
@@ -328,11 +350,31 @@ mod tests {
         // A transformed dictionary word codes as a different length from the
         // one it copies, in either direction.
         let mut nodes = vec![ZopfliNode::default(); 64];
-        nodes[10].record(0, 0, 10, 14, 9000, 0, 1.0);
+        nodes[10].record(
+            NodeCommand {
+                pos: 0,
+                start_pos: 0,
+                len: 10,
+                len_code: 14,
+                dist: 9000,
+                short_code: 0,
+            },
+            1.0,
+        );
         assert_eq!(nodes[10].copy_length(), 10);
         assert_eq!(nodes[10].length_code(), 14);
 
-        nodes[12].record(0, 0, 12, 9, 9000, 0, 1.0);
+        nodes[12].record(
+            NodeCommand {
+                pos: 0,
+                start_pos: 0,
+                len: 12,
+                len_code: 9,
+                dist: 9000,
+                short_code: 0,
+            },
+            1.0,
+        );
         assert_eq!(nodes[12].copy_length(), 12);
         assert_eq!(nodes[12].length_code(), 9);
     }
@@ -341,10 +383,30 @@ mod tests {
     fn a_short_distance_code_is_stored_one_higher() {
         let mut nodes = vec![ZopfliNode::default(); 64];
         // Short code zero — the last distance — is stored as one.
-        nodes[5].record(0, 0, 5, 5, 40, 1, 1.0);
+        nodes[5].record(
+            NodeCommand {
+                pos: 0,
+                start_pos: 0,
+                len: 5,
+                len_code: 5,
+                dist: 40,
+                short_code: 1,
+            },
+            1.0,
+        );
         assert_eq!(nodes[5].distance_code(), 0);
         // No short code means the distance is spelled out.
-        nodes[6].record(0, 0, 6, 6, 40, 0, 1.0);
+        nodes[6].record(
+            NodeCommand {
+                pos: 0,
+                start_pos: 0,
+                len: 6,
+                len_code: 6,
+                dist: 40,
+                short_code: 0,
+            },
+            1.0,
+        );
         assert_eq!(nodes[6].distance_code(), 40 + 15);
     }
 
