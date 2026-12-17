@@ -5,11 +5,11 @@ use crate::simd::Simd;
 
 use super::path::{DpState, UpdateContext, compute_minimum_copy_length, evaluate_node};
 use super::probe::{CACHE_PROBES, ProbeMemo};
+use crate::cast::{low_u8, u32_to_f32, u32_to_usize, usize_low_u32};
 use crate::compressor::core::cache_probe::{ProbeSite, derived_distances};
-use crate::compressor::core::hq::cast::{f32_from_u32, u8_low_bits, u32_low_bits, usize_from_u32};
 use crate::compressor::core::hq::cost::ZopfliCostModel;
 use crate::compressor::core::hq::h10::BackwardMatch;
-use crate::compressor::core::hq::nodes::{INFINITY, ZopfliNode};
+use crate::compressor::core::hq::nodes::{INFINITY, NodeCommand, ZopfliNode};
 use crate::ix::{at, set, sub};
 use crate::shared::command::{copy_length_code, insert_length_code, prefix_encode_copy_distance};
 use crate::shared::distance::NUM_DISTANCE_SHORT_CODES;
@@ -49,7 +49,7 @@ impl CacheSearch<'_> {
         (best_len, continuation): (usize, u8),
     ) -> Option<(usize, usize, usize)> {
         while pending != 0 {
-            let code = usize_from_u32(pending.trailing_zeros());
+            let code = u32_to_usize(pending.trailing_zeros());
             // Clears the lowest set bit; `pending` is not zero.
             pending &= pending.wrapping_sub(1);
             let Some(probe) = CACHE_PROBES.get(code) else {
@@ -110,7 +110,7 @@ impl Pricing<'_, '_> {
         self.start = start;
         self.inscode = insert_length_code(self.pos.saturating_sub(start));
         self.base_cost = start_costdiff
-            + f32_from_u32(at(&INS_EXTRA, usize::from(self.inscode)))
+            + u32_to_f32(at(&INS_EXTRA, usize::from(self.inscode)))
             + self.model.literal_costs(0, self.pos);
     }
 
@@ -155,10 +155,18 @@ impl Pricing<'_, '_> {
                 base_cost
             } else {
                 dist_cost
-            } + f32_from_u32(at(&COPY_EXTRA, usize::from(copycode)))
+            } + u32_to_f32(at(&COPY_EXTRA, usize::from(copycode)))
                 + at(command_costs, usize::from(copycode) & 31);
             if cost < node.cost() {
-                node.record(pos, start, l, l, backward, short_code, cost);
+                let command = NodeCommand {
+                    pos,
+                    start_pos: start,
+                    len: l,
+                    len_code: l,
+                    dist: backward,
+                    short_code,
+                };
+                node.record(command, cost);
                 longest = longest.max(l);
             }
         }
@@ -179,7 +187,7 @@ impl Pricing<'_, '_> {
         let Some(j) = previous else {
             set(&mut memo.caches, k, *cache);
             let start = memo.start_of(k);
-            set(&mut memo.ends, k, u8_low_bits(start));
+            set(&mut memo.ends, k, low_u8(start));
             return false;
         };
         let to = usize::from(at(&memo.ends, j));
@@ -188,12 +196,12 @@ impl Pricing<'_, '_> {
             let Some(probe) = CACHE_PROBES.get(code) else {
                 continue;
             };
-            let lens = (usize_from_u32(best_len), usize_from_u32(len));
+            let lens = (u32_to_usize(best_len), u32_to_usize(len));
             self.price_cache_copy(code, probe.distance(cache), lens);
         }
         set(&mut memo.caches, k, [0, 0, 0, 0]);
         let start = memo.start_of(k);
-        set(&mut memo.ends, k, u8_low_bits(start));
+        set(&mut memo.ends, k, low_u8(start));
         true
     }
 
@@ -229,18 +237,18 @@ impl Pricing<'_, '_> {
         limits: &MatchLimits,
     ) -> usize {
         let model = self.model;
-        let dist = usize_from_u32(m.distance);
+        let dist = u32_to_usize(m.distance);
         let is_dictionary_match = dist > limits.dictionary_limit;
         // Every cached distance has been tried already, so these are always
         // written with a full distance code.
         let dist_code = dist
-            .saturating_add(usize_from_u32(NUM_DISTANCE_SHORT_CODES))
+            .saturating_add(u32_to_usize(NUM_DISTANCE_SHORT_CODES))
             .saturating_sub(1);
         let (dist_symbol, _) =
             prefix_encode_copy_distance(dist_code, limits.num_direct, limits.postfix_bits);
         let distnumextra = u32::from(dist_symbol >> 10);
         let dist_cost = self.base_cost
-            + f32_from_u32(distnumextra)
+            + u32_to_f32(distnumextra)
             + model.distance_cost(usize::from(dist_symbol & 0x3FF));
 
         // Try every copy length up to this match's. A dictionary word has
@@ -271,10 +279,18 @@ impl Pricing<'_, '_> {
             };
             let copycode = copy_length_code(len_code);
             let cost = dist_cost
-                + f32_from_u32(at(&COPY_EXTRA, usize::from(copycode)))
+                + u32_to_f32(at(&COPY_EXTRA, usize::from(copycode)))
                 + at(command_costs, usize::from(copycode) & 31);
             if cost < node.cost() {
-                node.record(pos, start, l, len_code, dist, 0, cost);
+                let command = NodeCommand {
+                    pos,
+                    start_pos: start,
+                    len: l,
+                    len_code,
+                    dist,
+                    short_code: 0,
+                };
+                node.record(command, cost);
                 longest = longest.max(l);
             }
         }
@@ -347,7 +363,7 @@ pub(super) fn probe_cache<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT:
         }
         pricing.price_cache_copy(code, backward, (best_len, len));
         best_len = len;
-        next_code = u32_low_bits(code).saturating_add(1);
+        next_code = usize_low_u32(code).saturating_add(1);
     }
 }
 
@@ -391,16 +407,7 @@ pub(super) fn update_nodes<
         .unwrap_or(ctx.ringbuffer);
     let max_iters = ctx.params.max_zopfli_candidates();
 
-    evaluate_node(
-        ctx.block_start,
-        pos,
-        ctx.max_backward_limit,
-        gap,
-        ctx.starting_dist_cache,
-        dp.model,
-        dp.queue,
-        dp.nodes,
-    );
+    evaluate_node(ctx, gap, pos, dp);
 
     let min_len = {
         let posdata = dp.queue.at(0);

@@ -167,13 +167,13 @@ pub(super) struct SymbolEncoders<'a> {
 
 /// The input the literals come from, with the position of the next one and
 /// the two bytes before it.
-pub(super) struct LiteralSource<'a> {
-    pub(super) input: &'a [u8],
-    pub(super) mask: usize,
-    pub(super) pos: usize,
-    pub(super) prev_byte: u8,
-    pub(super) prev_byte2: u8,
-    pub(super) context_mode: ContextMode,
+pub(crate) struct LiteralSource<'a> {
+    pub(crate) input: &'a [u8],
+    pub(crate) mask: usize,
+    pub(crate) pos: usize,
+    pub(crate) prev_byte: u8,
+    pub(crate) prev_byte2: u8,
+    pub(crate) context_mode: ContextMode,
 }
 
 impl LiteralSource<'_> {

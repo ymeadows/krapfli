@@ -6,9 +6,9 @@ use alloc::vec::Vec;
 use crate::simd::Simd;
 
 use super::ZopfliWorkspace;
-use crate::compressor::core::hq::cast::u32_low_bits;
+use crate::cast::usize_low_u32;
 use crate::compressor::core::hq::h10::{
-    BackwardMatch, BinaryTreeMatcher, HASH_TYPE_LENGTH, STORE_LOOKAHEAD,
+    BackwardMatch, BinaryTreeMatcher, FindLimits, HASH_TYPE_LENGTH, MatchQuery, STORE_LOOKAHEAD,
 };
 use crate::compressor::core::rfc9841::context::SharedContextInner;
 use crate::ix::set;
@@ -54,18 +54,19 @@ impl MatchSearch<'_> {
         } else {
             dictionary_start.saturating_add(self.gap)
         };
-        matcher.find_all_matches(
-            simd,
-            self.ringbuffer,
-            self.ringbuffer_mask,
-            pos,
-            self.num_bytes.saturating_sub(i),
-            max_distance,
+        let query = MatchQuery {
+            data: self.ringbuffer,
+            ring_buffer_mask: self.ringbuffer_mask,
+            cur_ix: pos,
+            max_length: self.num_bytes.saturating_sub(i),
+            max_backward: max_distance,
+        };
+        let limits = FindLimits {
             dictionary_distance,
-            self.max_distance,
-            self.short_scan,
-            out,
-        );
+            max_distance: self.max_distance,
+            short_scan: self.short_scan,
+        };
+        matcher.find_all_matches(simd, query, limits, out);
         if let Some(context) = self.attached {
             match *context {}
         }
@@ -124,7 +125,7 @@ pub(super) fn collect_all_matches<S: Simd, const INDEPENDENT: bool>(
         let cur_match_pos = arena.len();
         search.find::<S, INDEPENDENT>(simd, matcher, i, arena);
         let found = arena.len().saturating_sub(cur_match_pos);
-        num_matches.push(u32_low_bits(found));
+        num_matches.push(usize_low_u32(found));
 
         if found > 0
             && let Some(&longest) = arena.last()

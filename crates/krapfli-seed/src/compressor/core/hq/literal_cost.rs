@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 
 use alloc::boxed::Box;
 
-use super::cast::{f32_from_f64, f64_from_usize, usize_from_u32};
 use super::utf8::is_mostly_utf8;
+use crate::cast::{f64_to_f32, u32_to_usize, usize_to_f64};
 use crate::ix::{at, head, head_mut};
 use crate::shared::fast_log::log2;
 use crate::shared::tables::LOG2_TABLE;
@@ -338,7 +338,7 @@ fn estimate_utf8(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, cost
         let last_c = byte_at(index.wrapping_sub(2));
         let utf8_pos = utf8_position(last_c, c, max_utf8);
         let count = at(histogram, utf8_slot(utf8_pos, usize::from(byte)));
-        let histo = usize_from_u32(count.max(1));
+        let histo = u32_to_usize(count.max(1));
         let mut lit_cost = logs.get(at(&in_window_utf8, utf8_pos)) - logs.get(histo);
         lit_cost += UTF8_NUDGE;
         if lit_cost < 1.0 {
@@ -349,9 +349,9 @@ fn estimate_utf8(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, cost
         // beginning of a file being a statistical anomaly as the reason, and
         // leaves it at that.
         if index < PROLOGUE_LENGTH {
-            lit_cost += PROLOGUE_BASE + PROLOGUE_MULTIPLIER * f64_from_usize(index);
+            lit_cost += PROLOGUE_BASE + PROLOGUE_MULTIPLIER * usize_to_f64(index);
         }
-        *slot = f32_from_f64(lit_cost);
+        *slot = f64_to_f32(lit_cost);
     }
 }
 
@@ -382,14 +382,14 @@ fn estimate_binary(block: &[u8], histogram: &mut [u32], logs: WindowLog2<'_>, co
             bump(histogram, usize::from(entering));
             in_window = in_window.saturating_add(1);
         }
-        let histo = usize_from_u32(at(histogram, usize::from(byte)).max(1));
+        let histo = u32_to_usize(at(histogram, usize::from(byte)).max(1));
         let mut lit_cost = logs.get(in_window) - logs.get(histo);
         lit_cost += BINARY_NUDGE;
         if lit_cost < 1.0 {
             lit_cost *= 0.5;
             lit_cost += 0.5;
         }
-        *slot = f32_from_f64(lit_cost);
+        *slot = f64_to_f32(lit_cost);
     }
 }
 

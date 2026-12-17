@@ -9,9 +9,9 @@ use crate::shared::bit_cost::population_cost;
 use crate::shared::block_split::{BlockSplit, MAX_NUMBER_OF_BLOCK_TYPES};
 use crate::shared::histogram::Histogram;
 
-use super::super::cast::{u32_low_bits, usize_from_u32};
 use super::super::cluster::{CombineCounts, PairQueue, Pricer, cheapest_cluster, combine_batch};
 use super::{CLUSTERS_PER_BATCH, HISTOGRAMS_PER_BATCH, SplitArena};
+use crate::cast::{u32_to_usize, usize_low_u32};
 
 /// Clusters the blocks down to at most 256 types and writes the split.
 ///
@@ -34,7 +34,7 @@ pub(super) fn cluster_blocks<const N: usize>(
         .saturating_mul(64)
         .min((num_clusters / 2).saturating_mul(num_clusters));
     arena.clusters.clear();
-    arena.clusters.extend(0..u32_low_bits(num_clusters));
+    arena.clusters.extend(0..usize_low_u32(num_clusters));
     let num_final_clusters = combine_batch(
         &mut PairQueue {
             out: &mut arena.all_histograms,
@@ -78,7 +78,7 @@ fn prepare<const N: usize>(length: usize, num_blocks: usize, arena: &mut SplitAr
 
     let runs = ix::head(&arena.block_ids, length).chunk_by(|left, right| left == right);
     for (block_length, run) in arena.block_lengths.iter_mut().zip(runs) {
-        *block_length = u32_low_bits(run.len());
+        *block_length = usize_low_u32(run.len());
     }
 
     let expected_num_clusters = CLUSTERS_PER_BATCH
@@ -102,14 +102,14 @@ fn fill_batch<const N: usize>(
         .zip(arena.new_clusters.iter_mut())
         .zip(arena.symbols.iter_mut().zip(arena.sizes.iter_mut()));
     for (j, (((&block_length, histogram), new_cluster), (symbol, size))) in slots.enumerate() {
-        let block_length = usize_from_u32(block_length);
+        let block_length = u32_to_usize(block_length);
         let end = pos.saturating_add(block_length);
         histogram.clear();
         histogram.add_vector(ix::sub(data, pos..end));
         pos = end;
         histogram.bit_cost = population_cost(histogram, alphabet_size);
-        *new_cluster = u32_low_bits(j);
-        *symbol = u32_low_bits(j);
+        *new_cluster = usize_low_u32(j);
+        *symbol = usize_low_u32(j);
         *size = 1;
     }
     pos
@@ -149,21 +149,21 @@ fn cluster_batches<const N: usize>(
         );
         let survivors = ix::head(&arena.new_clusters, num_new_clusters);
         for (j, &cluster) in survivors.iter().enumerate() {
-            let cluster = usize_from_u32(cluster);
+            let cluster = u32_to_usize(cluster);
             let Some(histogram) = arena.batch.get(cluster) else {
                 continue;
             };
             arena.all_histograms.push(histogram.clone());
             arena.cluster_size.push(ix::at(&arena.sizes, cluster));
-            ix::set(&mut arena.remap, cluster, u32_low_bits(j));
+            ix::set(&mut arena.remap, cluster, usize_low_u32(j));
         }
         let symbols = ix::head(&arena.symbols, num_to_combine);
         for (slot, &symbol) in ix::sub_mut(&mut arena.histogram_symbols, blocks)
             .iter_mut()
             .zip(symbols)
         {
-            let remapped = usize_from_u32(ix::at(&arena.remap, usize_from_u32(symbol)));
-            *slot = u32_low_bits(num_clusters.saturating_add(remapped));
+            let remapped = u32_to_usize(ix::at(&arena.remap, u32_to_usize(symbol)));
+            *slot = usize_low_u32(num_clusters.saturating_add(remapped));
         }
         num_clusters = num_clusters.saturating_add(num_new_clusters);
         index = index.saturating_add(HISTOGRAMS_PER_BATCH);
@@ -203,7 +203,7 @@ fn assign_final_histograms<const N: usize>(
     // previous block used, which makes the block-type stream cheap.
     let mut previous = histogram_symbols.first().copied().unwrap_or(0);
     for (&block_length, slot) in block_lengths.iter().zip(histogram_symbols.iter_mut()) {
-        let end = pos.saturating_add(usize_from_u32(block_length));
+        let end = pos.saturating_add(u32_to_usize(block_length));
         assign.clear();
         assign.add_vector(ix::sub(data, pos..end));
         pos = end;
@@ -215,7 +215,7 @@ fn assign_final_histograms<const N: usize>(
             &mut pricer,
         );
         *slot = previous;
-        if let Some(index) = new_index.get_mut(usize_from_u32(previous))
+        if let Some(index) = new_index.get_mut(u32_to_usize(previous))
             && *index == u32::MAX
         {
             *index = next_index;
@@ -236,7 +236,7 @@ fn write_split<const N: usize>(arena: &SplitArena<N>, split: &mut BlockSplit) {
         if symbols.get(index.saturating_add(1)) == Some(&symbol) {
             continue;
         }
-        let id = ix::at(&arena.new_index, usize_from_u32(symbol)).to_le_bytes()[0];
+        let id = ix::at(&arena.new_index, u32_to_usize(symbol)).to_le_bytes()[0];
         split.types.push(id);
         split.lengths.push(cur_length);
         max_type = max_type.max(id);

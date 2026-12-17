@@ -19,7 +19,7 @@ use super::command::Command;
 use super::constants::{NUM_COMMAND_SYMBOLS, NUM_LITERAL_SYMBOLS};
 use super::distance::DistanceParams;
 use super::fast_log::log2_floor_non_zero;
-use super::format::{ContextMode, NUM_BLOCK_LEN_SYMBOLS, PREFIX_CODE_RANGES};
+use super::format::{NUM_BLOCK_LEN_SYMBOLS, PREFIX_CODE_RANGES};
 use super::huffman::{Alphabet, CodeTables, HuffmanNode, build_and_store_huffman_tree};
 use super::metablock::{DISTANCE_CONTEXT_BITS, LITERAL_CONTEXT_BITS, MetaBlockSplit};
 use super::ringbuffer::Window;
@@ -29,7 +29,8 @@ use crate::ix;
 mod block_encoder;
 mod context_map;
 
-use block_encoder::{BlockEncoder, LiteralSource, SymbolEncoders};
+pub(crate) use block_encoder::LiteralSource;
+use block_encoder::{BlockEncoder, SymbolEncoders};
 use context_map::{ContextMap, ContextMapArena};
 
 /// Symbols a context map may use (`BROTLI_MAX_CONTEXT_MAP_SYMBOLS`).
@@ -274,6 +275,19 @@ fn increment(histogram: &mut [u32], index: usize) {
     }
 }
 
+/// One meta-block for [`MetaBlockWriter::store_meta_block`] to write.
+pub(crate) struct MetaBlockToStore<'a> {
+    /// The block's bytes, from its first position, and its two prior bytes.
+    pub(crate) source: LiteralSource<'a>,
+    /// Number of bytes in the block.
+    pub(crate) length: usize,
+    pub(crate) is_last: bool,
+    /// The distance alphabet the commands were coded with.
+    pub(crate) dist: &'a DistanceParams,
+    pub(crate) commands: &'a [Command],
+    pub(crate) mb: &'a MetaBlockSplit,
+}
+
 /// Scratch state the meta-block writer reuses between blocks.
 /// Default construction defers allocation until a code needs its buffers.
 #[derive(Default)]
@@ -292,25 +306,15 @@ impl MetaBlockWriter {
     /// Writes a meta-block with block splitting and context modelling.
     ///
     /// Mirrors `BrotliStoreMetaBlock`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors BrotliStoreMetaBlock, whose parameters are all needed"
-    )]
-    pub(crate) fn store_meta_block(
-        &mut self,
-        input: &[u8],
-        start_pos: usize,
-        length: usize,
-        mask: usize,
-        prev_byte: u8,
-        prev_byte2: u8,
-        is_last: bool,
-        context_mode: ContextMode,
-        dist: &DistanceParams,
-        commands: &[Command],
-        mb: &MetaBlockSplit,
-        w: &mut BitWriter<'_>,
-    ) {
+    pub(crate) fn store_meta_block(&mut self, block: MetaBlockToStore<'_>, w: &mut BitWriter<'_>) {
+        let MetaBlockToStore {
+            mut source,
+            length,
+            is_last,
+            dist,
+            commands,
+            mb,
+        } = block;
         let num_distance_symbols = u32_to_usize(dist.alphabet_size_max);
         let num_effective_distance_symbols = u32_to_usize(dist.alphabet_size_limit);
 
@@ -360,7 +364,7 @@ impl MetaBlockWriter {
         w.write(2, u64::from(dist.postfix_bits));
         w.write(4, u64::from(dist.num_direct >> dist.postfix_bits));
         for _ in 0..mb.literal_split.num_types {
-            w.write(2, context_mode.code());
+            w.write(2, source.context_mode.code());
         }
 
         let arena = arena.get_or_insert_with(ContextMapArena::new);
@@ -377,14 +381,6 @@ impl MetaBlockWriter {
 
         encoders.build_and_store_entropy_codes(mb, num_distance_symbols, tree, w);
 
-        let mut source = LiteralSource {
-            input,
-            mask,
-            pos: start_pos,
-            prev_byte,
-            prev_byte2,
-            context_mode,
-        };
         for command in commands {
             encoders.store_command(command, (literal_map, distance_map), &mut source, w);
         }
