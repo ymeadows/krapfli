@@ -61,8 +61,9 @@ These are enforced by lints, so the compiler will tell you when one is broken.
 
 - **No `unsafe`.** Every crate except `krapfli-cref` (the wrapper around the vendored C encoder)
   has `#![forbid(unsafe_code)]`. This also rules out hand-written SIMD intrinsics.
-  `krapfli-seed` is adopted code: it forbids `unsafe` but relaxes the panic-related lints below;
-  its `PROVENANCE.md` lists each relaxed lint with a reason and a site count.
+  `krapfli-seed` is adopted code, and it follows every rule below like the other crates; its
+  few local exceptions (inline hints, one long argument list, exact float comparisons, constant
+  tables, the cast helpers) each carry a reason and are listed in its `PROVENANCE.md`.
 - **No panics on any input.** No indexing or slicing with `[]`, no unchecked arithmetic, no `as`
   conversions, and no `unwrap`, `expect`, or `panic!` outside tests. Use `get`, checked or
   saturating arithmetic, `try_from`, and `Result`.

@@ -361,8 +361,9 @@ is a dev-dependency used as the oracle in tests, fuzzing (`fuzz/fuzz_targets/see
 and benchmarks, and is linked into the CLI only with the `cref` feature. The exposure described
 below therefore applies to that feature build and to the test infrastructure, not to the
 shipped binary. In its place, `krapfli-seed` brings a different exposure: adopted Rust that
-keeps the C encoder's indexing and arithmetic, so a bug there is a bounds-check or overflow
-panic (memory-safe, but a crash), not memory corruption. `docs/development/SEED_ENCODER_AUDIT.md`
+since December 16, 2026 is held to the workspace lint table (saturating arithmetic and total
+slice access), so a bug there produces a wrong stream rather than a crash; krapfli decodes and
+compares every candidate stream, so a wrong stream is rejected. It is not memory corruption. `docs/development/SEED_ENCODER_AUDIT.md`
 reviews it.
 
 The requirements permit exactly one FFI component: the unmodified upstream C encoder, as a subprocess or dedicated crate. This is the largest remaining memory-safety exposure, and the evidence is that the C encoder has had attacker-reachable defects (section 2.4): out-of-bounds write via crafted input in #1509 (an unreleased feature), use-after-free on a prepared dictionary (#1331), a debug-assertion-only bound in the OOM path (#1606), and a claimed 32-bit multiplication wrap (#1565, unverified).
