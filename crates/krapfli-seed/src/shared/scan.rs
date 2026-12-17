@@ -21,7 +21,7 @@ const LANES: usize = 16;
 const FULL: u32 = (1 << LANES) - 1;
 
 /// Bit `b` is set when `chunk[b] == value`.
-#[inline(always)]
+#[inline]
 fn equal_u32<S: Simd>(simd: S, chunk: &[u32; LANES], value: u32) -> u32 {
     low_u32(
         u32x16::load_array_ref(simd, chunk)
@@ -31,7 +31,7 @@ fn equal_u32<S: Simd>(simd: S, chunk: &[u32; LANES], value: u32) -> u32 {
 }
 
 /// Bit `b` is set when `chunk[b] == value`.
-#[inline(always)]
+#[inline]
 fn equal_u8<S: Simd>(simd: S, chunk: &[u8; LANES], value: u8) -> u32 {
     low_u32(
         u8x16::load_array_ref(simd, chunk)
@@ -41,41 +41,74 @@ fn equal_u8<S: Simd>(simd: S, chunk: &[u8; LANES], value: u8) -> u32 {
 }
 
 /// Calls `f(i, data[i])` for every non-zero entry, in ascending order.
-#[inline(always)]
+#[inline]
 pub(crate) fn for_each_nonzero_u32(data: &[u32], f: impl FnMut(usize, u32)) {
     baseline::run(NonzeroU32 { data, f });
 }
 
 /// Calls `f(i, data[i])` for every non-zero entry, in descending order.
-#[inline(always)]
+#[inline]
 pub(crate) fn for_each_nonzero_u32_rev(data: &[u32], f: impl FnMut(usize, u32)) {
     baseline::run(NonzeroU32Rev { data, f });
 }
 
 /// Calls `f(i, data[i])` for every non-zero entry, in ascending order.
-#[inline(always)]
+#[inline]
 pub(crate) fn for_each_nonzero_u8(data: &[u8], f: impl FnMut(usize, u8)) {
     baseline::run(NonzeroU8 { data, f });
 }
 
 /// Returns the first index after `start` whose entry differs from
 /// `data[start]`, or `data.len()`; `start` itself when it is out of range.
-#[inline(always)]
+#[inline]
 pub(crate) fn run_end_u8(data: &[u8], start: usize) -> usize {
     baseline::run(RunEndU8 { data, start })
 }
 
 /// Returns the first index after `start` whose entry differs from
 /// `data[start]`, or `data.len()`; `start` itself when it is out of range.
-#[inline(always)]
+#[inline]
 pub(crate) fn run_end_u32(data: &[u32], start: usize) -> usize {
     baseline::run(RunEndU32 { data, start })
 }
 
 /// Returns the length of `data` without its trailing zeros.
-#[inline(always)]
+#[inline]
 pub(crate) fn trim_zeros_u8(data: &[u8]) -> usize {
     baseline::run(TrimZerosU8 { data })
+}
+
+/// Calls `f` for every set lane of `mask`, in ascending order, with the
+/// lane's index offset by `base`. `mask` has no bits at or above [`LANES`].
+#[inline]
+fn visit_mask_ascending<T: Copy + Default>(
+    f: &mut impl FnMut(usize, T),
+    base: usize,
+    chunk: &[T; LANES],
+    mut mask: u32,
+) {
+    while mask != 0 {
+        let b = u32_to_usize(mask.trailing_zeros());
+        f(base.saturating_add(b), crate::ix::at(chunk, b));
+        // `mask` is non-zero, so this clears its lowest set bit.
+        mask &= mask.wrapping_sub(1);
+    }
+}
+
+/// Calls `f` for every set lane of `mask`, in descending order, with the
+/// lane's index offset by `base`. `mask` has no bits at or above [`LANES`].
+#[inline]
+fn visit_mask_descending<T: Copy + Default>(
+    f: &mut impl FnMut(usize, T),
+    base: usize,
+    chunk: &[T; LANES],
+    mut mask: u32,
+) {
+    while mask != 0 {
+        let b = 31usize.saturating_sub(u32_to_usize(mask.leading_zeros()));
+        f(base.saturating_add(b), crate::ix::at(chunk, b));
+        mask &= !(1 << b);
+    }
 }
 
 /// [`for_each_nonzero_u32`] as a kernel.
@@ -87,30 +120,26 @@ struct NonzeroU32<'a, F> {
 impl<F: FnMut(usize, u32)> Kernel for NonzeroU32<'_, F> {
     type Output = ();
 
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(mut self, simd: S) {
         let (chunks, tail) = self.data.as_chunks::<LANES>();
         for (c, chunk) in chunks.iter().enumerate() {
-            let base = c * LANES;
-            let mut mask = !equal_u32(simd, chunk, 0) & FULL;
+            let base = c.saturating_mul(LANES);
+            let mask = !equal_u32(simd, chunk, 0) & FULL;
             if mask == FULL {
                 // A dense histogram fills whole chunks; the straight loop
                 // beats walking sixteen bits there.
-                for (b, &value) in chunk.iter().enumerate() {
-                    (self.f)(base + b, value);
-                }
+                (base..)
+                    .zip(chunk)
+                    .for_each(|(index, &value)| (self.f)(index, value));
                 continue;
             }
-            while mask != 0 {
-                let b = u32_to_usize(mask.trailing_zeros());
-                (self.f)(base + b, chunk[b]);
-                mask &= mask - 1;
-            }
+            visit_mask_ascending(&mut self.f, base, chunk, mask);
         }
-        let base = chunks.len() * LANES;
-        for (b, &value) in tail.iter().enumerate() {
+        let base = chunks.len().saturating_mul(LANES);
+        for (index, &value) in (base..).zip(tail) {
             if value != 0 {
-                (self.f)(base + b, value);
+                (self.f)(index, value);
             }
         }
     }
@@ -125,29 +154,26 @@ struct NonzeroU32Rev<'a, F> {
 impl<F: FnMut(usize, u32)> Kernel for NonzeroU32Rev<'_, F> {
     type Output = ();
 
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(mut self, simd: S) {
         let (chunks, tail) = self.data.as_chunks::<LANES>();
-        let base = chunks.len() * LANES;
+        let base = chunks.len().saturating_mul(LANES);
         for (b, &value) in tail.iter().enumerate().rev() {
             if value != 0 {
-                (self.f)(base + b, value);
+                (self.f)(base.saturating_add(b), value);
             }
         }
         for (c, chunk) in chunks.iter().enumerate().rev() {
-            let base = c * LANES;
-            let mut mask = !equal_u32(simd, chunk, 0) & FULL;
+            let base = c.saturating_mul(LANES);
+            let mask = !equal_u32(simd, chunk, 0) & FULL;
             if mask == FULL {
-                for (b, &value) in chunk.iter().enumerate().rev() {
-                    (self.f)(base + b, value);
-                }
+                (base..base.saturating_add(LANES))
+                    .zip(chunk)
+                    .rev()
+                    .for_each(|(index, &value)| (self.f)(index, value));
                 continue;
             }
-            while mask != 0 {
-                let b = 31 - u32_to_usize(mask.leading_zeros());
-                (self.f)(base + b, chunk[b]);
-                mask &= !(1 << b);
-            }
+            visit_mask_descending(&mut self.f, base, chunk, mask);
         }
     }
 }
@@ -161,22 +187,17 @@ struct NonzeroU8<'a, F> {
 impl<F: FnMut(usize, u8)> Kernel for NonzeroU8<'_, F> {
     type Output = ();
 
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(mut self, simd: S) {
         let (chunks, tail) = self.data.as_chunks::<LANES>();
         for (c, chunk) in chunks.iter().enumerate() {
-            let base = c * LANES;
-            let mut mask = !equal_u8(simd, chunk, 0) & FULL;
-            while mask != 0 {
-                let b = u32_to_usize(mask.trailing_zeros());
-                (self.f)(base + b, chunk[b]);
-                mask &= mask - 1;
-            }
+            let mask = !equal_u8(simd, chunk, 0) & FULL;
+            visit_mask_ascending(&mut self.f, c.saturating_mul(LANES), chunk, mask);
         }
-        let base = chunks.len() * LANES;
-        for (b, &value) in tail.iter().enumerate() {
+        let base = chunks.len().saturating_mul(LANES);
+        for (index, &value) in (base..).zip(tail) {
             if value != 0 {
-                (self.f)(base + b, value);
+                (self.f)(index, value);
             }
         }
     }
@@ -191,22 +212,22 @@ struct RunEndU8<'a> {
 impl Kernel for RunEndU8<'_> {
     type Output = usize;
 
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self, simd: S) -> usize {
         let data = self.data;
         let Some(&value) = data.get(self.start) else {
             return self.start;
         };
-        let mut k = self.start + 1;
+        let mut k = self.start.saturating_add(1);
         while let Some(chunk) = data.get(k..).and_then(<[u8]>::first_chunk::<LANES>) {
             let differ = !equal_u8(simd, chunk, value) & FULL;
             if differ != 0 {
-                return k + u32_to_usize(differ.trailing_zeros());
+                return k.saturating_add(u32_to_usize(differ.trailing_zeros()));
             }
-            k += LANES;
+            k = k.saturating_add(LANES);
         }
-        while k < data.len() && data[k] == value {
-            k += 1;
+        while data.get(k) == Some(&value) {
+            k = k.saturating_add(1);
         }
         k
     }
@@ -221,22 +242,22 @@ struct RunEndU32<'a> {
 impl Kernel for RunEndU32<'_> {
     type Output = usize;
 
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self, simd: S) -> usize {
         let data = self.data;
         let Some(&value) = data.get(self.start) else {
             return self.start;
         };
-        let mut k = self.start + 1;
+        let mut k = self.start.saturating_add(1);
         while let Some(chunk) = data.get(k..).and_then(<[u32]>::first_chunk::<LANES>) {
             let differ = !equal_u32(simd, chunk, value) & FULL;
             if differ != 0 {
-                return k + u32_to_usize(differ.trailing_zeros());
+                return k.saturating_add(u32_to_usize(differ.trailing_zeros()));
             }
-            k += LANES;
+            k = k.saturating_add(LANES);
         }
-        while k < data.len() && data[k] == value {
-            k += 1;
+        while data.get(k) == Some(&value) {
+            k = k.saturating_add(1);
         }
         k
     }
@@ -250,7 +271,7 @@ struct TrimZerosU8<'a> {
 impl Kernel for TrimZerosU8<'_> {
     type Output = usize;
 
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self, simd: S) -> usize {
         let data = self.data;
         let mut end = data.len();
@@ -261,12 +282,13 @@ impl Kernel for TrimZerosU8<'_> {
         {
             let nonzero = !equal_u8(simd, chunk, 0) & FULL;
             if nonzero != 0 {
-                return end - LANES + (32 - u32_to_usize(nonzero.leading_zeros()));
+                let kept = 32usize.saturating_sub(u32_to_usize(nonzero.leading_zeros()));
+                return end.saturating_sub(LANES).saturating_add(kept);
             }
-            end -= LANES;
+            end = end.saturating_sub(LANES);
         }
-        while end != 0 && data[end - 1] == 0 {
-            end -= 1;
+        while end.checked_sub(1).and_then(|last| data.get(last)) == Some(&0) {
+            end = end.saturating_sub(1);
         }
         end
     }

@@ -8,6 +8,7 @@
 //! already run past [`SCALAR_PREFIX_BYTES`]. The result is the exact same
 //! length in every case, so the emitted bitstream never depends on the level.
 
+use crate::ix;
 use crate::simd::{Simd, u8x16};
 
 /// Bytes compared with scalar 64-bit loads before the SIMD loop is entered.
@@ -21,7 +22,7 @@ pub(crate) const SCALAR_PREFIX_BYTES: usize = 16;
 /// Returns the number of leading equal bytes, or the length of the whole-word
 /// prefix when every word matched. Iterating over fixed-size chunks keeps the
 /// loop free of bounds checks without any unsafe code.
-#[inline(always)]
+#[inline]
 fn match_len_words(left: &[u8], right: &[u8]) -> usize {
     let (left_words, _) = left.as_chunks::<8>();
     let (right_words, _) = right.as_chunks::<8>();
@@ -29,9 +30,10 @@ fn match_len_words(left: &[u8], right: &[u8]) -> usize {
     for (left_word, right_word) in left_words.iter().zip(right_words) {
         let difference = u64::from_le_bytes(*left_word) ^ u64::from_le_bytes(*right_word);
         if difference != 0 {
-            return matched + (crate::cast::u32_to_usize(difference.trailing_zeros()) >> 3);
+            return matched
+                .saturating_add(crate::cast::u32_to_usize(difference.trailing_zeros()) >> 3);
         }
-        matched += 8;
+        matched = matched.saturating_add(8);
     }
     matched
 }
@@ -48,7 +50,7 @@ macro_rules! vector_scan {
                             "Returns the number of leading equal bytes, or the length of the \
              whole-vector prefix when every vector matched."
                         )]
-        #[inline(always)]
+        #[inline]
         fn $name<S: Simd>(simd: S, left: &[u8], right: &[u8]) -> usize {
             let (left_vectors, _) = left.as_chunks::<$lanes>();
             let (right_vectors, _) = right.as_chunks::<$lanes>();
@@ -57,9 +59,10 @@ macro_rules! vector_scan {
                 let equal = $vector::<S>::load_array_ref(simd, left_lanes)
                     .simd_eq($vector::<S>::load_array_ref(simd, right_lanes));
                 if equal.any_false() {
-                    return matched + crate::cast::u32_to_usize(equal.to_bitmask().trailing_ones());
+                    return matched
+                        .saturating_add(crate::cast::u32_to_usize(equal.to_bitmask().trailing_ones()));
                 }
-                matched += $lanes;
+                matched = matched.saturating_add($lanes);
             }
             matched
         }
@@ -72,19 +75,19 @@ vector_scan!(match_len_vectors_16, u8x16, 16);
 ///
 /// mbrotli picked the backend's native lane count here (16, 32 or 64); the
 /// scalar shim of krapfli-seed always takes 16-byte steps.
-#[inline(always)]
+#[inline]
 const fn native_vector_stride<S: Simd>() -> usize {
     16
 }
 
 /// Runs the vector scan in 16-byte steps.
-#[inline(always)]
+#[inline]
 fn match_len_native_vectors<S: Simd>(simd: S, left: &[u8], right: &[u8]) -> usize {
     match_len_vectors_16(simd, left, right)
 }
 
 /// Compares two windows byte by byte, stopping at the shorter one.
-#[inline(always)]
+#[inline]
 fn match_len_bytes(left: &[u8], right: &[u8]) -> usize {
     left.iter()
         .zip(right)
@@ -96,7 +99,7 @@ fn match_len_bytes(left: &[u8], right: &[u8]) -> usize {
 ///
 /// The comparison stops after `limit` bytes; neither side is read beyond it.
 /// A window that does not fit inside `data` yields zero rather than panicking.
-#[inline(always)]
+#[inline]
 pub(crate) fn find_match_length<S: Simd>(
     simd: S,
     data: &[u8],
@@ -108,10 +111,12 @@ pub(crate) fn find_match_length<S: Simd>(
     let (Some(left_window), Some(right_window)) = (data.get(left..), data.get(right..)) else {
         return 0;
     };
-    if limit > left_window.len() || limit > right_window.len() {
+    let (Some(left_window), Some(right_window)) =
+        (left_window.get(..limit), right_window.get(..limit))
+    else {
         return 0;
-    }
-    scan_windows(simd, &left_window[..limit], &right_window[..limit])
+    };
+    scan_windows(simd, left_window, right_window)
 }
 
 /// Returns how many leading bytes two windows share, at most `limit`.
@@ -121,54 +126,70 @@ pub(crate) fn find_match_length<S: Simd>(
 /// loops carry no checks. Scalar on purpose: its callers compare static
 /// dictionary words of at most twenty-four bytes, where a vector loop would
 /// not pay for its setup. [`common_prefix_len_simd`] is the wide variant.
-#[inline(always)]
+#[inline]
 pub(crate) fn common_prefix_len(left: &[u8], right: &[u8], limit: usize) -> usize {
     let limit = limit.min(left.len()).min(right.len());
-    let (left, right) = (&left[..limit], &right[..limit]);
     let whole_words = limit & !7;
-    let matched = match_len_words(&left[..whole_words], &right[..whole_words]);
+    let (left_words, left_tail) = ix::head(left, limit)
+        .split_at_checked(whole_words)
+        .unwrap_or_default();
+    let (right_words, right_tail) = ix::head(right, limit)
+        .split_at_checked(whole_words)
+        .unwrap_or_default();
+    let matched = match_len_words(left_words, right_words);
     if matched < whole_words {
         return matched;
     }
-    matched + match_len_bytes(&left[whole_words..], &right[whole_words..])
+    matched.saturating_add(match_len_bytes(left_tail, right_tail))
 }
 
 /// Counts the leading equal bytes of two windows of the same length.
-#[inline(always)]
+#[inline]
 fn scan_windows<S: Simd>(simd: S, left_window: &[u8], right_window: &[u8]) -> usize {
     let limit = left_window.len().min(right_window.len());
-    let (left_window, right_window) = (&left_window[..limit], &right_window[..limit]);
+    let (left_window, right_window) = (ix::head(left_window, limit), ix::head(right_window, limit));
 
     // Cheap scalar prefix. Most matches the fast qualities find are short, and
     // entering a vector loop for them costs more than it saves.
     let prefix = limit.min(SCALAR_PREFIX_BYTES) & !7;
-    let mut matched = match_len_words(&left_window[..prefix], &right_window[..prefix]);
+    let mut matched = match_len_words(
+        ix::head(left_window, prefix),
+        ix::head(right_window, prefix),
+    );
     if matched < prefix {
         return matched;
     }
 
     // Native-width vectors over the bulk of a long match.
     let stride = native_vector_stride::<S>();
-    let whole_vectors = (limit - matched) - (limit - matched) % stride;
-    let vectored =
-        match_len_native_vectors(simd, &left_window[matched..], &right_window[matched..]);
-    matched += vectored;
+    let remaining = limit.saturating_sub(matched);
+    let whole_vectors = remaining.saturating_sub(remaining.checked_rem(stride).unwrap_or(0));
+    let vectored = match_len_native_vectors(
+        simd,
+        ix::tail(left_window, matched),
+        ix::tail(right_window, matched),
+    );
+    matched = matched.saturating_add(vectored);
     if vectored < whole_vectors {
         return matched;
     }
 
     // Whole-word and single-byte tails.
-    let whole_words = (limit - matched) & !7;
+    let whole_words = limit.saturating_sub(matched) & !7;
+    let words_end = matched.saturating_add(whole_words);
     let tail = match_len_words(
-        &left_window[matched..matched + whole_words],
-        &right_window[matched..matched + whole_words],
+        ix::sub(left_window, matched..words_end),
+        ix::sub(right_window, matched..words_end),
     );
-    matched += tail;
+    matched = matched.saturating_add(tail);
     if tail < whole_words {
         return matched;
     }
 
-    matched + match_len_bytes(&left_window[matched..], &right_window[matched..])
+    matched.saturating_add(match_len_bytes(
+        ix::tail(left_window, matched),
+        ix::tail(right_window, matched),
+    ))
 }
 
 #[cfg(test)]
