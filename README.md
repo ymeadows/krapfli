@@ -215,10 +215,12 @@ type: some structured files gain more than 5%, and already-dense files gain well
 - Every crate except `krapfli-cref` is `#![forbid(unsafe_code)]`. The default release binary
   contains no C code: `krapfli-cref` is a dev-dependency, and the seeds come from `krapfli-seed`.
 - Lints deny indexing, unchecked arithmetic, `as` conversions, `unwrap`, `expect`, and panics.
-  Allocation of attacker-influenced sizes is fallible and bounded by explicit limits. The
-  exception is `krapfli-seed`, adopted code that keeps the C encoder's indexing and arithmetic:
-  overflow checks stay on in release, and its panic freedom rests on review and fuzzing
-  (`docs/development/SEED_ENCODER_AUDIT.md`).
+  Allocation of attacker-influenced sizes is fallible and bounded by explicit limits. This
+  holds for `krapfli-seed`, the adopted encoder, too (since December 16, 2026), with a few
+  local exceptions that each carry a reason (`crates/krapfli-seed/PROVENANCE.md`). Where its
+  original code would have panicked, it now does the nearest harmless thing, and krapfli
+  decodes every candidate stream and compares it with the input, so a wrong seed stream is
+  rejected (`docs/development/SEED_ENCODER_AUDIT.md`).
 - `krapfli-seed` is compared byte for byte with the C encoder on every seed configuration
   krapfli uses: generated inputs, the conformance files, 456 corpus files (61,944 encodings,
   all identical), and a differential fuzz target.
@@ -277,8 +279,9 @@ and `docs/QUALITY_BASELINE.md`.
 - Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
   better trade for most uses.
 - Mutation testing is complete for three crates, with scores in `docs/QUALITY_BASELINE.md` section 3. There is no complete run for `krapfli-opt`.
-- `krapfli-seed` relaxes the panic-related lints (indexing, arithmetic, `as`) that every other
-  crate denies; see its `PROVENANCE.md` for the site counts and the audit for the argument.
+- The lint work on `krapfli-seed` cost about 2% of CPU on English text at quality 11 (none
+  measurable on random or binary input); see its `PROVENANCE.md`. Its fuzz target and mutation
+  testing were not rerun after that work.
 - The seed bytes equal the C encoder built with strict floating point (`-ffp-contract=off`,
   which is also what x86-64 builds do). A C build that contracts multiply-adds (the clang and
   GCC default on arm64) rounds some cost estimates differently and, on rare inputs, produces

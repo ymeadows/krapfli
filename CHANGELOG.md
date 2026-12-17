@@ -45,6 +45,15 @@ Security fixes are listed under a "Security" heading in plain language.
 
 ### Changed
 
+- `krapfli-seed` is held to the full workspace lint table, with no relaxed lints and no
+  separate file-length limit (every file is at most 600 lines). Integer arithmetic is
+  saturating unless the C code means modular arithmetic, indexing is total, long functions
+  were split, and all `debug_assert!` were removed. Where the old code would have panicked,
+  the encoder now does the nearest harmless thing, so a defect would produce a wrong stream
+  instead of a panic; krapfli decodes every candidate and compares it with the input, so a
+  wrong stream is rejected. Output is unchanged (byte-identical to the C encoder on 1,840
+  corpus encodings). Seed encoding is about 2% slower on English text at quality 11 and
+  unchanged on other inputs measured; peak memory is unchanged.
 - The seed streams now come from `krapfli-seed`, a safe Rust port of the Google C encoder at
   qualities 10 and 11 (adopted from mbrotli), instead of the C encoder itself. Its output is
   byte-identical to the C encoder v1.2.1, so compressed output is unchanged; the release
@@ -73,7 +82,7 @@ Security fixes are listed under a "Security" heading in plain language.
 
 - The default build no longer links C code: the vendored C encoder, which processes untrusted
   input, is replaced by `krapfli-seed` (safe Rust, `#![forbid(unsafe_code)]`, overflow checks
-  on in release). A defect in the seed encoder is now a panic, not memory corruption. See
+  on in release). A defect in the seed encoder is not memory corruption. See
   `docs/development/SEED_ENCODER_AUDIT.md`.
 - `--memory-limit` now holds on highly repetitive input. Before, 16 MiB of zeros with
   `--memory-limit 1G` peaked at 7.8 GB: for every 64 KiB parse segment the parser allocated

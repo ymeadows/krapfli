@@ -576,3 +576,58 @@ left unchanged; see finding F-1 in `SEED_ENCODER_AUDIT.md`.
 Conclusion: adopted. The seeds are byte-identical, the binary has no C code, and compression
 is faster. Open: the memory estimate (F-1), mutation testing of the new crate, and porting
 any future upstream encoder fix that changes output.
+
+## E-012: krapfli-seed under the full workspace lint table (December 16, 2026)
+
+Question: can the adopted crate drop every lint relaxation, with the same output, and what does
+it cost?
+
+What was done: `crates/krapfli-seed` now says `[lints] workspace = true`, and the gate's separate
+file-length limit for it (`MAX_SEED_RS_LINES`, 1,150 lines) is gone: every source file in the
+crate is at most 600 lines. Library sites under the relaxed lints before the work:
+`arithmetic_side_effects` 778, `indexing_slicing` 451, `inline_always` 128, `excessive_nesting`
+67, `too_many_arguments` 19, `disallowed_macros` (`debug_assert`) 14, `too_many_lines` 13,
+`cognitive_complexity` 4, `float_cmp` 2, `large_stack_arrays` 1, `unreachable` 1. All are now
+enforced. Integer arithmetic is `saturating_*` by default and `wrapping_*` only where the C code
+means modular arithmetic or a comment states the bound. Indexing goes through iterators, `get`
+with an early exit, or the helpers in `src/ix.rs` (a read out of bounds gives the default value,
+a write does nothing, a sub-slice is empty). Division and shifts by non-constants are checked.
+Long functions were split and argument lists grouped into small structs. All `debug_assert!`
+were removed, the 64 KiB stack buffer in `api.rs` became a heap allocation, the `unreachable!`
+in `shared/fixed.rs` became a harmless fallback, and the two cast helper modules were unified
+into `src/cast.rs`. Loops that could have stalled on a bad value got guards that always advance.
+
+Local exceptions that remain, each with a `reason`: 14 `inline_always` with measured reasons, 1
+`too_many_arguments` on `zopfli_iterate` (grouping its arguments measured 2.7% more
+instructions), 2 `float_cmp` (exact comparisons the C source makes), 2 `indexing_slicing` on
+compile-time constant tables in `cache_probe.rs`, the cast helpers, and the `disallowed_methods`
+allows in `src/checked.rs` plus one `rotate_right(1)`.
+
+Consequence for the security model: where the old code would have panicked, the encoder now does
+the nearest harmless thing and keeps going, so a defect would produce a wrong stream instead of a
+panic. krapfli decodes every candidate and compares it with the input before using it
+(`verify` in `crates/krapfli-cli/src/pipeline/mod.rs`), so a wrong seed stream is rejected.
+
+Verification: byte-identical to the C encoder on 460 corpus files at the four default seed
+configurations (1,840 encodings, 0 different); 262 crate tests pass, including the differential
+tests; krapfli's own output is identical on 120 comparison runs (60 files at efforts 1 and 5)
+against the build from before the change.
+
+Cost (quality 11, window 22, minimum user seconds on a quiet machine, before and after):
+
+| Input | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| 4 MiB of English text | 2.53 s | 2.58 s | +2.0% |
+| 4 MiB of random bytes | 0.68 s | 0.69 s | +1.5% |
+| 16 MiB binary (`silesia/mozilla` prefix) | 12.43 s | 12.35 s | -0.6% |
+
+Peak memory is unchanged (74 MB and 149 MB).
+
+Finding: the hypothesis that saturating arithmetic caused the text slowdown was tested and did not
+hold. The cause that could be confirmed is that default-on-miss slice reads compile to selects on
+the data path. A second pass did not close the last 2%.
+
+Not done: no mutation testing of `krapfli-seed` (deliberately skipped to protect the machine),
+and the `seed_diff` fuzz target was not rerun after this change.
+
+Conclusion: adopted. The crate no longer relaxes any lint, and the price is about 2% CPU on text.

@@ -33,27 +33,40 @@ block splitting and clustering, entropy coding and the bit-stream writer, the
 streaming session that feeds them, and their unit tests.
 
 File mapping: each file under `src/` keeps the path it had under mbrotli's
-`src/`, except the files marked new.
+`src/`, except the files marked new and the submodules split out of long files
+(December 16, 2026, so that every file stays within the 600-line limit):
+`shared/dictionary/all_matches/{suffixes,tests}.rs`,
+`compressor/core/hq/zopfli/{probe,path,pricing,search}.rs`,
+`compressor/core/hq/h10/{scan,tests}.rs`,
+`compressor/core/hq/block_splitter/{assign,clustering,tests}.rs`,
+`compressor/core/hq/encoder/compressibility.rs`,
+`shared/huffman/{store,tests}.rs`, `shared/bitstream/{context_map,block_encoder,tests}.rs`,
+and the `tests.rs` files beside `cluster`, `cost`, `literal_cost`, `histogram` and
+`command`. Line counts are as of December 16, 2026.
 
 | krapfli-seed | mbrotli | Lines (kept / original) |
 | --- | --- | --- |
-| `src/api.rs` | new: the `compress` entry point, `Params` (mirroring `krapfli-cref`), and the driver that replays C's streaming calls | 373 / new |
-| `src/simd.rs` | new: scalar stand-in for the `fearless_simd` vector types | 342 / new |
-| `src/compressor/dictionary.rs` | new: empty stand-in for the prepared-dictionary type | 24 / new |
+| `src/api.rs` | new: the `compress` entry point, `Params` (mirroring `krapfli-cref`), and the driver that replays C's streaming calls | 411 / new |
+| `src/simd.rs` | new: scalar stand-in for the `fearless_simd` vector types | 361 / new |
+| `src/compressor/dictionary.rs` | new: empty stand-in for the prepared-dictionary type | 18 / new |
+| `src/cast.rs` | new: the audited numeric conversion helpers (the one cast module; the former `compressor/core/hq/cast.rs` was folded into it) | 287 / new |
+| `src/checked.rs` | new: checked wrappers for std methods the workspace disallows | 194 / new |
+| `src/ix.rs` | new: total slice access helpers (a read out of bounds gives the default value, a write does nothing, a sub-slice is empty) | 105 / new |
 | `src/compressor/core/rfc9841/context.rs` | rewritten as an empty enum (no shared dictionaries) | 21 / 512 |
-| `src/lib.rs` | rewritten (crate root and docs) | 28 / 664 |
+| `src/lib.rs` | rewritten (crate root and docs) | 55 / 664 |
 | `src/backend.rs` | rewritten (one scalar backend) | 20 / 241 |
-| `src/compressor/core/hq/*.rs` | same paths | 7,656 / 9,383 |
-| `src/compressor/core/*.rs` and `rfc9841/{mod,window}.rs` | same paths | 1,332 / 2,626 |
-| `src/compressor/*.rs` and `compressor/shared/mod.rs` | same paths | 1,818 / 4,066 |
-| `src/shared/**/*.rs` | same paths | 7,538 / 10,818 |
-| `src/retention.rs`, `src/window.rs` | same paths | 229 / 312 |
+| `src/compressor/core/hq/**/*.rs` | same paths, plus the split submodules | 8,698 / 9,383 |
+| `src/compressor/core/*.rs` and `rfc9841/{mod,window}.rs` | same paths | 1,097 / 2,626 |
+| `src/compressor/*.rs` and `compressor/shared/mod.rs` | same paths | 1,485 / 4,066 |
+| `src/shared/**/*.rs` | same paths, plus the split submodules | 7,800 / 10,818 |
+| `src/window.rs` | same path (`src/retention.rs` was removed, see below) | 220 / 312 |
 | `src/shared/dictionary/words.bin` | same path (the RFC 7932 dictionary, identical to `crates/krapfli/data/dictionary.bin`) | 122,784 bytes |
 | `src/shared/dictionary/lut_buckets.bin`, `lut_words.bin` | same paths (static dictionary lookup tables) | 65,536 and 126,820 bytes |
 
-In total 19,381 lines of Rust in `src/` (unit tests included), 739 of them in
-the three new files, out of 78,112 in mbrotli's `src/`. About 58,700 lines
-of mbrotli's `src/` were dropped.
+In total 20,754 lines of Rust in `src/` (unit tests included; 19,381 when
+adopted on December 13, 2026), 1,376 of them in the six new files, out of
+78,112 in mbrotli's `src/`. About 58,700 lines of mbrotli's `src/` were
+dropped.
 
 ## What was removed
 
@@ -113,7 +126,18 @@ of mbrotli's `src/` were dropped.
   Bit masks in the shim and in the rewritten kernels are built by shifting a
   running bit or by constant shifts, so they need no checked shift amounts in
   hot loops (a variable `1 << lane` cost about 60% of encode time with
-  checks on).
+  checks on). Since December 16, 2026 integer arithmetic in library code is
+  `saturating_*` by default and `wrapping_*` only where the C code means
+  modular arithmetic or a comment states the bound (see "Lints").
+- **Total slice access (December 16, 2026).** Indexing goes through iterators,
+  `get` with an early exit, or the helpers in `src/ix.rs`. Divisions and
+  shifts by non-constants are checked, long functions were split, argument
+  lists were grouped into small structs, every `debug_assert!` was removed,
+  the 64 KiB stack buffer in `api.rs` became a heap allocation, and the
+  `unreachable!` in `shared/fixed.rs` became a harmless fallback. The two cast
+  helper modules were unified into `src/cast.rs`. Where the old code would
+  have panicked, the encoder now does the nearest harmless thing and keeps
+  going, so a defect would produce a wrong stream instead of a panic.
 - **Visibility.** Every adopted item is `pub(crate)`; the public API is
   `compress`, `Params`, `Mode`, `Error` and the limit constants in `api.rs`.
 - **Size hint.** `Params::size_hint` is accepted and ignored: at quality 10
@@ -190,47 +214,72 @@ contraction choices.
 
 ## Lints
 
-The crate keeps `#![forbid(unsafe_code)]` and replicates the workspace lint
-table in its own `[lints]` (Cargo.toml). Lints the adopted code does not
-pass are relaxed there with a reason. Library sites per relaxed lint
-(December 13, 2026, after the mechanical fixes: 247 digit-grouped literals,
-lifetimes, doc links; recounted after the removals and lint fixes listed
-below):
+The crate keeps `#![forbid(unsafe_code)]` and, since December 16, 2026, takes
+the workspace lint table unchanged (`[lints] workspace = true` in Cargo.toml).
+It relaxes no lint. Until then the adopted code passed only a subset, and the
+rest were relaxed in the crate's own table with a reason. Library sites per
+formerly relaxed lint, counted before the work that removed them:
 
-| Lint | Sites | Reason |
-| --- | ---: | --- |
-| `arithmetic_side_effects` | 775 | port of C integer arithmetic; overflow checks stay on in release |
-| `indexing_slicing` | 445 | port of C array indexing; see the audit for the invariants |
-| `as_conversions` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
-| `cast_possible_truncation` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
-| `inline_always` | 99 | kept from mbrotli (measured there) |
-| `excessive_nesting` | 67 | function structure kept comparable with the C source |
-| `cast_precision_loss` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
-| `cast_sign_loss` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
-| `too_many_arguments` | 19 | C function signatures |
-| `disallowed_macros` | 14 | `debug_assert` 12, `debug_assert_eq` 2 |
-| `too_many_lines` | 11 | C function structure |
-| `cast_possible_wrap` | 0 | enforced since December 13, 2026; library casts go through the audited helpers in `src/cast.rs` and `src/compressor/core/hq/cast.rs` |
-| `cognitive_complexity` | 4 | C function structure |
-| `float_cmp` | 2 | exact comparisons the C source makes |
-| `large_stack_arrays` | 1 | the 64 KiB output buffer in `api.rs` |
-| `unreachable` | 1 | `shared/fixed.rs`, unreachable by construction |
+| Lint | Sites before |
+| --- | ---: |
+| `arithmetic_side_effects` | 778 |
+| `indexing_slicing` | 451 |
+| `inline_always` | 128 |
+| `excessive_nesting` | 67 |
+| `too_many_arguments` | 19 |
+| `disallowed_macros` (`debug_assert`) | 14 |
+| `too_many_lines` | 13 |
+| `cognitive_complexity` | 4 |
+| `float_cmp` | 2 |
+| `large_stack_arrays` | 1 |
+| `unreachable` | 1 |
 
-Now enforced (zero sites, removed from the relaxed list on December 13,
-2026): `disallowed_methods` (was 39; the library reaches those std methods
-only through the checked helpers in `src/checked.rs`, each with a local
-`#[allow]` and its reason), `unused_self` (was 4), `trivially_copy_pass_by_ref`
-(4), `similar_names` (2), `unnecessary_wraps` (2), `needless_pass_by_value`
-(1) and `match_same_arms` (1). Test modules allow `disallowed_methods` with
-the workspace's test reason.
+The cast lints (`as_conversions`, `cast_possible_truncation`,
+`cast_precision_loss`, `cast_sign_loss`, `cast_possible_wrap`) and
+`disallowed_methods` and a few style lints were enforced earlier, on
+December 13, 2026; library casts go through the audited helpers in
+`src/cast.rs`. All of the above are enforced as of December 16, 2026. How:
+
+- Integer arithmetic is `saturating_*` by default, and `wrapping_*` only where
+  the C code means modular arithmetic or a comment states the bound.
+- Indexing goes through iterators, `get` with an early exit, or the helpers in
+  `src/ix.rs`. Division and shifts by non-constants are checked.
+- Long functions were split and argument lists grouped into small structs.
+  Loops that could have stalled on a bad value got guards that always advance.
+- All `debug_assert!` were removed, the stack buffer in `api.rs` is a heap
+  allocation, and the `unreachable!` in `shared/fixed.rs` is a fallback.
+
+Local exceptions that remain in library code, each with a `reason`:
+
+- 14 `#[expect(clippy::inline_always)]` with measured reasons: 3 in
+  `shared/match_len.rs`, 3 in `shared/dictionary/all_matches.rs`, 7 on the
+  zopfli pricing and probe helpers in `compressor/core/hq/zopfli/`, and 1 on
+  the h10 `store_and_find_matches`.
+- 1 `too_many_arguments` on `zopfli_iterate` (grouping its arguments measured
+  2.7% more instructions).
+- 2 `float_cmp`, exact comparisons the C source makes (`hq/cluster.rs` and
+  `hq/block_splitter/assign.rs`).
+- 2 `indexing_slicing` on compile-time constant tables in
+  `compressor/core/cache_probe.rs`.
+- The conversions in `src/cast.rs`, and the `disallowed_methods` allows inside
+  `src/checked.rs` plus one for a `rotate_right(1)` in
+  `shared/bitstream/context_map.rs`.
+
+Verification of the change: output byte-identical to the C encoder on 460
+corpus files at the four default seed configurations (1,840 encodings, 0
+different); the crate's 262 tests pass, including the differential tests; and
+krapfli's own output was identical on 120 comparison runs (60 files at efforts
+1 and 5) against the build from before the change. Not done: no mutation
+testing of this crate, and the `seed_diff` fuzz target was not rerun after the
+change.
 
 Some adopted error and configuration enums keep variants that only removed
 code constructed; they carry `#[allow(dead_code)]` with a reason.
 
-File length: the workspace gate limits source files to 600 lines. Nine adopted
-files are longer (up to 1,147 lines, mostly because of their unit tests), and
-splitting them would make upstream changes harder to compare, so
-`scripts/check.sh` applies a 1,150-line limit to this crate instead.
+File length: the workspace gate limits every source file to 600 lines, and
+this crate has no separate limit. Every file in it is at most 600 lines
+(the 1,150-line limit that applied to nine adopted files was removed on
+December 16, 2026, after they were split into submodules).
 
 ## Performance
 
@@ -249,3 +298,18 @@ dropping SIMD; it was kept because it removes every third-party dependency
 (and with it all `unsafe` outside the standard library) and is still faster
 than the C encoder it replaces. Bringing `fearless_simd` back is mechanical:
 the kernels kept their generic shape.
+
+Cost of the lint work (December 16, 2026; quality 11, window 22, minimum user
+seconds on a quiet machine, before and after):
+
+| Input | Before | After |
+| --- | ---: | ---: |
+| 4 MiB of English text | 2.53 | 2.58 (2.0% slower) |
+| 4 MiB of random bytes | 0.68 | 0.69 |
+| 16 MiB of binary (`silesia/mozilla` prefix) | 12.43 | 12.35 |
+
+Peak memory is unchanged (74 MB and 149 MB). The cause that could be confirmed
+for the text slowdown is that default-on-miss slice reads compile to selects on
+the data path; a second pass did not close the last 2%. Saturating arithmetic
+was tested as the cause and did not account for it (E-012 in
+`docs/development/EXPERIMENTS.md`).
