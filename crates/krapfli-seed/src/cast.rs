@@ -23,7 +23,7 @@
 const _: () = assert!(usize::BITS >= 32 && usize::BITS <= 64);
 
 /// Widens a `u32` to `usize`; lossless because `usize` has at least 32 bits.
-#[inline(always)]
+#[inline]
 pub(crate) const fn u32_to_usize(value: u32) -> usize {
     #[expect(
         clippy::as_conversions,
@@ -34,7 +34,7 @@ pub(crate) const fn u32_to_usize(value: u32) -> usize {
 }
 
 /// Widens a `usize` to `u64`; lossless because `usize` has at most 64 bits.
-#[inline(always)]
+#[inline]
 pub(crate) const fn usize_to_u64(value: usize) -> u64 {
     #[expect(
         clippy::as_conversions,
@@ -87,7 +87,7 @@ widen!(
 );
 
 /// The low 8 bits of `value`; truncation is the intended semantics.
-#[inline(always)]
+#[inline]
 pub(crate) const fn low_u8(value: usize) -> u8 {
     let [low, ..] = usize_to_u64(value & 0xFF).to_le_bytes();
     low
@@ -95,7 +95,7 @@ pub(crate) const fn low_u8(value: usize) -> u8 {
 
 /// The low 16 bits of `value`; truncation is the intended semantics, or the
 /// caller knows the value fits.
-#[inline(always)]
+#[inline]
 pub(crate) const fn low_u16(value: u64) -> u16 {
     #[expect(
         clippy::as_conversions,
@@ -107,7 +107,7 @@ pub(crate) const fn low_u16(value: u64) -> u16 {
 
 /// The low 32 bits of `value`; truncation is the intended semantics, or the
 /// caller knows the value fits.
-#[inline(always)]
+#[inline]
 pub(crate) const fn low_u32(value: u64) -> u32 {
     #[expect(
         clippy::as_conversions,
@@ -118,13 +118,13 @@ pub(crate) const fn low_u32(value: u64) -> u32 {
 }
 
 /// The low 16 bits of a `usize`, as [`low_u16`].
-#[inline(always)]
+#[inline]
 pub(crate) const fn usize_low_u16(value: usize) -> u16 {
     low_u16(usize_to_u64(value))
 }
 
 /// The low 32 bits of a `usize`, as [`low_u32`].
-#[inline(always)]
+#[inline]
 pub(crate) const fn usize_low_u32(value: usize) -> u32 {
     low_u32(usize_to_u64(value))
 }
@@ -132,7 +132,7 @@ pub(crate) const fn usize_low_u32(value: usize) -> u32 {
 /// The low `usize::BITS` bits of a `u64`. Lossless on 64-bit targets; on
 /// 32-bit targets it truncates, which callers rely on only where they mask
 /// the result to a ring-buffer index anyway.
-#[inline(always)]
+#[inline]
 pub(crate) const fn u64_low_usize(value: u64) -> usize {
     #[expect(
         clippy::as_conversions,
@@ -146,7 +146,7 @@ pub(crate) const fn u64_low_usize(value: u64) -> usize {
 /// Converts an `i32` to `usize` exactly as `as` (and C) do: sign-extended,
 /// so a negative value wraps modulo `2^usize::BITS`. Callers either pass a
 /// non-negative index or rely on that wrapping for ring arithmetic.
-#[inline(always)]
+#[inline]
 pub(crate) const fn i32_to_usize(value: i32) -> usize {
     #[expect(
         clippy::as_conversions,
@@ -158,26 +158,26 @@ pub(crate) const fn i32_to_usize(value: i32) -> usize {
 }
 
 /// The bits of an `i32` as a `u32` (C's `(uint32_t)` of a signed value).
-#[inline(always)]
+#[inline]
 pub(crate) const fn i32_bits_u32(value: i32) -> u32 {
     u32::from_le_bytes(value.to_le_bytes())
 }
 
 /// The low 16 bits of a `usize`, reinterpreted as `i16` (C's `(int16_t)`).
-#[inline(always)]
+#[inline]
 pub(crate) const fn usize_low_i16(value: usize) -> i16 {
     i16::from_le_bytes(usize_low_u16(value).to_le_bytes())
 }
 
 /// The low 16 bits of a `u32`, as [`low_u16`].
-#[inline(always)]
+#[inline]
 pub(crate) const fn u32_low_u16(value: u32) -> u16 {
     low_u16(u32_to_u64(value))
 }
 
 /// Converts a `usize` to `f64` with round-to-nearest, exactly as `as` does;
 /// values above 2^53 may round, which matches the C encoder's `(double)`.
-#[inline(always)]
+#[inline]
 pub(crate) const fn usize_to_f64(value: usize) -> f64 {
     #[expect(
         clippy::as_conversions,
@@ -190,7 +190,7 @@ pub(crate) const fn usize_to_f64(value: usize) -> f64 {
 
 /// Converts an `f64` to `u8` with the saturating semantics of `as`: NaN
 /// becomes 0, values are truncated toward zero and clamped to `0..=255`.
-#[inline(always)]
+#[inline]
 pub(crate) const fn f64_to_u8_saturating(value: f64) -> u8 {
     #[expect(
         clippy::as_conversions,

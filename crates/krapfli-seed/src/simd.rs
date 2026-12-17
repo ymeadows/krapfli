@@ -47,7 +47,7 @@ pub(crate) struct Mask<const N: usize> {
 /// Exact for every byte value: bit 7 of `nonzero` is set exactly where a byte
 /// of `a ^ b` is nonzero (the addition cannot carry across bytes), and the
 /// multiply gathers those eight bits into the top byte; it is meant to wrap.
-#[inline(always)]
+#[inline]
 pub(crate) const fn equal_bytes(a: u64, b: u64) -> u64 {
     const HIGH: u64 = 0x8080_8080_8080_8080;
     let diff = a ^ b;
@@ -56,7 +56,7 @@ pub(crate) const fn equal_bytes(a: u64, b: u64) -> u64 {
 }
 
 /// Lane-wise byte equality of two arrays as a bitmask, eight lanes per word.
-#[inline(always)]
+#[inline]
 fn equal_byte_lanes<const N: usize>(a: &[u8; N], b: &[u8; N]) -> u64 {
     // Every byte vector here has a multiple of eight lanes. Words are taken
     // last first so each shift is by a constant (no checked shift amount).
@@ -70,7 +70,7 @@ fn equal_byte_lanes<const N: usize>(a: &[u8; N], b: &[u8; N]) -> u64 {
 impl<const N: usize> Mask<N> {
     /// Lane `i` of the result is lane `i` of `yes` where this mask is set,
     /// else lane `i` of `no`.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn select<V: Lanes<N>>(self, yes: V, no: V) -> V {
         let (yes, no) = (yes.to_array(), no.to_array());
         let mut out = no;
@@ -85,15 +85,19 @@ impl<const N: usize> Mask<N> {
     }
 
     /// Bit `i` is lane `i`.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn to_bitmask(self) -> u64 {
         self.bits
     }
 
     /// Whether any lane is clear.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn any_false(self) -> bool {
-        let full = if N >= 64 { u64::MAX } else { (1u64 << N) - 1 };
+        let full = if N >= 64 {
+            u64::MAX
+        } else {
+            (1u64 << N).wrapping_sub(1)
+        };
         self.bits != full
     }
 }
@@ -101,7 +105,7 @@ impl<const N: usize> Mask<N> {
 impl<const N: usize> BitAnd for Mask<N> {
     type Output = Self;
 
-    #[inline(always)]
+    #[inline]
     fn bitand(self, other: Self) -> Self {
         Self {
             bits: self.bits & other.bits,
@@ -174,6 +178,24 @@ macro_rules! vector {
                 Mask {
                     bits: $eq(&self.lanes, &other.lanes),
                 }
+            }
+
+            /// Lane-wise wrapping addition (the same as `+`).
+            #[inline(always)]
+            pub(crate) fn wrapping_add(mut self, other: Self) -> Self {
+                for (a, &b) in self.lanes.iter_mut().zip(&other.lanes) {
+                    *a = $add(*a, b);
+                }
+                self
+            }
+
+            /// Lane-wise wrapping subtraction (the same as `-`).
+            #[inline(always)]
+            pub(crate) fn wrapping_sub(mut self, other: Self) -> Self {
+                for (a, &b) in self.lanes.iter_mut().zip(&other.lanes) {
+                    *a = $sub(*a, b);
+                }
+                self
             }
 
             /// Lane-wise `<`.
@@ -273,7 +295,7 @@ vector!(
 );
 
 /// Lane-wise `==` as a bitmask, one lane at a time.
-#[inline(always)]
+#[inline]
 fn lanes_equal<T: PartialEq, const N: usize>(a: &[T; N], b: &[T; N]) -> u64 {
     let mut bits = 0u64;
     let mut bit = 1u64;
@@ -287,7 +309,7 @@ fn lanes_equal<T: PartialEq, const N: usize>(a: &[T; N], b: &[T; N]) -> u64 {
 }
 
 impl<S: Copy> BitXorAssign for u8x32<S> {
-    #[inline(always)]
+    #[inline]
     fn bitxor_assign(&mut self, other: Self) {
         for (a, &b) in self.lanes.iter_mut().zip(&other.lanes) {
             *a ^= b;
