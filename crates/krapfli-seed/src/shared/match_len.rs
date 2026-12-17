@@ -8,7 +8,6 @@
 //! already run past [`SCALAR_PREFIX_BYTES`]. The result is the exact same
 //! length in every case, so the emitted bitstream never depends on the level.
 
-use crate::ix;
 use crate::simd::{Simd, u8x16};
 
 /// Bytes compared with scalar 64-bit loads before the SIMD loop is entered.
@@ -139,18 +138,35 @@ pub(crate) fn find_match_length<S: Simd>(
 #[inline(always)]
 pub(crate) fn common_prefix_len(left: &[u8], right: &[u8], limit: usize) -> usize {
     let limit = limit.min(left.len()).min(right.len());
-    let whole_words = limit & !7;
-    let (left_words, left_tail) = ix::head(left, limit)
-        .split_at_checked(whole_words)
-        .unwrap_or_default();
-    let (right_words, right_tail) = ix::head(right, limit)
-        .split_at_checked(whole_words)
-        .unwrap_or_default();
-    let matched = match_len_words(left_words, right_words);
-    if matched < whole_words {
-        return matched;
+    // Both windows are at least `limit` long, so these never miss; the
+    // branch keeps the window lengths known without a fallback select.
+    let (Some(left), Some(right)) = (left.get(..limit), right.get(..limit)) else {
+        return 0;
+    };
+    match_len_words_then_bytes(left, right)
+}
+
+/// Compares two windows of the same length eight bytes at a time, then byte by
+/// byte over the last partial word.
+///
+/// Returns the number of leading equal bytes. The windows come from the same
+/// split points, so their whole-word parts and their tails line up.
+#[inline]
+fn match_len_words_then_bytes(left: &[u8], right: &[u8]) -> usize {
+    let (left_words, left_tail) = left.as_chunks::<8>();
+    let (right_words, right_tail) = right.as_chunks::<8>();
+    let mut matched = 0usize;
+    for (left_word, right_word) in left_words.iter().zip(right_words) {
+        let difference = u64::from_le_bytes(*left_word) ^ u64::from_le_bytes(*right_word);
+        // `matched` counts bytes of `left`, so it stays below `isize::MAX`
+        // and these additions cannot overflow.
+        if difference != 0 {
+            return matched
+                .wrapping_add(crate::cast::u32_to_usize(difference.trailing_zeros()) >> 3);
+        }
+        matched = matched.wrapping_add(8);
     }
-    matched.saturating_add(match_len_bytes(left_tail, right_tail))
+    matched.wrapping_add(match_len_bytes(left_tail, right_tail))
 }
 
 /// Counts the leading equal bytes of two windows of the same length.
@@ -162,49 +178,43 @@ pub(crate) fn common_prefix_len(left: &[u8], right: &[u8], limit: usize) -> usiz
 #[inline(always)]
 fn scan_windows<S: Simd>(simd: S, left_window: &[u8], right_window: &[u8]) -> usize {
     let limit = left_window.len().min(right_window.len());
-    let (left_window, right_window) = (ix::head(left_window, limit), ix::head(right_window, limit));
 
     // Cheap scalar prefix. Most matches the fast qualities find are short, and
-    // entering a vector loop for them costs more than it saves.
+    // entering a vector loop for them costs more than it saves. The splits
+    // below cannot miss (`prefix` is at most `limit`); taking them as branches
+    // rather than as fallback slices keeps every length on this path known,
+    // which measured about 2% faster at quality 11 (target/work/t4).
     let prefix = limit.min(SCALAR_PREFIX_BYTES) & !7;
-    let mut matched = match_len_words(
-        ix::head(left_window, prefix),
-        ix::head(right_window, prefix),
-    );
+    let (Some((left_prefix, left_rest)), Some((right_prefix, right_rest))) = (
+        left_window.split_at_checked(prefix),
+        right_window.split_at_checked(prefix),
+    ) else {
+        return 0;
+    };
+    let matched = match_len_words(left_prefix, right_prefix);
     if matched < prefix {
         return matched;
     }
 
     // Native-width vectors over the bulk of a long match.
     let stride = native_vector_stride::<S>();
-    let remaining = limit.saturating_sub(matched);
+    let remaining = limit.saturating_sub(prefix);
     let whole_vectors = remaining.saturating_sub(remaining.checked_rem(stride).unwrap_or(0));
-    let vectored = match_len_native_vectors(
-        simd,
-        ix::tail(left_window, matched),
-        ix::tail(right_window, matched),
-    );
-    matched = matched.saturating_add(vectored);
+    let vectored = match_len_native_vectors(simd, left_rest, right_rest);
+    // `prefix + vectored` is at most `limit`, a slice length.
+    let matched = prefix.wrapping_add(vectored);
     if vectored < whole_vectors {
         return matched;
     }
 
     // Whole-word and single-byte tails.
-    let whole_words = limit.saturating_sub(matched) & !7;
-    let words_end = matched.saturating_add(whole_words);
-    let tail = match_len_words(
-        ix::sub(left_window, matched..words_end),
-        ix::sub(right_window, matched..words_end),
-    );
-    matched = matched.saturating_add(tail);
-    if tail < whole_words {
+    let (Some(left_tail), Some(right_tail)) =
+        (left_rest.get(vectored..), right_rest.get(vectored..))
+    else {
         return matched;
-    }
-
-    matched.saturating_add(match_len_bytes(
-        ix::tail(left_window, matched),
-        ix::tail(right_window, matched),
-    ))
+    };
+    // Bounded by `limit` as above.
+    matched.wrapping_add(match_len_words_then_bytes(left_tail, right_tail))
 }
 
 #[cfg(test)]
