@@ -10,9 +10,9 @@
 use super::tables::LOG2_TABLE;
 
 /// Returns `floor(log2(value))` for a non-zero `value`.
-#[inline(always)]
+#[inline]
 pub(crate) const fn log2_floor_non_zero(value: usize) -> u32 {
-    (usize::BITS - 1) - value.leading_zeros()
+    (usize::BITS - 1).saturating_sub(value.leading_zeros())
 }
 
 /// Reference logarithm with `log2(0) == 0` (`FastLog2`).
