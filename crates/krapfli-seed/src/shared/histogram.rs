@@ -14,6 +14,7 @@ use super::constants::{NUM_COMMAND_SYMBOLS, NUM_LITERAL_SYMBOLS};
 use super::distance::NUM_HISTOGRAM_DISTANCE_SYMBOLS;
 use super::fast_log::fast_log2;
 use crate::cast::{u32_to_usize, usize_low_u32, usize_to_f64};
+use crate::ix;
 
 /// Occurrence counts over an alphabet of `N` symbols.
 #[derive(Clone, Debug)]
@@ -40,11 +41,11 @@ impl<const N: usize> Histogram<N> {
     }
 
     /// Counts one occurrence of `symbol` (`HistogramAdd`).
-    #[inline(always)]
+    #[inline]
     pub(crate) fn add(&mut self, symbol: usize) {
         if let Some(count) = self.data.get_mut(symbol) {
-            *count += 1;
-            self.total_count += 1;
+            *count = count.saturating_add(1);
+            self.total_count = self.total_count.saturating_add(1);
         }
     }
 
@@ -53,9 +54,9 @@ impl<const N: usize> Histogram<N> {
     /// The cached bit cost is deliberately left alone: the reference recomputes
     /// it at the point of use rather than after every merge.
     pub(crate) fn add_histogram(&mut self, other: &Self) {
-        self.total_count += other.total_count;
+        self.total_count = self.total_count.saturating_add(other.total_count);
         for (mine, &theirs) in self.data.iter_mut().zip(other.data.iter()) {
-            *mine += theirs;
+            *mine = mine.saturating_add(theirs);
         }
     }
 
@@ -65,18 +66,18 @@ impl<const N: usize> Histogram<N> {
     /// [`Histogram::add_histogram`]-ing `right`, in one pass instead of two.
     pub(crate) fn set_sum(&mut self, left: &Self, right: &Self) {
         for ((mine, &left), &right) in self.data.iter_mut().zip(&left.data).zip(&right.data) {
-            *mine = left + right;
+            *mine = left.saturating_add(right);
         }
-        self.total_count = left.total_count + right.total_count;
+        self.total_count = left.total_count.saturating_add(right.total_count);
         self.bit_cost = left.bit_cost;
     }
 
     /// Counts every symbol of `values` (`HistogramAddVector`).
     pub(crate) fn add_vector<T: Copy + Into<usize>>(&mut self, values: &[T]) {
-        self.total_count += values.len();
+        self.total_count = self.total_count.saturating_add(values.len());
         for &value in values {
             if let Some(count) = self.data.get_mut(value.into()) {
-                *count += 1;
+                *count = count.saturating_add(1);
             }
         }
     }
@@ -116,12 +117,12 @@ pub(crate) fn bits_entropy(population: &[u32]) -> f64 {
 /// The reference unrolls its loop by two, jumping into the middle for an odd
 /// length; the subtractions still happen one count after another in order,
 /// so a plain loop over the same counts produces the same double.
-#[inline(always)]
+#[inline]
 fn bits_entropy_of(counts: impl Iterator<Item = usize>) -> f64 {
     let mut sum = 0usize;
     let mut retval = 0f64;
     for count in counts {
-        sum += count;
+        sum = sum.saturating_add(count);
         retval -= usize_to_f64(count) * fast_log2(count);
     }
     if sum != 0 {
@@ -155,107 +156,145 @@ pub(crate) fn optimize_huffman_counts_for_rle(
     let mut last = 0usize;
     let mut smallest = 1u32 << 30;
     let length = length.min(counts.len());
-    super::scan::for_each_nonzero_u32(&counts[..length], |i, count| {
-        nonzero_count += 1;
+    super::scan::for_each_nonzero_u32(ix::head(counts, length), |i, count| {
+        nonzero_count = nonzero_count.saturating_add(1);
         last = i;
         smallest = smallest.min(count);
     });
     if nonzero_count < 16 {
         return;
     }
-    let length = last + 1;
     // Cut to the trimmed length once: every index below is then bounded by
-    // the loop conditions, and the run fills are single range writes.
-    let counts = &mut counts[..length];
+    // the slice, and the run fills are single range writes.
+    let counts = ix::head_mut(counts, last.saturating_add(1));
 
-    {
-        let nonzeros = nonzero_count;
-        let smallest_nonzero = smallest;
-        if nonzeros < 5 {
-            // A small histogram is modelled well as it is.
-            return;
-        }
-        if smallest_nonzero < 4 {
-            let zeros = length - nonzeros;
-            if zeros < 6 {
-                for i in 1..length - 1 {
-                    if counts[i - 1] != 0 && counts[i] == 0 && counts[i + 1] != 0 {
-                        counts[i] = 1;
-                    }
-                }
-            }
-        }
-        if nonzeros < 28 {
-            return;
-        }
+    if smallest < 4 && counts.len().saturating_sub(nonzero_count) < 6 {
+        fill_isolated_zeros(counts);
+    }
+    if nonzero_count < 28 {
+        return;
     }
 
     // Mark the runs that already code well, so they are not broken up.
-    let good_for_rle = &mut good_for_rle[..length];
-    good_for_rle.fill(0);
-    {
-        let mut i = 0usize;
-        while i < length {
-            let symbol = counts[i];
-            let end = super::scan::run_end_u32(counts, i);
-            let step = end - i;
-            if (symbol == 0 && step >= 5) || (symbol != 0 && step >= 7) {
-                good_for_rle[i..end].fill(1);
-            }
-            i = end;
-        }
-    }
+    let good_for_rle = ix::head_mut(good_for_rle, counts.len());
+    mark_good_runs(counts, good_for_rle);
+    collapse_runs(counts, good_for_rle);
+}
 
-    // Collapse the remaining runs. The arithmetic is 24.8 fixed point.
+/// Turns every zero between two non-zero counts into a one.
+#[inline]
+fn fill_isolated_zeros(counts: &mut [u32]) {
+    let inner_end = counts.len().saturating_sub(1);
+    let mut previous_nonzero = counts.first().is_some_and(|&count| count != 0);
+    for i in 1..inner_end {
+        let next_nonzero = ix::at(counts, i.saturating_add(1)) != 0;
+        let Some(slot) = counts.get_mut(i) else {
+            break;
+        };
+        if previous_nonzero && *slot == 0 && next_nonzero {
+            *slot = 1;
+        }
+        previous_nonzero = *slot != 0;
+    }
+}
+
+/// Sets `good_for_rle` to one over every run of `counts` that already codes
+/// well as a run-length code, and to zero elsewhere.
+#[inline]
+fn mark_good_runs(counts: &[u32], good_for_rle: &mut [u8]) {
+    good_for_rle.fill(0);
+    let mut i = 0usize;
+    while let Some(&symbol) = counts.get(i) {
+        let end = super::scan::run_end_u32(counts, i).max(i.saturating_add(1));
+        let step = end.saturating_sub(i);
+        if (symbol == 0 && step >= 5) || (symbol != 0 && step >= 7) {
+            ix::sub_mut(good_for_rle, i..end).fill(1);
+        }
+        i = end;
+    }
+}
+
+/// The 24.8 fixed-point limit a new stride starting at `i` is compared to.
+#[inline]
+fn stride_start_limit(counts: &[u32], i: usize) -> usize {
+    let scaled = |offset: usize| u32_to_usize(ix::at(counts, i.saturating_add(offset)));
+    if i.saturating_add(2) < counts.len() {
+        (scaled(0)
+            .saturating_add(scaled(1))
+            .saturating_add(scaled(2))
+            .saturating_mul(256)
+            / 3)
+        .saturating_add(420)
+    } else if i < counts.len() {
+        scaled(0).saturating_mul(256)
+    } else {
+        0
+    }
+}
+
+/// Whether position `i` ends the stride being collapsed.
+#[inline]
+fn ends_stride(good_for_rle: &[u8], length: usize, i: usize, count_i: usize, limit: usize) -> bool {
+    i == length
+        || ix::at(good_for_rle, i) != 0
+        || i
+            .checked_sub(1)
+            .is_some_and(|previous| ix::at(good_for_rle, previous) != 0)
+        // The reference computes this in modular `size_t` arithmetic.
+        || count_i
+            .wrapping_mul(256)
+            .wrapping_sub(limit)
+            .wrapping_add(STREAK_LIMIT)
+            >= 2 * STREAK_LIMIT
+}
+
+/// Overwrites a stride whose counts add up to `sum` with their rounded mean.
+#[inline]
+fn fill_stride(stride: &mut [u32], sum: usize) {
+    // A run of zeros must not be promoted to ones; any other run keeps at
+    // least a count of one.
+    let count = if sum == 0 {
+        0
+    } else {
+        sum.saturating_add(stride.len() / 2)
+            .checked_div(stride.len())
+            .unwrap_or(0)
+            .max(1)
+    };
+    // The rounded mean of u32 counts, so it fits u32.
+    stride.fill(usize_low_u32(count));
+}
+
+/// Replaces each stride of nearly equal counts that is not already a good run
+/// with its rounded mean. The arithmetic is 24.8 fixed point.
+#[inline]
+fn collapse_runs(counts: &mut [u32], good_for_rle: &[u8]) {
+    let length = counts.len();
     let mut stride = 0usize;
-    let mut limit =
-        256 * (u32_to_usize(counts[0]) + u32_to_usize(counts[1]) + u32_to_usize(counts[2])) / 3
-            + 420;
+    let mut limit = stride_start_limit(counts, 0);
     let mut sum = 0usize;
     for i in 0..=length {
-        let count_i = u32_to_usize(counts.get(i).copied().unwrap_or(0));
-        if i == length
-            || good_for_rle[i] != 0
-            || (i != 0 && good_for_rle[i - 1] != 0)
-            || (256 * count_i)
-                .wrapping_sub(limit)
-                .wrapping_add(STREAK_LIMIT)
-                >= 2 * STREAK_LIMIT
-        {
+        let count_i = u32_to_usize(ix::at(counts, i));
+        if ends_stride(good_for_rle, length, i, count_i, limit) {
             if stride >= 4 || (stride >= 3 && sum == 0) {
-                let mut count = (sum + stride / 2) / stride;
-                if count == 0 {
-                    count = 1;
-                }
-                if sum == 0 {
-                    // A run of zeros must not be promoted to ones.
-                    count = 0;
-                }
-                // The rounded mean of u32 counts, so it fits u32.
-                counts[i - stride..i].fill(usize_low_u32(count));
+                fill_stride(ix::sub_mut(counts, i.saturating_sub(stride)..i), sum);
             }
             stride = 0;
             sum = 0;
-            limit = if i + 2 < length {
-                256 * (u32_to_usize(counts[i])
-                    + u32_to_usize(counts[i + 1])
-                    + u32_to_usize(counts[i + 2]))
-                    / 3
-                    + 420
-            } else if i < length {
-                256 * u32_to_usize(counts[i])
-            } else {
-                0
-            };
+            limit = stride_start_limit(counts, i);
         }
-        stride += 1;
+        stride = stride.saturating_add(1);
         if i != length {
-            sum += count_i;
+            sum = sum.saturating_add(count_i);
             if stride >= 4 {
-                limit = (256 * sum + stride / 2) / stride;
+                limit = sum
+                    .saturating_mul(256)
+                    .saturating_add(stride / 2)
+                    .checked_div(stride)
+                    .unwrap_or(0);
             }
             if stride == 4 {
-                limit += 120;
+                limit = limit.saturating_add(120);
             }
         }
     }
