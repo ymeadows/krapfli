@@ -22,10 +22,11 @@ use super::cast::{
     u32_low_bits, u32_low_bits_of_u64, u64_from_usize, usize_from_u32, usize_low_bits_of_u64,
 };
 use super::h10::BinaryTreeMatcher;
+use super::literal_cost::RingSpan;
 use super::metablock::{MetaBlockBuilder, MetaBlockInput};
 use super::params::{HqParams, HqQuality};
 use super::zopfli::{
-    ZopfliState, ZopfliWorkspace, create_hq_zopfli_backward_references,
+    ZopfliBlock, ZopfliOutput, ZopfliState, ZopfliWorkspace, create_hq_zopfli_backward_references,
     create_zopfli_backward_references,
 };
 use crate::compressor::core::rfc9841::context::SharedContextInner;
@@ -220,15 +221,23 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             commands,
             ..
         } = self;
-        let data = ringbuffer.buffer();
-        let mask = ringbuffer.mask();
-        let (bytes, position) = (usize_from_u32(span.bytes), usize_from_u32(span.position));
+        let block = ZopfliBlock {
+            span: RingSpan {
+                data: ringbuffer.buffer(),
+                pos: usize_from_u32(span.position),
+                mask: ringbuffer.mask(),
+                len: usize_from_u32(span.bytes),
+            },
+            params,
+            attached,
+        };
+        let out = ZopfliOutput {
+            state: references,
+            commands,
+        };
         macro_rules! search {
             ($search:ident, $simd:ident, $prefix:literal) => {
-                $search::<_, $prefix, INDEPENDENT>(
-                    $simd, bytes, position, data, mask, params, attached, matcher, workspace,
-                    references, commands,
-                )
+                $search::<_, $prefix, INDEPENDENT>($simd, block, matcher, workspace, out)
             };
         }
         // krapfli-seed attaches no dictionary (`SharedContextInner` has no
