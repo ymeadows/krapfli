@@ -7,6 +7,7 @@ use super::driver::Encoder;
 use super::rfc9841::context::SharedContextInner;
 use crate::compressor::session::{EncoderStatus, Operation, Progress};
 use crate::compressor::{BrotliCompressError, BrotliResult};
+use crate::ix;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(super) enum Phase {
@@ -49,15 +50,14 @@ impl<'a> Output<'a> {
     pub(super) fn append(&mut self, bytes: &[u8]) -> usize {
         let count = match &mut self.destination {
             Destination::Slice(output) => {
-                let count = bytes.len().min(output.len() - self.produced);
-                crate::checked::copy(
-                    &mut output[self.produced..self.produced + count],
-                    &bytes[..count],
-                );
+                let room = ix::tail_mut(output, self.produced);
+                let count = bytes.len().min(room.len());
+                // Copies the common prefix, which is `count` bytes.
+                crate::checked::copy(room, bytes);
                 count
             }
         };
-        self.produced += count;
+        self.produced = self.produced.saturating_add(count);
         count
     }
 }
@@ -75,7 +75,8 @@ pub(super) struct Buffers<'a> {
 
 impl Buffers<'_> {
     fn drain(&mut self, output: &mut Output<'_>) -> bool {
-        *self.served += output.append(&self.pending[*self.served..*self.pending_end]);
+        let ready = ix::sub(self.pending, *self.served..*self.pending_end);
+        *self.served = self.served.saturating_add(output.append(ready));
         if *self.served < *self.pending_end {
             return false;
         }
@@ -108,10 +109,13 @@ impl Delivery<'_, '_> {
             if !self.allow_pending {
                 return Err(BrotliCompressError::OutputTooSmall);
             }
-            let suffix = &bytes[direct..];
+            let suffix = ix::tail(bytes, direct);
             let initialized = self.pending.len().min(suffix.len());
-            crate::checked::copy(&mut self.pending[..initialized], &suffix[..initialized]);
-            self.pending.extend_from_slice(&suffix[initialized..]);
+            let (reused, appended) = suffix
+                .split_at_checked(initialized)
+                .unwrap_or((suffix, &[]));
+            crate::checked::copy(ix::head_mut(self.pending, initialized), reused);
+            self.pending.extend_from_slice(appended);
             *self.pending_end = suffix.len();
             *self.served = 0;
         }
@@ -145,14 +149,14 @@ impl StreamState {
     /// decides which case applies and sets `eager` to match.
     pub(super) fn process(
         &mut self,
-        encoder: &mut Encoder,
-        attached: Option<&SharedContextInner>,
+        coder: Coder<'_>,
         mut buffers: Buffers<'_>,
-        input: &[u8],
+        call: Call<'_>,
         mut output: Output<'_>,
-        operation: Operation,
     ) -> BrotliResult<Progress> {
-        let mut consumed = 0;
+        let Coder { encoder, attached } = coder;
+        let Call { input, operation } = call;
+        let mut consumed = 0usize;
         let status = loop {
             if !buffers.drain(&mut output) {
                 break EncoderStatus::NeedsOutput;
@@ -160,18 +164,16 @@ impl StreamState {
             if self.phase == Phase::Finished {
                 break EncoderStatus::Finished;
             }
+            let rest = ix::tail(input, consumed);
             let limit = self.block_limit();
-            let take = (limit - buffers.staging.len()).min(input.len() - consumed);
-            let at_end = consumed + take == input.len();
-            let fills_block = buffers.staging.len() + take == limit;
+            let take = limit.saturating_sub(buffers.staging.len()).min(rest.len());
+            let chunk = ix::head(rest, take);
+            let at_end = take == rest.len();
+            let fills_block = buffers.staging.len().saturating_add(take) == limit;
             if at_end && operation == Operation::Process && !(self.eager && fills_block) {
-                buffers
-                    .staging
-                    .extend_from_slice(&input[consumed..consumed + take]);
-                consumed += take;
-                if take != 0 {
-                    self.phase = Phase::Open;
-                }
+                buffers.staging.extend_from_slice(chunk);
+                consumed = consumed.saturating_add(take);
+                self.note_staged(take);
                 break EncoderStatus::NeedsInput;
             }
             let block_operation = if at_end {
@@ -182,11 +184,9 @@ impl StreamState {
             let block = if buffers.staging.is_empty() {
                 // The whole input is borrowed on one-shot calls. Streaming also
                 // borrows complete blocks rather than copying them through staging.
-                &input[consumed..consumed + take]
+                chunk
             } else {
-                buffers
-                    .staging
-                    .extend_from_slice(&input[consumed..consumed + take]);
+                buffers.staging.extend_from_slice(chunk);
                 buffers.staging.as_slice()
             };
             let outcome = Delivery {
@@ -201,7 +201,7 @@ impl StreamState {
                 self.phase = Phase::Failed;
                 return Err(error);
             }
-            consumed += take;
+            consumed = consumed.saturating_add(take);
             buffers.staging.clear();
             self.phase = if block_operation == Operation::Finish {
                 Phase::Finished
@@ -215,6 +215,27 @@ impl StreamState {
             status,
         })
     }
+
+    /// Reopens the stream after `take` bytes were staged, if any were.
+    #[inline]
+    const fn note_staged(&mut self, take: usize) {
+        if take != 0 {
+            self.phase = Phase::Open;
+        }
+    }
+}
+
+/// The encoder a call runs and the shared dictionary attached to it.
+pub(super) struct Coder<'a> {
+    pub(super) encoder: &'a mut Encoder,
+    pub(super) attached: Option<&'a SharedContextInner>,
+}
+
+/// The input of one call and what the call asks for.
+#[derive(Clone, Copy)]
+pub(super) struct Call<'a> {
+    pub(super) input: &'a [u8],
+    pub(super) operation: Operation,
 }
 
 #[cfg(test)]
