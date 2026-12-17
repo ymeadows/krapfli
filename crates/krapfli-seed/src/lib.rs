@@ -5,7 +5,7 @@
 //! encoder); see `PROVENANCE.md`.
 #![forbid(unsafe_code)]
 // Library code reaches integer and float conversions only through the audited helpers in
-// `cast.rs` and `compressor/core/hq/cast.rs`. Test modules keep plain casts.
+// `cast.rs`. Test modules keep plain casts.
 #![cfg_attr(
     test,
     allow(
