@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use crate::simd::Simd;
 
 use super::ZopfliWorkspace;
-use crate::compressor::core::hq::cast::u32_low_bits;
+use crate::cast::usize_low_u32;
 use crate::compressor::core::hq::h10::{
     BackwardMatch, BinaryTreeMatcher, FindLimits, HASH_TYPE_LENGTH, MatchQuery, STORE_LOOKAHEAD,
 };
@@ -125,7 +125,7 @@ pub(super) fn collect_all_matches<S: Simd, const INDEPENDENT: bool>(
         let cur_match_pos = arena.len();
         search.find::<S, INDEPENDENT>(simd, matcher, i, arena);
         let found = arena.len().saturating_sub(cur_match_pos);
-        num_matches.push(u32_low_bits(found));
+        num_matches.push(usize_low_u32(found));
 
         if found > 0
             && let Some(&longest) = arena.last()

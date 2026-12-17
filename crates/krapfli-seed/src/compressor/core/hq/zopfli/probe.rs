@@ -2,9 +2,7 @@
 //! How the short distance codes probe the distance cache, and the record of
 //! one position's probes.
 
-use crate::compressor::core::hq::cast::{
-    u8_low_bits, u32_low_bits, usize_from_i32_bits, usize_from_u32,
-};
+use crate::cast::{i32_to_usize, low_u8, u32_to_usize, usize_low_u32};
 use crate::ix::at;
 use crate::shared::distance::NUM_DISTANCE_SHORT_CODES;
 /// One short distance code's probe of the distance cache.
@@ -28,7 +26,7 @@ impl CacheProbe {
         let base = at(cache, usize::from(self.slot) & 3);
         // A sum past `i32::MAX` wraps negative, which the callers' range test
         // rejects like any other invalid distance.
-        usize_from_i32_bits(base.wrapping_add(i32::from(self.offset)))
+        i32_to_usize(base.wrapping_add(i32::from(self.offset)))
     }
 }
 
@@ -39,7 +37,7 @@ impl CacheProbe {
 /// The first four codes are the cached distances themselves, the next six are
 /// the freshest one nudged by up to three either way, and the last six do the
 /// same to the second freshest.
-pub(super) const CACHE_PROBES: [CacheProbe; usize_from_u32(NUM_DISTANCE_SHORT_CODES)] = [
+pub(super) const CACHE_PROBES: [CacheProbe; u32_to_usize(NUM_DISTANCE_SHORT_CODES)] = [
     CacheProbe { slot: 0, offset: 0 },
     CacheProbe { slot: 1, offset: 0 },
     CacheProbe { slot: 2, offset: 0 },
@@ -77,7 +75,7 @@ pub(super) const CACHE_PROBES: [CacheProbe; usize_from_u32(NUM_DISTANCE_SHORT_CO
 ];
 
 /// Hits [`ProbeMemo`] holds: one per short code for each of eight starts.
-pub(super) const MEMO_HITS: usize = 8 * usize_from_u32(NUM_DISTANCE_SHORT_CODES);
+pub(super) const MEMO_HITS: usize = 8 * u32_to_usize(NUM_DISTANCE_SHORT_CODES);
 
 /// Probe results of the distance caches already tried at one position.
 ///
@@ -104,7 +102,7 @@ impl ProbeMemo {
         let end = usize::from(at(&self.ends, slot));
         if let Some(hit) = self.hits.get_mut(end) {
             // Exact: code is below 16 and both lengths came from u32 values.
-            *hit = (u8_low_bits(code), u32_low_bits(best_len), u32_low_bits(len));
+            *hit = (low_u8(code), usize_low_u32(best_len), usize_low_u32(len));
             if let Some(end) = self.ends.get_mut(slot) {
                 *end = end.saturating_add(1);
             }

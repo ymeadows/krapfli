@@ -5,9 +5,7 @@
 use alloc::vec::Vec;
 
 use super::ZopfliState;
-use crate::compressor::core::hq::cast::{
-    i32_from_u32_bits, i32_low_bits, u32_low_bits, usize_from_u32,
-};
+use crate::cast::{u32_bits_i32, u32_to_usize, usize_low_i32, usize_low_u32};
 use crate::compressor::core::hq::cost::ZopfliCostModel;
 use crate::compressor::core::hq::nodes::{PosData, StartPosQueue, ZopfliNode};
 use crate::compressor::core::hq::params::HqParams;
@@ -62,16 +60,16 @@ pub(super) fn compute_distance_shortcut(
     let Some(node) = nodes.get(pos) else {
         return 0;
     };
-    let c_len = usize_from_u32(node.copy_length());
-    let i_len = usize_from_u32(node.insert_length());
-    let dist = usize_from_u32(node.copy_distance());
+    let c_len = u32_to_usize(node.copy_length());
+    let i_len = u32_to_usize(node.insert_length());
+    let dist = u32_to_usize(node.copy_distance());
     if pos == 0 {
         0
     } else if dist.saturating_add(c_len) <= block_start.saturating_add(pos).saturating_add(gap)
         && dist <= max_backward_limit.saturating_add(gap)
         && node.distance_code() > 0
     {
-        u32_low_bits(pos)
+        usize_low_u32(pos)
     } else {
         // The command that arrives here starts `c_len + i_len` bytes back.
         let start = pos.saturating_sub(c_len).saturating_sub(i_len);
@@ -93,7 +91,7 @@ pub(super) fn compute_distance_cache(
     let mut filled = 0usize;
     let mut p = nodes
         .get(pos)
-        .map_or(0, |node| usize_from_u32(node.shortcut()));
+        .map_or(0, |node| u32_to_usize(node.shortcut()));
     for slot in dist_cache.iter_mut() {
         if p == 0 {
             break;
@@ -101,15 +99,15 @@ pub(super) fn compute_distance_cache(
         let Some(node) = nodes.get(p) else {
             break;
         };
-        let i_len = usize_from_u32(node.insert_length());
-        let c_len = usize_from_u32(node.copy_length());
-        *slot = i32_from_u32_bits(node.copy_distance());
+        let i_len = u32_to_usize(node.insert_length());
+        let c_len = u32_to_usize(node.copy_length());
+        *slot = u32_bits_i32(node.copy_distance());
         filled = filled.saturating_add(1);
         // The shortcut invariant guarantees `p >= c_len + i_len >= 2`.
         let start = p.saturating_sub(c_len).saturating_sub(i_len);
         p = nodes
             .get(start)
-            .map_or(0, |node| usize_from_u32(node.shortcut()));
+            .map_or(0, |node| u32_to_usize(node.shortcut()));
     }
     // The fallback reads the saved cache from *its* beginning, not from the
     // slot being filled: whatever the chain could not supply is taken in order
@@ -209,13 +207,13 @@ pub(super) fn compute_shortest_path_from_nodes(
         // A missing node ends the walk at the start.
         let len = nodes
             .get(index)
-            .map_or(index, |node| usize_from_u32(node.command_length()));
+            .map_or(index, |node| u32_to_usize(node.command_length()));
         if len == 0 {
             break;
         }
         index = index.saturating_sub(len);
         if let Some(node) = nodes.get_mut(index) {
-            node.set_next(u32_low_bits(len));
+            node.set_next(usize_low_u32(len));
         }
         num_commands = num_commands.saturating_add(1);
     }
@@ -249,11 +247,11 @@ pub(super) fn create_commands(
     let mut first = true;
 
     while offset != u32::MAX {
-        let Some(next) = nodes.get(pos.saturating_add(usize_from_u32(offset))) else {
+        let Some(next) = nodes.get(pos.saturating_add(u32_to_usize(offset))) else {
             break;
         };
-        let copy_length = usize_from_u32(next.copy_length());
-        let mut insert_length = usize_from_u32(next.insert_length());
+        let copy_length = u32_to_usize(next.copy_length());
+        let mut insert_length = u32_to_usize(next.insert_length());
         pos = pos.saturating_add(insert_length);
         offset = next.next();
         if first {
@@ -262,20 +260,20 @@ pub(super) fn create_commands(
             first = false;
         }
 
-        let distance = usize_from_u32(next.copy_distance());
-        let len_code = usize_from_u32(next.length_code());
+        let distance = u32_to_usize(next.copy_distance());
+        let len_code = u32_to_usize(next.length_code());
         let dictionary_start = block
             .block_start
             .saturating_add(pos)
             .min(max_backward_limit);
         let is_dictionary = distance > dictionary_start.saturating_add(block.gap);
-        let dist_code = usize_from_u32(next.distance_code());
+        let dist_code = u32_to_usize(next.distance_code());
 
         commands.push(Command::new(
             &params.dist,
             insert_length,
             copy_length,
-            i32_low_bits(len_code).saturating_sub(i32_low_bits(copy_length)),
+            usize_low_i32(len_code).saturating_sub(usize_low_i32(copy_length)),
             dist_code,
         ));
 
@@ -283,7 +281,7 @@ pub(super) fn create_commands(
             state.dist_cache[3] = state.dist_cache[2];
             state.dist_cache[2] = state.dist_cache[1];
             state.dist_cache[1] = state.dist_cache[0];
-            state.dist_cache[0] = i32_low_bits(distance);
+            state.dist_cache[0] = usize_low_i32(distance);
         }
 
         state.num_literals = state.num_literals.saturating_add(insert_length);

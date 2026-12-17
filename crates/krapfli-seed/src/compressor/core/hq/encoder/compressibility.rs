@@ -4,7 +4,7 @@
 //! Ports `ShouldCompress` from `c/enc/encode.c` of the pinned reference
 //! (`google/brotli` v1.2.0, commit `028fb5a`).
 
-use super::super::cast::{f64_from_usize, u32_low_bits_of_u64, usize_from_u32};
+use crate::cast::{low_u32, u32_to_usize, usize_to_f64};
 use crate::shared::histogram::{HistogramLiteral, bits_entropy};
 use crate::shared::ringbuffer::Window;
 
@@ -34,18 +34,18 @@ pub(super) fn should_compress(
     if num_commands >= (bytes >> 8).saturating_add(2) {
         return true;
     }
-    if f64_from_usize(num_literals) <= LITERAL_FRACTION * f64_from_usize(bytes) {
+    if usize_to_f64(num_literals) <= LITERAL_FRACTION * usize_to_f64(bytes) {
         return true;
     }
     let mut literal_histo = HistogramLiteral::default();
-    let bit_cost_threshold = f64_from_usize(bytes) * MIN_ENTROPY / f64::from(SAMPLE_RATE);
-    let samples = crate::checked::div_ceil(bytes, usize_from_u32(SAMPLE_RATE));
-    let mut pos = u32_low_bits_of_u64(last_flush_pos);
+    let bit_cost_threshold = usize_to_f64(bytes) * MIN_ENTROPY / f64::from(SAMPLE_RATE);
+    let samples = crate::checked::div_ceil(bytes, u32_to_usize(SAMPLE_RATE));
+    let mut pos = low_u32(last_flush_pos);
     for _ in 0..samples {
         literal_histo.add(usize::from(
             window
                 .data
-                .get(usize_from_u32(pos) & window.mask)
+                .get(u32_to_usize(pos) & window.mask)
                 .copied()
                 .unwrap_or(0),
         ));

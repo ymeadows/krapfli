@@ -19,7 +19,7 @@ use core::ops::Range;
 
 use crate::simd::Simd;
 
-use super::cast::{u32_low_bits, usize_from_u32};
+use crate::cast::{u32_to_usize, usize_low_u32};
 use crate::ix::at;
 use crate::shared::constants::{HASH_MUL32, WINDOW_GAP};
 use crate::shared::dictionary::MAX_STATIC_DICTIONARY_MATCH_LEN;
@@ -84,8 +84,8 @@ impl BackwardMatch {
     #[inline]
     pub(crate) const fn new(distance: usize, length: usize) -> Self {
         Self {
-            distance: u32_low_bits(distance),
-            length_and_code: u32_low_bits(length) << 5,
+            distance: usize_low_u32(distance),
+            length_and_code: usize_low_u32(length) << 5,
         }
     }
 
@@ -103,15 +103,15 @@ impl BackwardMatch {
             length_code
         };
         Self {
-            distance: u32_low_bits(distance),
-            length_and_code: (u32_low_bits(length) << 5) | u32_low_bits(code),
+            distance: usize_low_u32(distance),
+            length_and_code: (usize_low_u32(length) << 5) | usize_low_u32(code),
         }
     }
 
     /// Returns how many bytes this match copies (`BackwardMatchLength`).
     #[inline]
     pub(crate) const fn length(self) -> usize {
-        usize_from_u32(self.length_and_code >> 5)
+        u32_to_usize(self.length_and_code >> 5)
     }
 
     /// Returns the length the decoder reconstructs (`BackwardMatchLengthCode`).
@@ -119,7 +119,7 @@ impl BackwardMatch {
     pub(crate) const fn length_code(self) -> usize {
         let code = self.length_and_code & 31;
         if code != 0 {
-            usize_from_u32(code)
+            u32_to_usize(code)
         } else {
             self.length()
         }
@@ -181,7 +181,7 @@ impl BinaryTreeMatcher {
         let window_mask = (1usize << lgwin).saturating_sub(1);
         Self {
             window_mask,
-            invalid_pos: (0u32).wrapping_sub(u32_low_bits(window_mask)),
+            invalid_pos: (0u32).wrapping_sub(usize_low_u32(window_mask)),
             buckets: Vec::new(),
             forest: Vec::new(),
         }
@@ -194,7 +194,7 @@ impl BinaryTreeMatcher {
             Some(chunk) => u32::from_le_bytes(*chunk),
             None => 0,
         };
-        usize_from_u32(word.wrapping_mul(HASH_MUL32) >> (32 - BUCKET_BITS))
+        u32_to_usize(word.wrapping_mul(HASH_MUL32) >> (32 - BUCKET_BITS))
     }
 
     /// Empties every tree and makes sure the forest can hold the stream
@@ -330,8 +330,7 @@ impl BinaryTreeMatcher {
         let should_reroot_tree = max_length >= MAX_TREE_COMP_LENGTH;
         let key = Self::hash(data, cur_ix_masked);
 
-        let mut prev_ix =
-            usize_from_u32(self.buckets.get(key).copied().unwrap_or(self.invalid_pos));
+        let mut prev_ix = u32_to_usize(self.buckets.get(key).copied().unwrap_or(self.invalid_pos));
         // The rightmost node of the new root's left subtree, and the leftmost
         // node of its right subtree, both updated as the traversal descends.
         let mut node_left = self.left(cur_ix);
@@ -340,7 +339,7 @@ impl BinaryTreeMatcher {
         let mut best_len_right = 0usize;
 
         if should_reroot_tree && let Some(slot) = self.buckets.get_mut(key) {
-            *slot = u32_low_bits(cur_ix);
+            *slot = usize_low_u32(cur_ix);
         }
 
         let mut depth_remaining = MAX_TREE_SEARCH_DEPTH;
@@ -382,14 +381,14 @@ impl BinaryTreeMatcher {
                 // The candidate sorts before the current position, so it and
                 // its left subtree belong to the new root's left subtree.
                 best_len_left = len;
-                self.set_link_if(should_reroot_tree, node_left, u32_low_bits(prev_ix));
+                self.set_link_if(should_reroot_tree, node_left, usize_low_u32(prev_ix));
                 node_left = self.right(prev_ix);
-                prev_ix = usize_from_u32(self.link(node_left));
+                prev_ix = u32_to_usize(self.link(node_left));
             } else {
                 best_len_right = len;
-                self.set_link_if(should_reroot_tree, node_right, u32_low_bits(prev_ix));
+                self.set_link_if(should_reroot_tree, node_right, usize_low_u32(prev_ix));
                 node_right = self.left(prev_ix);
-                prev_ix = usize_from_u32(self.link(node_right));
+                prev_ix = u32_to_usize(self.link(node_right));
             }
             depth_remaining = depth_remaining.saturating_sub(1);
         }
@@ -458,13 +457,13 @@ impl BinaryTreeMatcher {
                 continue;
             }
             let distance = dictionary_distance
-                .saturating_add(usize_from_u32(packed >> 5))
+                .saturating_add(u32_to_usize(packed >> 5))
                 .saturating_add(1);
             if distance <= max_distance {
                 matches.push(BackwardMatch::dictionary(
                     distance,
                     length,
-                    usize_from_u32(packed & 31),
+                    u32_to_usize(packed & 31),
                 ));
             }
         }

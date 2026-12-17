@@ -21,9 +21,9 @@ use alloc::vec::Vec;
 
 use self::assign::{build_block_histograms, find_blocks, remap_block_ids};
 use self::clustering::cluster_blocks;
-use super::cast::{u32_low_bits, usize_from_u32};
 use super::cluster::HistogramPair;
 use super::metablock::MetaBlockInput;
+use crate::cast::{u32_to_usize, usize_low_u32};
 use crate::ix;
 use crate::shared::block_split::BlockSplit;
 use crate::shared::command::Command;
@@ -203,7 +203,7 @@ fn initial_entropy_codes<const N: usize>(
             .checked_div(num_histograms)
             .unwrap_or(0);
         if index != 0 && block_length != 0 {
-            let jitter = usize_from_u32(seed.next())
+            let jitter = u32_to_usize(seed.next())
                 .checked_rem(block_length)
                 .unwrap_or(0);
             pos = pos.saturating_add(jitter);
@@ -239,7 +239,7 @@ fn refine_entropy_codes<const N: usize>(
         let sample = if stride >= length {
             length
         } else {
-            pos = usize_from_u32(seed.next())
+            pos = u32_to_usize(seed.next())
                 .checked_rem(length.saturating_sub(stride).saturating_add(1))
                 .unwrap_or(0);
             stride
@@ -330,7 +330,7 @@ fn split_byte_vector<const N: usize>(
     if length < MIN_LENGTH_FOR_BLOCK_SPLITTING {
         split.num_types = 1;
         split.types.push(0);
-        split.lengths.push(u32_low_bits(length));
+        split.lengths.push(usize_low_u32(length));
         split.num_blocks = split.types.len();
         return;
     }
@@ -415,7 +415,7 @@ impl BlockSplitter {
         let mask = input.mask;
         let mut from_pos = input.pos & mask;
         for command in commands {
-            let insert_len = usize_from_u32(command.insert_len);
+            let insert_len = u32_to_usize(command.insert_len);
             self.literals.extend(
                 (from_pos..from_pos.saturating_add(insert_len))
                     .map(|offset| u16::from(ix::at(input.data, offset & mask))),
@@ -423,7 +423,7 @@ impl BlockSplitter {
             // Ring positions are modular, as in the reference.
             from_pos = from_pos
                 .wrapping_add(insert_len)
-                .wrapping_add(usize_from_u32(command.copy_len()))
+                .wrapping_add(u32_to_usize(command.copy_len()))
                 & mask;
         }
         split_byte_vector(

@@ -11,7 +11,6 @@
 //! order, because the dynamic program compares those numbers.
 
 pub(crate) mod block_splitter;
-pub(crate) mod cast;
 pub(crate) mod cluster;
 pub(crate) mod cost;
 pub(crate) mod encoder;

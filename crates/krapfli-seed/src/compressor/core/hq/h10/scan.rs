@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use crate::simd::{Simd, u8x32};
 
 use super::{BackwardMatch, MatchQuery};
-use crate::compressor::core::hq::cast::{u32_low_bits_of_u64, usize_from_u32};
+use crate::cast::{low_u32, u32_to_usize};
 use crate::shared::match_len::find_match_length;
 
 /// Candidate positions the short scan filters per vector compare.
@@ -92,7 +92,7 @@ pub(super) fn scan_recent_positions<S: Simd>(
             };
             let agree = u8x32::load_array_ref(simd, head).simd_eq(first)
                 & u8x32::load_array_ref(simd, next).simd_eq(second);
-            let mut lanes = u32_low_bits_of_u64(agree.to_bitmask());
+            let mut lanes = low_u32(agree.to_bitmask());
             // Distances past the span occupy the low lanes; drop them.
             let remaining = span.saturating_sub(backward).saturating_add(1);
             if remaining < SHORT_SCAN_LANES {
@@ -100,7 +100,7 @@ pub(super) fn scan_recent_positions<S: Simd>(
             }
             while lanes != 0 && best_len <= 2 {
                 // `lanes` is not zero, so its top set bit is at most `LAST_LANE`.
-                let lane = LAST_LANE.saturating_sub(usize_from_u32(lanes.leading_zeros()));
+                let lane = LAST_LANE.saturating_sub(u32_to_usize(lanes.leading_zeros()));
                 lanes &= !(1u32 << lane);
                 let distance = backward.saturating_add(LAST_LANE.saturating_sub(lane));
                 let candidate = base.saturating_add(lane);

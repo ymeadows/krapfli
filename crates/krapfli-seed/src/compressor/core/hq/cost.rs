@@ -21,9 +21,9 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use super::cast::{f32_from_f64, u16_low_bits, usize_from_u32};
 use super::literal_cost::{LiteralCostArena, RingSpan, bump, estimate_bit_costs_for_literals};
 use super::nodes::INFINITY;
+use crate::cast::{f64_to_f32, u32_to_usize, usize_low_u16};
 use crate::ix::{at, head, head_mut, sub_mut, tail, tail_mut};
 use crate::shared::command::{Command, combine_length_codes, insert_length_code};
 use crate::shared::constants::{NUM_COMMAND_SYMBOLS, NUM_LITERAL_SYMBOLS};
@@ -49,16 +49,16 @@ const COMMAND_PRICE_CACHE_MIN_BYTES: usize = 128;
 fn set_cost(histogram: &[u32], literal_histogram: bool, cost: &mut [f32]) {
     let sum = histogram
         .iter()
-        .map(|&count| usize_from_u32(count))
+        .map(|&count| u32_to_usize(count))
         .fold(0usize, usize::saturating_add);
-    let log2sum = f32_from_f64(fast_log2(sum));
+    let log2sum = f64_to_f32(fast_log2(sum));
 
     let mut missing_symbol_sum = sum;
     if !literal_histogram {
         missing_symbol_sum = missing_symbol_sum
             .saturating_add(histogram.iter().filter(|&&count| count == 0).count());
     }
-    let missing_symbol_cost = f32_from_f64(fast_log2(missing_symbol_sum)) + 2.0;
+    let missing_symbol_cost = f64_to_f32(fast_log2(missing_symbol_sum)) + 2.0;
 
     for (slot, &count) in cost.iter_mut().zip(histogram) {
         if count == 0 {
@@ -67,7 +67,7 @@ fn set_cost(histogram: &[u32], literal_histogram: bool, cost: &mut [f32]) {
         }
         // Shannon bits for this symbol, floored at one: no prefix code can
         // spend less.
-        let bits = log2sum - f32_from_f64(fast_log2(usize_from_u32(count)));
+        let bits = log2sum - f64_to_f32(fast_log2(u32_to_usize(count)));
         *slot = if bits < 1.0 { 1.0 } else { bits };
     }
 }
@@ -158,7 +158,7 @@ impl ZopfliCostModel {
             .take(NUM_COMMAND_SYMBOLS)
             .enumerate()
         {
-            *slot = f32_from_f64(fast_log2(COMMAND_PRIOR_OFFSET.saturating_add(symbol)));
+            *slot = f64_to_f32(fast_log2(COMMAND_PRIOR_OFFSET.saturating_add(symbol)));
         }
         for (symbol, slot) in self
             .cost_dist
@@ -166,9 +166,9 @@ impl ZopfliCostModel {
             .take(self.distance_histogram_size)
             .enumerate()
         {
-            *slot = f32_from_f64(fast_log2(DISTANCE_PRIOR_OFFSET.saturating_add(symbol)));
+            *slot = f64_to_f32(fast_log2(DISTANCE_PRIOR_OFFSET.saturating_add(symbol)));
         }
-        self.min_cost_cmd = f32_from_f64(fast_log2(COMMAND_PRIOR_OFFSET));
+        self.min_cost_cmd = f64_to_f32(fast_log2(COMMAND_PRIOR_OFFSET));
         self.prepare_command_costs(num_bytes);
     }
 
@@ -232,8 +232,8 @@ impl ZopfliCostModel {
 
         let mut pos = pos;
         for command in commands {
-            let inslength = usize_from_u32(command.insert_len);
-            let copylength = usize_from_u32(command.copy_len());
+            let inslength = u32_to_usize(command.insert_len);
+            let copylength = u32_to_usize(command.copy_len());
             let distcode = usize::from(command.distance_code());
             let cmdcode = usize::from(command.cmd_prefix);
 
@@ -300,7 +300,7 @@ impl ZopfliCostModel {
             return half;
         }
         for (copy, slot) in scratch.iter_mut().take(24).enumerate() {
-            *slot = self.command_cost(combine_length_codes(insert, u16_low_bits(copy), use_last));
+            *slot = self.command_cost(combine_length_codes(insert, usize_low_u16(copy), use_last));
         }
         scratch
     }
@@ -369,7 +369,7 @@ fn symbol_cost(cost_cmd: &[f32], cmdcode: u16) -> f32 {
 /// `insert` is below 25 and copy codes below 24, so the narrowing is exact.
 fn fill_command_row(symbols: &[f32], insert: usize, use_last: bool, row: &mut [f32; 32]) {
     for (copy, slot) in row.iter_mut().take(24).enumerate() {
-        let code = combine_length_codes(u16_low_bits(insert), u16_low_bits(copy), use_last);
+        let code = combine_length_codes(usize_low_u16(insert), usize_low_u16(copy), use_last);
         *slot = symbol_cost(symbols, code);
     }
 }
