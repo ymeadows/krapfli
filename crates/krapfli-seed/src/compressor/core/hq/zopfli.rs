@@ -883,8 +883,7 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
                 simd,
                 ringbuffer,
                 ringbuffer_mask,
-                pos + 1,
-                (pos + skip).min(store_end),
+                pos + 1..(pos + skip).min(store_end),
             );
             skip -= 1;
             while skip != 0 {
@@ -1061,8 +1060,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
                     simd,
                     ringbuffer,
                     ringbuffer_mask,
-                    pos + 1,
-                    (pos + match_len).min(store_end),
+                    pos + 1..(pos + match_len).min(store_end),
                 );
                 let stop = (i + 1 + skip).min(num_bytes);
                 workspace.num_matches.resize(stop, 0);
