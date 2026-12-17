@@ -10,11 +10,11 @@ use crate::shared::fast_log::fast_log2;
 use crate::shared::histogram::Histogram;
 use crate::simd::Simd;
 
-use super::super::cast::{f64_from_usize, u64_from_f64, u64_from_usize, usize_from_u32};
 use super::{
     MAX_LITERAL_HISTOGRAMS, NO_HISTOGRAM, PROLOGUE_BASE, PROLOGUE_GROWTH, PROLOGUE_LENGTH,
     SplitArena, StreamParams, padded_histograms,
 };
+use crate::cast::{f64_to_u64, u32_to_usize, usize_to_f64, usize_to_u64};
 
 /// Returns the bit cost of a symbol seen `count` times (`BitCost`).
 ///
@@ -24,7 +24,7 @@ pub(super) fn bit_cost(count: u32) -> f64 {
     if count == 0 {
         -2.0
     } else {
-        fast_log2(usize_from_u32(count))
+        fast_log2(u32_to_usize(count))
     }
 }
 
@@ -71,7 +71,7 @@ pub(super) fn assign_blocks_scalar(input: BlockCosts<'_>) {
         // quickly before the statistics settle.
         if byte_ix < PROLOGUE_LENGTH {
             block_switch_cost *= PROLOGUE_BASE
-                + PROLOGUE_GROWTH * f64_from_usize(byte_ix) / f64_from_usize(PROLOGUE_LENGTH);
+                + PROLOGUE_GROWTH * usize_to_f64(byte_ix) / usize_to_f64(PROLOGUE_LENGTH);
         }
         for (k, slot) in cost.iter_mut().enumerate() {
             *slot -= min_cost;
@@ -144,7 +144,7 @@ impl LaneMinima {
             .zip(&self.ids)
             .map(|(&m, &id)| if m == min_cost { id } else { NO_HISTOGRAM })
             .fold(f64::INFINITY, f64::min);
-        (min_cost, u64_from_f64(best_id))
+        (min_cost, f64_to_u64(best_id))
     }
 }
 
@@ -174,7 +174,7 @@ fn add_tail(cost: &mut [f64], prices: &[f64], first_id: usize, best: &mut (f64, 
         *slot += price;
         if *slot < best.0 {
             best.0 = *slot;
-            best.1 = u64_from_usize(first_id.saturating_add(k));
+            best.1 = usize_to_u64(first_id.saturating_add(k));
         }
     }
 }
@@ -237,7 +237,7 @@ pub(crate) fn assign_blocks<S: Simd>(simd: S, input: BlockCosts<'_>) {
         let mut switch_cost = block_switch_bitcost;
         if byte_ix < PROLOGUE_LENGTH {
             switch_cost *= PROLOGUE_BASE
-                + PROLOGUE_GROWTH * f64_from_usize(byte_ix) / f64_from_usize(PROLOGUE_LENGTH);
+                + PROLOGUE_GROWTH * usize_to_f64(byte_ix) / usize_to_f64(PROLOGUE_LENGTH);
         }
         for (values, signal) in cost_vectors.iter_mut().zip(signal.iter_mut()) {
             *signal |= cap_lanes(values, min_cost, switch_cost);

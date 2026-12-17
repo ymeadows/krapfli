@@ -2,6 +2,42 @@
 //! Unit tests for the parent module.
 
 use super::*;
+
+impl BinaryTreeMatcher {
+    /// [`BinaryTreeMatcher::find_all_matches`] with its fields spelled out,
+    /// as the fixtures below were written.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "test shim over the grouped arguments"
+    )]
+    fn find_all_matches_flat<S: Simd>(
+        &mut self,
+        simd: S,
+        data: &[u8],
+        ring_buffer_mask: usize,
+        cur_ix: usize,
+        max_length: usize,
+        max_backward: usize,
+        dictionary_distance: usize,
+        max_distance: usize,
+        short_scan: usize,
+        matches: &mut Vec<BackwardMatch>,
+    ) -> usize {
+        let query = MatchQuery {
+            data,
+            ring_buffer_mask,
+            cur_ix,
+            max_length,
+            max_backward,
+        };
+        let limits = FindLimits {
+            dictionary_distance,
+            max_distance,
+            short_scan,
+        };
+        self.find_all_matches(simd, query, limits, matches)
+    }
+}
 use crate::simd::{Scalar as Level, dispatch};
 
 /// Drives the matcher over `0..end` the way the encoder does.
@@ -21,7 +57,7 @@ fn walk_with(level: Level, data: &[u8], end: usize, short_scan: usize) -> Vec<Ba
         out.clear();
         // A dictionary distance past every representable one keeps the
         // static dictionary out of these fixtures.
-        dispatch!(level, simd => matcher.find_all_matches(
+        dispatch!(level, simd => matcher.find_all_matches_flat(
             simd,
             data,
             usize::MAX,
@@ -140,7 +176,7 @@ fn an_empty_tree_finds_only_what_the_short_scan_sees() {
     matcher.prepare(false, 0);
     let mut out = Vec::new();
     let level = crate::simd::Scalar;
-    dispatch!(level, simd => matcher.find_all_matches(
+    dispatch!(level, simd => matcher.find_all_matches_flat(
         simd, &data, usize::MAX, 300, data.len() - 300, 300,
         usize::MAX >> 1, 0, 64, &mut out,
     ));
@@ -194,7 +230,7 @@ fn the_longest_match_agrees_with_brute_force() {
     let mut checked = 0usize;
     for position in 0..payload {
         out.clear();
-        dispatch!(level, simd => matcher.find_all_matches(
+        dispatch!(level, simd => matcher.find_all_matches_flat(
             simd, &data, usize::MAX, position, payload - position, position,
             usize::MAX >> 1, 0, 64, &mut out,
         ));
@@ -235,7 +271,7 @@ fn the_short_scan_finds_a_two_byte_repeat_the_tree_cannot() {
     matcher.prepare(false, 0);
     let mut out = Vec::new();
     let level = crate::simd::Scalar;
-    dispatch!(level, simd => matcher.find_all_matches(
+    dispatch!(level, simd => matcher.find_all_matches_flat(
         simd, &data, usize::MAX, 5, data.len() - 5, 5,
         usize::MAX >> 1, 0, 64, &mut out,
     ));
@@ -260,7 +296,7 @@ fn the_short_scan_length_bounds_how_far_back_it_looks() {
         matcher.prepare(false, 0);
         let mut out = Vec::new();
         let level = crate::simd::Scalar;
-        dispatch!(level, simd => matcher.find_all_matches(
+        dispatch!(level, simd => matcher.find_all_matches_flat(
             simd, &data, usize::MAX, cur, data.len() - cur, cur,
             usize::MAX >> 1, 0, scan, &mut out,
         ));
@@ -286,7 +322,7 @@ fn a_range_store_keeps_the_last_positions_dense() {
     // finds it at the right distance.
     let inside = 400 - 10;
     let mut out = Vec::new();
-    dispatch!(level, simd => matcher.find_all_matches(
+    dispatch!(level, simd => matcher.find_all_matches_flat(
         simd, &data, usize::MAX, 400 + inside, data.len() - 400 - inside,
         400 + inside, usize::MAX >> 1, 0, 0, &mut out,
     ));
@@ -298,7 +334,7 @@ fn a_range_store_keeps_the_last_positions_dense() {
     // A position before the tail was skipped, so its repeat is invisible.
     let skipped = 10usize;
     let mut out = Vec::new();
-    dispatch!(level, simd => matcher.find_all_matches(
+    dispatch!(level, simd => matcher.find_all_matches_flat(
         simd, &data, usize::MAX, 400 + skipped, data.len() - 400 - skipped,
         400 + skipped, usize::MAX >> 1, 0, 0, &mut out,
     ));
@@ -327,7 +363,7 @@ fn a_long_range_store_strides_over_its_prefix() {
 
     for (offset, stored) in [(800usize, true), (801, false)] {
         let mut out = Vec::new();
-        dispatch!(level, simd => matcher.find_all_matches(
+        dispatch!(level, simd => matcher.find_all_matches_flat(
             simd, &data, usize::MAX, 2000 + offset, data.len() - 2000 - offset,
             2000 + offset, usize::MAX >> 1, 0, 0, &mut out,
         ));
@@ -366,7 +402,7 @@ fn stitching_stores_the_positions_before_the_boundary() {
     dispatch!(level, simd => early.stitch_to_previous_block(
         simd, 64, MAX_TREE_COMP_LENGTH - 1, Window { data: &data, mask: usize::MAX }));
     let mut out = Vec::new();
-    dispatch!(level, simd => early.find_all_matches(
+    dispatch!(level, simd => early.find_all_matches_flat(
         simd, &data, usize::MAX, 300, data.len() - 300, 300,
         usize::MAX >> 1, 0, 0, &mut out,
     ));
@@ -381,7 +417,7 @@ fn stitching_stores_the_positions_before_the_boundary() {
     let mut out = Vec::new();
     // Position 250 is inside the stitched range, so its repeat at 550 is
     // reachable at distance 300.
-    dispatch!(level, simd => late.find_all_matches(
+    dispatch!(level, simd => late.find_all_matches_flat(
         simd, &data, usize::MAX, 550, data.len() - 550, 550,
         usize::MAX >> 1, 0, 0, &mut out,
     ));

@@ -24,12 +24,12 @@ use self::path::{
 };
 use self::pricing::update_nodes;
 use self::search::{MatchSearch, collect_all_matches};
-use super::cast::usize_from_u32;
 use super::cost::ZopfliCostModel;
 use super::h10::{BackwardMatch, BinaryTreeMatcher, HASH_TYPE_LENGTH};
 use super::literal_cost::RingSpan;
 use super::nodes::{StartPosQueue, ZopfliNode};
 use super::params::HqParams;
+use crate::cast::u32_to_usize;
 use crate::compressor::core::rfc9841::context::SharedContextInner;
 use crate::ix::{at, sub, tail};
 use crate::shared::command::Command;
@@ -44,6 +44,23 @@ pub(crate) use probe::ProbeMemo;
 /// Copy length past which the search strides rather than examining every byte
 /// (`BROTLI_LONG_COPY_QUICK_STEP`).
 const LONG_COPY_QUICK_STEP: usize = 16_384;
+
+/// The block a Zopfli pass runs over and what it runs with.
+#[derive(Clone, Copy)]
+pub(crate) struct ZopfliBlock<'a> {
+    /// The block's bytes: `span.len` of them from `span.pos` in the ring.
+    pub(crate) span: RingSpan<'a>,
+    pub(crate) params: &'a HqParams,
+    /// The attached prefix dictionary, if any.
+    pub(crate) attached: Option<&'a SharedContextInner>,
+}
+
+/// Where a Zopfli pass leaves its result.
+pub(crate) struct ZopfliOutput<'a> {
+    pub(crate) state: &'a mut ZopfliState,
+    /// The commands are appended here.
+    pub(crate) commands: &'a mut Vec<Command>,
+}
 
 /// The mutable encoder state a Zopfli pass consumes and updates.
 pub(crate) struct ZopfliState {
@@ -151,16 +168,7 @@ fn evaluate_covered(
         if i.saturating_add(HASH_TYPE_LENGTH) > ctx.num_bytes {
             break;
         }
-        evaluate_node(
-            ctx.block_start,
-            i,
-            ctx.max_backward_limit,
-            ctx.gap,
-            ctx.starting_dist_cache,
-            dp.model,
-            dp.queue,
-            dp.nodes,
-        );
+        evaluate_node(ctx, ctx.gap, i, dp);
         covered(i);
         remaining = remaining.saturating_sub(1);
     }
@@ -173,7 +181,9 @@ fn evaluate_covered(
 /// arena, so this only prices them.
 #[expect(
     clippy::too_many_arguments,
-    reason = "mirrors ZopfliIterate, whose parameters are all needed"
+    reason = "mirrors ZopfliIterate; measured: taking UpdateContext and DpState from the \
+              caller instead added 2.7% instructions at quality 11 on target/work/r4 \
+              (9.54G to 9.80G)"
 )]
 fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
     simd: S,
@@ -190,7 +200,7 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
     queue: &mut StartPosQueue,
     nodes: &mut [ZopfliNode],
 ) -> usize {
-    let ctx = UpdateContext {
+    let ctx = &UpdateContext {
         num_bytes,
         block_start: position,
         ringbuffer,
@@ -200,26 +210,27 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
         starting_dist_cache,
         gap,
     };
-    let max_zopfli_len = params.max_zopfli_len();
-
-    if let Some(first) = nodes.first_mut() {
-        first.length = 0;
-        first.set_cost(0.0);
-    }
-    queue.clear();
     let mut dp = DpState {
         model,
         queue,
         nodes,
     };
+    let num_bytes = ctx.num_bytes;
+    let max_zopfli_len = ctx.params.max_zopfli_len();
+
+    if let Some(first) = dp.nodes.first_mut() {
+        first.length = 0;
+        first.set_cost(0.0);
+    }
+    dp.queue.clear();
 
     let mut cur_match_pos = 0usize;
     let mut i = 0usize;
     while i.saturating_add(3) < num_bytes {
-        let count = usize_from_u32(at(num_matches, i));
+        let count = u32_to_usize(at(num_matches, i));
         let matches = sub(arena, cur_match_pos..cur_match_pos.saturating_add(count));
         let mut skip =
-            update_nodes::<_, ENABLE_PREFIX, INDEPENDENT, true>(simd, &ctx, i, matches, &mut dp);
+            update_nodes::<_, ENABLE_PREFIX, INDEPENDENT, true>(simd, ctx, i, matches, &mut dp);
         if skip < LONG_COPY_QUICK_STEP {
             skip = 0;
         }
@@ -230,8 +241,8 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
             skip = skip.max(only.length());
         }
         // The positions a long copy covers are only evaluated, not expanded.
-        i = evaluate_covered(&ctx, &mut dp, i, skip, |covered| {
-            cur_match_pos = cur_match_pos.saturating_add(usize_from_u32(at(num_matches, covered)));
+        i = evaluate_covered(ctx, &mut dp, i, skip, |covered| {
+            cur_match_pos = cur_match_pos.saturating_add(u32_to_usize(at(num_matches, covered)));
         });
         i = i.saturating_add(1);
     }
@@ -240,22 +251,20 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
 
 /// Quality ten's inner loop: one tree query per position, priced immediately
 /// and then thrown away.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors BrotliZopfliComputeShortestPath, whose parameters are all needed"
-)]
 fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
     simd: S,
-    num_bytes: usize,
-    position: usize,
-    ringbuffer: &[u8],
-    ringbuffer_mask: usize,
-    params: &HqParams,
-    attached: Option<&SharedContextInner>,
+    block: ZopfliBlock<'_>,
     starting_dist_cache: &[i32; 4],
     matcher: &mut BinaryTreeMatcher,
     workspace: &mut ZopfliWorkspace,
 ) -> usize {
+    let (params, attached) = (block.params, block.attached);
+    let RingSpan {
+        data: ringbuffer,
+        pos: position,
+        mask: ringbuffer_mask,
+        len: num_bytes,
+    } = block.span;
     let max_backward_limit = params.max_backward_limit();
     let max_zopfli_len = params.max_zopfli_len();
     // Without `ENABLE_PREFIX` the attachment is a compile-time `None`, so
@@ -269,11 +278,10 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
         num_bytes,
         max_backward_limit,
         gap,
-        max_distance: usize_from_u32(params.dist.max_distance),
+        max_distance: u32_to_usize(params.dist.max_distance),
         short_scan: params.short_scan(),
         attached,
     };
-
     let ZopfliWorkspace {
         nodes,
         queue,
@@ -340,41 +348,38 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
 /// Turns `num_bytes` of input at `position` into quality ten's commands.
 ///
 /// Mirrors `BrotliCreateZopfliBackwardReferences`: one cost model, one pass.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors BrotliCreateZopfliBackwardReferences, whose parameters are all needed"
-)]
 pub(crate) fn create_zopfli_backward_references<
     S: Simd,
     const ENABLE_PREFIX: bool,
     const INDEPENDENT: bool,
 >(
     simd: S,
-    num_bytes: usize,
-    position: usize,
-    ringbuffer: &[u8],
-    ringbuffer_mask: usize,
-    params: &HqParams,
-    attached: Option<&SharedContextInner>,
+    block: ZopfliBlock<'_>,
     matcher: &mut BinaryTreeMatcher,
     workspace: &mut ZopfliWorkspace,
-    state: &mut ZopfliState,
-    commands: &mut Vec<Command>,
+    out: ZopfliOutput<'_>,
 ) {
-    workspace.prepare(num_bytes, usize_from_u32(params.dist.alphabet_size_limit));
+    let ZopfliBlock {
+        span:
+            RingSpan {
+                pos: position,
+                len: num_bytes,
+                ..
+            },
+        params,
+        attached,
+    } = block;
+    let ZopfliOutput { state, commands } = out;
+    workspace.prepare(num_bytes, u32_to_usize(params.dist.alphabet_size_limit));
     let starting_dist_cache = state.dist_cache;
     // Without `ENABLE_PREFIX` the attachment is a compile-time `None`, so
     // every prefix test below folds away and `gap` is a constant zero.
     let attached = if ENABLE_PREFIX { attached } else { None };
     let gap = attached.map_or(0, SharedContextInner::total_size);
+    let block = ZopfliBlock { attached, ..block };
     zopfli_compute_shortest_path::<_, ENABLE_PREFIX, INDEPENDENT>(
         simd,
-        num_bytes,
-        position,
-        ringbuffer,
-        ringbuffer_mask,
-        params,
-        attached,
+        block,
         &starting_dist_cache,
         matcher,
         workspace,
@@ -395,28 +400,30 @@ pub(crate) fn create_zopfli_backward_references<
 /// whole dynamic program runs twice, the second time priced by the commands
 /// the first produced, which is a far better model than the literal-cost
 /// estimate it started from.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors BrotliCreateHqZopfliBackwardReferences, whose parameters are all needed"
-)]
 pub(crate) fn create_hq_zopfli_backward_references<
     S: Simd,
     const ENABLE_PREFIX: bool,
     const INDEPENDENT: bool,
 >(
     simd: S,
-    num_bytes: usize,
-    position: usize,
-    ringbuffer: &[u8],
-    ringbuffer_mask: usize,
-    params: &HqParams,
-    attached: Option<&SharedContextInner>,
+    block: ZopfliBlock<'_>,
     matcher: &mut BinaryTreeMatcher,
     workspace: &mut ZopfliWorkspace,
-    state: &mut ZopfliState,
-    commands: &mut Vec<Command>,
+    out: ZopfliOutput<'_>,
 ) {
-    let alphabet_size = usize_from_u32(params.dist.alphabet_size_limit);
+    let ZopfliBlock {
+        span,
+        params,
+        attached,
+    } = block;
+    let RingSpan {
+        data: ringbuffer,
+        pos: position,
+        mask: ringbuffer_mask,
+        len: num_bytes,
+    } = span;
+    let ZopfliOutput { state, commands } = out;
+    let alphabet_size = u32_to_usize(params.dist.alphabet_size_limit);
     workspace.prepare(num_bytes, alphabet_size);
     // Without `ENABLE_PREFIX` the attachment is a compile-time `None`, so
     // every prefix test below folds away and `gap` is a constant zero.
@@ -429,7 +436,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
         num_bytes,
         max_backward_limit: params.max_backward_limit(),
         gap,
-        max_distance: usize_from_u32(params.dist.max_distance),
+        max_distance: u32_to_usize(params.dist.max_distance),
         short_scan: params.short_scan(),
         attached,
     };
@@ -454,12 +461,6 @@ pub(crate) fn create_hq_zopfli_backward_references<
     };
 
     for iteration in 0..2 {
-        let span = RingSpan {
-            data: ringbuffer,
-            pos: position,
-            mask: ringbuffer_mask,
-            len: num_bytes,
-        };
         let previous = (iteration > 0).then(|| tail(commands, orig_num_commands));
         workspace.start_pass(span, previous, orig_last_insert_len);
         commands.truncate(orig_num_commands);

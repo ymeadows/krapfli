@@ -16,9 +16,9 @@
 use alloc::vec::Vec;
 
 use super::block_splitter::BlockSplitter;
-use super::cast::usize_from_u32;
 use super::cluster::{ClusterArena, ClusterLimits, cluster_histograms};
 use super::params::HqParams;
+use crate::cast::u32_to_usize;
 use crate::ix;
 use crate::shared::bit_cost::population_cost;
 use crate::shared::block_split::BlockSplit;
@@ -78,7 +78,7 @@ fn recompute_distance_prefixes(
         return;
     }
     for command in commands.iter_mut().filter(|command| command.has_distance()) {
-        let distance = usize_from_u32(command.restore_distance_code(original));
+        let distance = u32_to_usize(command.restore_distance_code(original));
         let (prefix, extra) =
             prefix_encode_copy_distance(distance, new.num_direct, new.postfix_bits);
         command.dist_prefix = prefix;
@@ -109,8 +109,7 @@ fn compute_distance_cost(
             if distance > new.max_distance {
                 return None;
             }
-            prefix_encode_copy_distance(usize_from_u32(distance), new.num_direct, new.postfix_bits)
-                .0
+            prefix_encode_copy_distance(u32_to_usize(distance), new.num_direct, new.postfix_bits).0
         };
         tmp.add(usize::from(dist_prefix & 0x3FF));
         extra_bits += f64::from(dist_prefix >> 10);
@@ -256,7 +255,7 @@ fn build_histograms_with_context(
             prev_byte = literal;
             pos = pos.wrapping_add(1);
         }
-        pos = pos.wrapping_add(usize_from_u32(command.copy_len()));
+        pos = pos.wrapping_add(u32_to_usize(command.copy_len()));
         if command.copy_len() == 0 {
             continue;
         }

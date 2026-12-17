@@ -17,7 +17,7 @@
 
 use alloc::vec::Vec;
 
-use super::cast::{f64_from_usize, u32_low_bits, usize_from_u32};
+use crate::cast::{u32_to_usize, usize_low_u32, usize_to_f64};
 use crate::ix;
 use crate::shared::bit_cost::population_cost;
 use crate::shared::fast_log::fast_log2;
@@ -65,8 +65,8 @@ fn pair_is_less(left: &HistogramPair, right: &HistogramPair) -> bool {
 /// before the merge, minus after.
 fn cluster_cost_diff(size_a: usize, size_b: usize) -> f64 {
     let size_c = size_a.saturating_add(size_b);
-    f64_from_usize(size_a) * fast_log2(size_a) + f64_from_usize(size_b) * fast_log2(size_b)
-        - f64_from_usize(size_c) * fast_log2(size_c)
+    usize_to_f64(size_a) * fast_log2(size_a) + usize_to_f64(size_b) * fast_log2(size_b)
+        - usize_to_f64(size_c) * fast_log2(size_c)
 }
 
 /// Scratch storage the clusterer reuses across meta-blocks.
@@ -131,8 +131,8 @@ impl<const N: usize> PairQueue<'_, N> {
             (idx1, idx2)
         };
         let (Some(first), Some(second)) = (
-            self.out.get(usize_from_u32(idx1)),
-            self.out.get(usize_from_u32(idx2)),
+            self.out.get(u32_to_usize(idx1)),
+            self.out.get(u32_to_usize(idx2)),
         ) else {
             return;
         };
@@ -145,8 +145,8 @@ impl<const N: usize> PairQueue<'_, N> {
         };
         p.cost_diff = 0.5
             * cluster_cost_diff(
-                usize_from_u32(ix::at(self.cluster_size, usize_from_u32(idx1))),
-                usize_from_u32(ix::at(self.cluster_size, usize_from_u32(idx2))),
+                u32_to_usize(ix::at(self.cluster_size, u32_to_usize(idx1))),
+                u32_to_usize(ix::at(self.cluster_size, u32_to_usize(idx2))),
             );
         p.cost_diff -= first.bit_cost;
         p.cost_diff -= second.bit_cost;
@@ -203,8 +203,8 @@ impl<const N: usize> PairQueue<'_, N> {
     /// Merges the cluster `best.idx2` into `best.idx1`.
     #[inline]
     fn merge(&mut self, best: &HistogramPair) {
-        let survivor = usize_from_u32(best.idx1);
-        let absorbed = usize_from_u32(best.idx2);
+        let survivor = u32_to_usize(best.idx1);
+        let absorbed = u32_to_usize(best.idx2);
         // Pairs are ordered, so the absorbed histogram lies past the survivor.
         if let Some((survivors, [absorbed, ..])) = self.out.split_at_mut_checked(absorbed)
             && let Some(survivor) = survivors.get_mut(survivor)
@@ -355,12 +355,12 @@ pub(crate) fn cheapest_cluster<const N: usize>(
     out: &[Histogram<N>],
     pricer: &mut Pricer<'_, N>,
 ) -> u32 {
-    let mut best_bits = match out.get(usize_from_u32(best_out)) {
+    let mut best_bits = match out.get(u32_to_usize(best_out)) {
         Some(candidate) => move_cost(histogram, candidate, pricer.tmp, pricer.data_size),
         None => f64::INFINITY,
     };
     for &cluster in clusters {
-        let Some(candidate) = out.get(usize_from_u32(cluster)) else {
+        let Some(candidate) = out.get(u32_to_usize(cluster)) else {
             continue;
         };
         let bits = move_cost(histogram, candidate, pricer.tmp, pricer.data_size);
@@ -391,12 +391,12 @@ fn histogram_remap<const N: usize>(
     }
 
     for &cluster in clusters {
-        if let Some(histogram) = out.get_mut(usize_from_u32(cluster)) {
+        if let Some(histogram) = out.get_mut(u32_to_usize(cluster)) {
             histogram.clear();
         }
     }
     for (source, &symbol) in input.iter().zip(&*symbols) {
-        if let Some(histogram) = out.get_mut(usize_from_u32(symbol)) {
+        if let Some(histogram) = out.get_mut(u32_to_usize(symbol)) {
             histogram.add_histogram(source);
         }
     }
@@ -419,7 +419,7 @@ fn histogram_reindex<const N: usize>(
     new_index.resize(length, u32::MAX);
     let mut next_index = 0u32;
     for &symbol in symbols.iter().take(length) {
-        if let Some(slot) = new_index.get_mut(usize_from_u32(symbol))
+        if let Some(slot) = new_index.get_mut(u32_to_usize(symbol))
             && *slot == u32::MAX
         {
             *slot = next_index;
@@ -430,11 +430,11 @@ fn histogram_reindex<const N: usize>(
     // Indices were assigned in first-appearance order, so the histograms are
     // appended in index order.
     reindexed.clear();
-    crate::checked::reserve(reindexed, usize_from_u32(next_index));
+    crate::checked::reserve(reindexed, u32_to_usize(next_index));
     for slot in symbols.iter_mut().take(length) {
-        let symbol = usize_from_u32(*slot);
+        let symbol = u32_to_usize(*slot);
         let index = ix::at(new_index, symbol);
-        if usize_from_u32(index) == reindexed.len()
+        if u32_to_usize(index) == reindexed.len()
             && let Some(histogram) = out.get(symbol)
         {
             reindexed.push(histogram.clone());
@@ -475,7 +475,7 @@ fn cluster_first_pass<const N: usize>(
             &mut arena.clusters,
             num_clusters..num_clusters.saturating_add(num_to_combine),
         );
-        for (slot, id) in batch.iter_mut().zip(u32_low_bits(index)..) {
+        for (slot, id) in batch.iter_mut().zip(usize_low_u32(index)..) {
             *slot = id;
         }
         let num_new_clusters = combine_batch(
@@ -528,7 +528,7 @@ pub(crate) fn cluster_histograms<const N: usize>(
     out.clear();
     crate::checked::reserve(out, in_size);
     symbols.clear();
-    symbols.extend(0..u32_low_bits(in_size));
+    symbols.extend(0..usize_low_u32(in_size));
     out.extend(input.iter().map(|histogram| {
         let mut copy = histogram.clone();
         copy.bit_cost = population_cost(histogram, data_size);
