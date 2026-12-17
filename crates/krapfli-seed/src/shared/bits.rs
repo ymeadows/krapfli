@@ -7,9 +7,6 @@
 //! bits above the new position in the byte it lands in, so the writer never
 //! needs a separate "prepare storage" step after the first byte.
 
-/// Largest number of bits a single [`BitWriter::write`] call accepts.
-pub(crate) const MAX_BITS_PER_WRITE: u32 = 56;
-
 /// Bytes a write touches, and therefore the headroom the buffer must keep.
 pub(crate) const WRITE_SLACK: usize = 8;
 
@@ -20,9 +17,9 @@ pub(crate) trait ByteBuffer {
     fn bytes(&self) -> &[u8];
     fn window(&mut self, range: ::core::ops::Range<usize>) -> Option<&mut [u8]>;
 
-    #[inline(always)]
+    #[inline]
     fn copy_bytes(&mut self, start: usize, data: &[u8]) -> bool {
-        let Some(window) = self.window(start..start + data.len()) else {
+        let Some(window) = self.window(start..start.saturating_add(data.len())) else {
             return false;
         };
         crate::checked::copy(window, data);
@@ -31,12 +28,12 @@ pub(crate) trait ByteBuffer {
 }
 
 impl ByteBuffer for [u8] {
-    #[inline(always)]
+    #[inline]
     fn bytes(&self) -> &[u8] {
         self
     }
 
-    #[inline(always)]
+    #[inline]
     fn window(&mut self, range: ::core::ops::Range<usize>) -> Option<&mut [u8]> {
         self.get_mut(range)
     }
@@ -106,7 +103,8 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
         }
     }
 
-    /// Appends the `n_bits` low bits of `bits`.
+    /// Appends the `n_bits` low bits of `bits`; `n_bits` is at most 56 and
+    /// `bits` has no bits above them.
     ///
     /// Like the reference writer this materialises a whole machine word, which
     /// clears the seven bytes that follow the new position. Callers therefore
@@ -117,29 +115,34 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
     ///
     /// Never panics; a write past the end of the buffer sets the overflow flag
     /// instead.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn write(&mut self, n_bits: u32, bits: u64) {
-        debug_assert!(n_bits <= MAX_BITS_PER_WRITE);
-        debug_assert!(n_bits == 64 || (bits >> n_bits) == 0);
         let start = self.position >> 3;
-        let Some(window) = self.storage.window(start..start + WRITE_SLACK) else {
+        let window = self
+            .storage
+            .window(start..start.saturating_add(WRITE_SLACK))
+            .and_then(<[u8]>::first_chunk_mut::<WRITE_SLACK>);
+        let Some(window) = window else {
             self.overflowed = true;
-            self.position += crate::cast::u32_to_usize(n_bits);
+            self.position = self
+                .position
+                .saturating_add(crate::cast::u32_to_usize(n_bits));
             return;
         };
         let value = u64::from(window[0]) | (bits << (self.position & 7));
-        if let Some(window) = window.first_chunk_mut::<WRITE_SLACK>() {
-            *window = value.to_le_bytes();
-        }
-        self.position += crate::cast::u32_to_usize(n_bits);
+        *window = value.to_le_bytes();
+        self.position = self
+            .position
+            .saturating_add(crate::cast::u32_to_usize(n_bits));
     }
 
     /// Drops everything written after bit `position` and resumes there.
     pub(crate) fn rewind(&mut self, position: usize) {
-        let mask = (1u16 << (position & 7)) - 1;
+        // `1 << (position & 7)` is at least 1, so this never wraps.
+        let mask = (1u16 << (position & 7)).wrapping_sub(1);
         if let Some(byte) = self
             .storage
-            .window((position >> 3)..(position >> 3) + 1)
+            .window((position >> 3)..(position >> 3).saturating_add(1))
             .and_then(|bytes| bytes.first_mut())
         {
             // `mask` is below 128, so its low byte is all of it.
@@ -153,7 +156,7 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
 
     /// Advances to the next byte boundary, leaving the skipped bits zero.
     pub(crate) const fn align(&mut self) {
-        self.position = (self.position + 7) & !7;
+        self.position = self.position.saturating_add(7) & !7;
     }
 
     /// Advances to the next byte boundary and clears the byte landed on.
@@ -170,10 +173,9 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
     ///
     /// Mirrors `BrotliWriteBitsPrepareStorage`.
     pub(crate) fn prepare_storage(&mut self) {
-        debug_assert_eq!(self.position & 7, 0);
         match self
             .storage
-            .window((self.position >> 3)..(self.position >> 3) + 1)
+            .window((self.position >> 3)..(self.position >> 3).saturating_add(1))
             .and_then(|bytes| bytes.first_mut())
         {
             Some(byte) => *byte = 0,
@@ -183,17 +185,16 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
 
     /// Copies `data` verbatim at the current, byte-aligned position.
     pub(crate) fn write_bytes(&mut self, data: &[u8]) {
-        debug_assert_eq!(self.position & 7, 0);
         let start = self.position >> 3;
         if !self.storage.copy_bytes(start, data) {
             self.overflowed = true;
-            self.position += data.len() << 3;
+            self.position = self.position.saturating_add(data.len() << 3);
             return;
         }
-        self.position += data.len() << 3;
+        self.position = self.position.saturating_add(data.len() << 3);
         match self
             .storage
-            .window((self.position >> 3)..(self.position >> 3) + 1)
+            .window((self.position >> 3)..(self.position >> 3).saturating_add(1))
             .and_then(|bytes| bytes.first_mut())
         {
             Some(byte) => *byte = 0,
@@ -205,6 +206,25 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Largest number of bits a single [`BitWriter::write`] call accepts.
+    const MAX_BITS_PER_WRITE: u32 = 56;
+
+    #[test]
+    fn the_widest_write_fits_at_every_bit_offset() {
+        let value = (1u64 << MAX_BITS_PER_WRITE) - 1;
+        for offset in 0..8u32 {
+            let mut fields = vec![(offset, 0)];
+            fields.push((MAX_BITS_PER_WRITE, value));
+            let (storage, position) = writer_output(&fields);
+            assert_eq!(
+                position,
+                usize::try_from(offset + MAX_BITS_PER_WRITE).unwrap()
+            );
+            let written = u64::from_le_bytes(storage[..8].try_into().unwrap());
+            assert_eq!(written, value << offset);
+        }
+    }
 
     fn writer_output(bits: &[(u32, u64)]) -> (Vec<u8>, usize) {
         let mut storage = vec![0u8; 64];
