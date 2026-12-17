@@ -54,7 +54,7 @@ relaxed before that work, from `cargo clippy` [V]:
 
 The other relaxed lints (`inline_always` 128, `excessive_nesting` 67, `too_many_arguments` 19,
 `too_many_lines` 13, `cognitive_complexity` 4, `float_cmp` 2, `large_stack_arrays` 1) are
-enforced too. The local exceptions that remain are 14 `inline_always`, 1 `too_many_arguments`
+enforced too. The local exceptions that remain are 7 `inline_always`, 1 `too_many_arguments`
 (`zopfli_iterate`) and 2 `float_cmp`, each with a measured or stated reason; see
 `crates/krapfli-seed/PROVENANCE.md`.
 

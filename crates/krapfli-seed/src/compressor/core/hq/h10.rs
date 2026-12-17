@@ -308,7 +308,8 @@ impl BinaryTreeMatcher {
     /// Must be called with strictly increasing `cur_ix`.
     #[expect(
         clippy::inline_always,
-        reason = "measured: plain #[inline] made quality 11 about 5% slower on r4"
+        reason = "measured at quality 11: plain #[inline] here costs more instructions \
+                  (+1.4% on text, +1.6% on random data)"
     )]
     #[inline(always)]
     fn store_and_find_matches<S: Simd>(

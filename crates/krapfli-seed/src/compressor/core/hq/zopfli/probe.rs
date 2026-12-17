@@ -16,11 +16,7 @@ pub(super) struct CacheProbe {
 
 impl CacheProbe {
     /// Returns the distance this probe reads from `cache`.
-    #[expect(
-        clippy::inline_always,
-        reason = "measured as a set with the other pricing helpers: plain #[inline] made quality 11 6% to 14% slower"
-    )]
-    #[inline(always)]
+    #[inline]
     pub(super) fn distance(self, cache: &[i32; 4]) -> usize {
         // The slot is always below four; the mask only spares a range check.
         let base = at(cache, usize::from(self.slot) & 3);

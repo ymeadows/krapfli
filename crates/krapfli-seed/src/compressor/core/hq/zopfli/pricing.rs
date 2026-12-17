@@ -38,7 +38,8 @@ impl CacheSearch<'_> {
     /// `continuation` is the byte at `best_len` such a copy has to agree on.
     #[expect(
         clippy::inline_always,
-        reason = "measured as a set with the other pricing helpers: plain #[inline] made quality 11 6% to 14% slower"
+        reason = "measured at quality 11: plain #[inline] here costs more instructions \
+                  (+1.0% on text, though 2.2% fewer on random data; kept for text)"
     )]
     #[inline(always)]
     pub(super) fn first_longer<S: Simd>(
@@ -116,11 +117,7 @@ impl Pricing<'_, '_> {
 
     /// Prices every length from `best_len + 1` to `len` of the copy short code
     /// `code` makes at `backward`.
-    #[expect(
-        clippy::inline_always,
-        reason = "measured as a set with the other pricing helpers: plain #[inline] made quality 11 6% to 14% slower"
-    )]
-    #[inline(always)]
+    #[inline]
     pub(super) fn price_cache_copy(
         &mut self,
         code: usize,
@@ -177,11 +174,7 @@ impl Pricing<'_, '_> {
     /// distance cache equals `cache`, returning whether there was one.
     ///
     /// Otherwise opens slot `k` of `memo` for this start's own hits.
-    #[expect(
-        clippy::inline_always,
-        reason = "measured as a set with the other pricing helpers: plain #[inline] made quality 11 6% to 14% slower"
-    )]
-    #[inline(always)]
+    #[inline]
     pub(super) fn replay(&mut self, memo: &mut ProbeMemo, k: usize, cache: &[i32; 4]) -> bool {
         let previous = (0..k).find(|&j| memo.caches.get(j) == Some(cache));
         let Some(j) = previous else {
@@ -206,11 +199,7 @@ impl Pricing<'_, '_> {
     }
 
     /// Prices the matches the tree found, from the current start.
-    #[expect(
-        clippy::inline_always,
-        reason = "measured as a set with the other pricing helpers: plain #[inline] made quality 11 6% to 14% slower"
-    )]
-    #[inline(always)]
+    #[inline]
     pub(super) fn price_matches(
         &mut self,
         matches: &[BackwardMatch],
@@ -225,11 +214,7 @@ impl Pricing<'_, '_> {
 
     /// Prices the lengths from `len` up to `m`'s own, returning the first
     /// length the next match has to price from.
-    #[expect(
-        clippy::inline_always,
-        reason = "measured as a set with the other pricing helpers: plain #[inline] made quality 11 6% to 14% slower"
-    )]
-    #[inline(always)]
+    #[inline]
     pub(super) fn price_match(
         &mut self,
         m: BackwardMatch,
@@ -312,7 +297,8 @@ pub(super) struct MatchLimits {
 /// current start, recording each hit in `memo` when one is given.
 #[expect(
     clippy::inline_always,
-    reason = "measured as a set with the other pricing helpers: plain #[inline] made quality 11 6% to 14% slower"
+    reason = "measured at quality 11: plain #[inline] here costs more instructions \
+              (+11.7% on text, +17.0% on random data)"
 )]
 #[inline(always)]
 pub(super) fn probe_cache<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(

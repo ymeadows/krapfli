@@ -597,7 +597,8 @@ were removed, the 64 KiB stack buffer in `api.rs` became a heap allocation, the 
 in `shared/fixed.rs` became a harmless fallback, and the two cast helper modules were unified
 into `src/cast.rs`. Loops that could have stalled on a bad value got guards that always advance.
 
-Local exceptions that remain, each with a `reason`: 14 `inline_always` with measured reasons, 1
+Local exceptions that remain, each with a `reason`: 14 `inline_always` with measured reasons (later cut to 7 after timing each one alone; see
+`crates/krapfli-seed/PROVENANCE.md`), 1
 `too_many_arguments` on `zopfli_iterate` (grouping its arguments measured 2.7% more
 instructions), 2 `float_cmp` (exact comparisons the C source makes), 2 `indexing_slicing` on
 compile-time constant tables in `cache_probe.rs`, the cast helpers, and the `disallowed_methods`

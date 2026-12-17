@@ -139,8 +139,8 @@ enum Case {
 /// or the end of the input — which the scalar comparison then handles.
 #[expect(
     clippy::inline_always,
-    reason = "measured: plain #[inline] on the per-word comparisons costs about 3% more \
-              instructions at quality 11 on text (target/work/t4)"
+    reason = "measured at quality 11: plain #[inline] here costs more instructions \
+              (+1.3% on text, +1.5% on random data)"
 )]
 #[inline(always)]
 fn agreeing_lanes<S: Simd>(simd: S, offset: usize, data: &[u8], case: Case) -> Option<u32> {
@@ -219,12 +219,7 @@ fn add_match(distance: usize, len: usize, len_code: usize, matches: &mut [u32]) 
 /// Returns how many leading bytes of word `(len, id)` agree with `data`.
 ///
 /// Mirrors `DictMatchLength`.
-#[expect(
-    clippy::inline_always,
-    reason = "measured: plain #[inline] on the per-word comparisons costs about 3% more \
-              instructions at quality 11 on text (target/work/t4)"
-)]
-#[inline(always)]
+#[inline]
 fn dict_match_length<S: Simd>(simd: S, data: &[u8], id: usize, len: usize, maxlen: usize) -> usize {
     let Some(word) = word(len, id) else {
         return 0;
@@ -244,8 +239,8 @@ fn dict_match_length<S: Simd>(simd: S, data: &[u8], id: usize, len: usize, maxle
 /// words for the two case transforms, so uppercasing is the plain bit flip.
 #[expect(
     clippy::inline_always,
-    reason = "measured: plain #[inline] on the per-word comparisons costs about 3% more \
-              instructions at quality 11 on text (target/work/t4)"
+    reason = "measured at quality 11: plain #[inline] here costs more instructions \
+              (+3.2% on text, +2.2% on random data)"
 )]
 #[inline(always)]
 fn is_match<S: Simd>(simd: S, w: DictWord, data: &[u8], max_length: usize) -> bool {

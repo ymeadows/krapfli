@@ -110,56 +110,21 @@ impl DistanceCodes {
     }
 }
 
-/// Base-2 logarithm of the Brotli sliding window size, and the syntax it uses.
+/// Base-2 logarithm of the Brotli sliding window size.
 ///
-/// Brotli has two stream headers for the window, and which one a stream carries
-/// is a choice rather than a consequence of the size:
-///
-/// - [`WindowBits::standard`] writes the RFC 7932 header and allows `10..=24`.
-/// - [`WindowBits::large`] writes the fourteen-bit [RFC 9841] Large Window
-///   header and allows `10..=62`.
-///
-/// The two ranges overlap on purpose. `WindowBits::large(22)` and
-/// `WindowBits::standard(22)` describe the same window size but produce
-/// different streams, because the header and the distance alphabet differ, so a
-/// large window is never inferred from a size — it is asked for by name.
-///
-/// Those two constructors are the only way to build a value, and each validates
-/// its own range, so a `WindowBits` always describes a window some header can
-/// express. Read it back with [`WindowBits::bits`] and
-/// [`WindowBits::is_large`].
-///
-/// A large window above 30 bits is written to the header faithfully but costs
-/// nothing: the encoder never keeps more than 30 bits of history, which is also
-/// where the reference C encoder stops.
-///
-/// [RFC 9841]: https://www.rfc-editor.org/rfc/rfc9841.html
+/// [`WindowBits::standard`] is the only way to build a value, and it checks
+/// the `10..=24` range the RFC 7932 header expresses, so a `WindowBits` always
+/// describes a window that header can declare. (mbrotli also carries the
+/// RFC 9841 Large Window form, which krapfli never uses and this crate
+/// dropped.)
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub(crate) struct WindowBits(WindowKind);
-
-/// Which header a window is written with, and how wide it is.
-///
-/// Private so that the only way to build a [`WindowBits`] is through a
-/// constructor that has checked the range for the header it picked.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-enum WindowKind {
-    /// An RFC 7932 window: `10..=24` bits, the ordinary stream header.
-    Standard(u8),
-    /// An RFC 9841 Large Window: `10..=62` bits, the fourteen-bit header.
-    /// krapfli-seed never builds one; the variant keeps the large-window
-    /// arithmetic of the adopted code comparable with mbrotli.
-    #[allow(
-        dead_code,
-        reason = "adopted from mbrotli; krapfli never asks for a large window"
-    )]
-    Large(u8),
-}
+pub(crate) struct WindowBits(u8);
 
 impl WindowBits {
     /// Window size used when no other is requested: 2^22 bytes.
-    pub(crate) const DEFAULT: Self = Self(WindowKind::Standard(22));
+    pub(crate) const DEFAULT: Self = Self(22);
 
-    /// Smallest base-2 logarithm either header allows.
+    /// Smallest base-2 logarithm the RFC 7932 header allows.
     const MIN_BITS: u8 = 10;
 
     /// Largest base-2 logarithm the RFC 7932 header allows.
@@ -170,25 +135,17 @@ impl WindowBits {
     /// # Errors
     ///
     /// Returns [`ParseWindowBitsError::LowerBound`] below ten and
-    /// [`ParseWindowBitsError::UpperBound`] above twenty-four. A wider window
-    /// needs [`WindowBits::large`], which changes the stream header.
+    /// [`ParseWindowBitsError::UpperBound`] above twenty-four.
     pub(crate) const fn standard(bits: u8) -> Result<Self, WindowOutOfRange> {
         if bits < Self::MIN_BITS || bits > Self::MAX_STANDARD_BITS {
             return Err(WindowOutOfRange);
         }
-        Ok(Self(WindowKind::Standard(bits)))
+        Ok(Self(bits))
     }
 
     /// Returns the base-2 logarithm of the window size.
     pub(crate) const fn bits(self) -> u8 {
-        match self.0 {
-            WindowKind::Standard(bits) | WindowKind::Large(bits) => bits,
-        }
-    }
-
-    /// Returns whether this window uses the RFC 9841 Large Window header.
-    pub(crate) const fn is_large(self) -> bool {
-        matches!(self.0, WindowKind::Large(_))
+        self.0
     }
 }
 
@@ -257,19 +214,13 @@ impl From<QualityLevel> for usize {
 /// Error returned by the compression entry points.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
-#[allow(
-    dead_code,
-    reason = "adopted from mbrotli; some variants serve configurations krapfli-seed never builds"
-)]
 pub(crate) enum BrotliCompressError {
     /// The requested quality has no implementation yet.
-    UnsupportedQuality(usize),
+    UnsupportedQuality,
     /// The caller-provided output buffer cannot hold the stream.
     OutputTooSmall,
     /// The internal scratch buffer proved too small; this indicates a bug.
     BufferOverflow,
-    /// The compressed-size bound does not fit in a `usize`.
-    BoundOverflow,
 }
 
 /// Result alias used throughout the compressor API.

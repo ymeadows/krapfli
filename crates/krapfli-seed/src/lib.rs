@@ -38,10 +38,6 @@ mod backend;
 pub(crate) mod cast;
 mod checked;
 mod compressor;
-#[allow(
-    dead_code,
-    reason = "helpers are adopted file by file while the indexing lint is being enforced"
-)]
 pub(crate) mod ix;
 mod shared;
 mod simd;
