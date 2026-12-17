@@ -32,7 +32,9 @@ use super::zopfli::{
 use crate::compressor::core::rfc9841::context::SharedContextInner;
 use crate::compressor::{BrotliCompressError, BrotliResult, CompressParams};
 use crate::shared::bits::BitWriter;
-use crate::shared::bitstream::{MetaBlockWriter, store_uncompressed_meta_block};
+use crate::shared::bitstream::{
+    LiteralSource, MetaBlockToStore, MetaBlockWriter, store_uncompressed_meta_block,
+};
 use crate::shared::command::{Command, CommandExtension, extend_last_command};
 use crate::shared::constants::{OUTPUT_RESERVE_CONST, OUTPUT_SLACK};
 use crate::shared::distance::DistanceParams;
@@ -557,20 +559,22 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             mb,
         );
         optimize_histograms(usize_from_u32(block_dist.alphabet_size_limit), mb);
-        writer.store_meta_block(
-            data,
-            wrapped_last_flush_pos,
-            bytes,
-            mask,
-            *prev_byte,
-            *prev_byte2,
+        let block = MetaBlockToStore {
+            source: LiteralSource {
+                input: data,
+                mask,
+                pos: wrapped_last_flush_pos,
+                prev_byte: *prev_byte,
+                prev_byte2: *prev_byte2,
+                context_mode,
+            },
+            length: bytes,
             is_last,
-            context_mode,
-            &block_dist,
+            dist: &block_dist,
             commands,
             mb,
-            &mut w,
-        );
+        };
+        writer.store_meta_block(block, &mut w);
 
         if bytes.saturating_add(4) < (w.position() >> 3) {
             // Compressing made it bigger; store the bytes as they are.
