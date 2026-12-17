@@ -43,9 +43,7 @@ impl<const INDEPENDENT: bool> Encoder<INDEPENDENT> {
         // read only by the lower qualities this crate dropped.
         let _ = size_hint;
         if !matches!(params.quality(), QualityLevel::Q10 | QualityLevel::Q11) {
-            return Err(BrotliCompressError::UnsupportedQuality(
-                params.quality().into(),
-            ));
+            return Err(BrotliCompressError::UnsupportedQuality);
         }
         Ok(Self::Hq(Box::new(HqEncoder::new(backend, params)?)))
     }

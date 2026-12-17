@@ -3,9 +3,8 @@
 
 /// Which header a [`Window`] is written with.
 ///
-/// The two are separate syntaxes for the same idea, and a stream carries one or
-/// the other. They overlap in size on purpose: a Large Window is asked for by
-/// name, never reached by widening a number.
+/// Only the RFC 7932 header exists here; the type is kept so that a window
+/// still names its header, as it does in mbrotli.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub(crate) enum WindowEncoding {
     /// The RFC 7932 header, which expresses `10..=24` bits. (mbrotli also
@@ -16,15 +15,6 @@ pub(crate) enum WindowEncoding {
 /// The sliding window: how wide it is, and which header declares it.
 ///
 /// Both halves live in one value, because they are one decision.
-/// `Window::large(22)` and `Window::standard(22)` describe the same size and
-/// produce different streams: the header differs, and so does the distance
-/// alphabet. There is no separate `large_window` flag to disagree with the
-/// size.
-///
-/// A declaration wider than the encoder retains costs nothing. The encoder
-/// keeps at most 30 bits of history whatever the header says — which is where
-/// the reference encoder stops too — so a 62-bit window allocates no more than
-/// a 30-bit one and emits the same payload behind a different header.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub(crate) struct Window {
     /// Base-2 logarithm of the window size.
@@ -34,7 +24,7 @@ pub(crate) struct Window {
 }
 
 impl Window {
-    /// Smallest window either header expresses: 2^10 bytes.
+    /// Smallest window the header expresses: 2^10 bytes.
     pub(crate) const MIN_BITS: u8 = 10;
 
     /// Largest window the RFC 7932 header expresses: 2^24 bytes.
@@ -50,8 +40,7 @@ impl Window {
     ///
     /// # Errors
     ///
-    /// Returns [`ConfigError::StandardWindow`] outside `10..=24`. A wider
-    /// window needs [`Window::large`], which changes the stream header.
+    /// Returns [`ConfigError::StandardWindow`] outside `10..=24`.
     pub(crate) const fn standard(bits: u8) -> Result<Self, ConfigError> {
         if bits < Self::MIN_BITS || bits > Self::MAX_STANDARD_BITS {
             return Err(ConfigError::StandardWindow { requested: bits });
@@ -90,10 +79,6 @@ impl Default for Window {
 /// `Compressor::new` when compression is enabled.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 #[non_exhaustive]
-#[allow(
-    dead_code,
-    reason = "adopted from mbrotli; some variants serve configurations krapfli-seed never builds"
-)]
 pub(crate) enum ConfigError {
     /// A quality outside the `0..=11` the format defines.
     Quality {
@@ -102,11 +87,6 @@ pub(crate) enum ConfigError {
     },
     /// A window outside the `10..=24` the RFC 7932 header expresses.
     StandardWindow {
-        /// The window size that was asked for, in bits.
-        requested: u8,
-    },
-    /// A window outside the `10..=62` the RFC 9841 header expresses.
-    LargeWindow {
         /// The window size that was asked for, in bits.
         requested: u8,
     },
@@ -145,10 +125,6 @@ impl core::fmt::Display for ConfigError {
                 f,
                 "an ordinary window of {requested} bits is outside the 10..=24 RFC 7932 expresses"
             ),
-            Self::LargeWindow { requested } => write!(
-                f,
-                "a large window of {requested} bits is outside the 10..=62 RFC 9841 expresses"
-            ),
             Self::BlockBits { requested } => write!(
                 f,
                 "a block size of {requested} bits is outside the 16..=24 the encoder accepts"
@@ -186,10 +162,6 @@ mod tests {
             (
                 ConfigError::StandardWindow { requested: 9 },
                 "window of 9 bits",
-            ),
-            (
-                ConfigError::LargeWindow { requested: 63 },
-                "large window of 63 bits",
             ),
             (
                 ConfigError::BlockBits { requested: 15 },

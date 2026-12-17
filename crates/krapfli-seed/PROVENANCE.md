@@ -249,12 +249,18 @@ December 13, 2026; library casts go through the audited helpers in
 - All `debug_assert!` were removed, the stack buffer in `api.rs` is a heap
   allocation, and the `unreachable!` in `shared/fixed.rs` is a fallback.
 
-Local exceptions that remain in library code, each with a `reason`:
+Local exceptions that remain in library code, each with a `reason`. They
+follow the rule in `CONTRIBUTING.md`: an exception needs a concrete benefit,
+and the problem the lint guards against must not apply or must be outweighed.
 
-- 14 `#[expect(clippy::inline_always)]` with measured reasons: 3 in
-  `shared/match_len.rs`, 3 in `shared/dictionary/all_matches.rs`, 7 on the
-  zopfli pricing and probe helpers in `compressor/core/hq/zopfli/`, and 1 on
-  the h10 `store_and_find_matches`.
+- 7 `#[expect(clippy::inline_always)]`, each measured on its own at quality 11
+  by replacing it with plain `#[inline]` and counting instructions on 4 MiB of
+  English text and 4 MiB of random data: 2 in `shared/match_len.rs` (+1.1% to
+  +1.9%), 2 in `shared/dictionary/all_matches.rs` (+1.3% to +3.2%), 1 on the
+  h10 `store_and_find_matches` (+1.4% and +1.6%), and 2 in
+  `compressor/core/hq/zopfli/pricing.rs` (one +11.7% and +17.0%; the other
+  +1.0% on text but 2.2% fewer on random data, kept for text). Seven other
+  forced-inline attributes measured no cost and were replaced with `#[inline]`.
 - 1 `too_many_arguments` on `zopfli_iterate` (grouping its arguments measured
   2.7% more instructions).
 - 2 `float_cmp`, exact comparisons the C source makes (`hq/cluster.rs` and
@@ -273,8 +279,15 @@ krapfli's own output was identical on 120 comparison runs (60 files at efforts
 testing of this crate, and the `seed_diff` fuzz target was not rerun after the
 change.
 
-Some adopted error and configuration enums keep variants that only removed
-code constructed; they carry `#[allow(dead_code)]` with a reason.
+No `#[allow(dead_code)]` remains outside the generated vector types in
+`src/simd.rs`. The variants and code that only removed features constructed
+were deleted: the RFC 9841 large-window path (`WindowKind::Large`,
+`ConfigError::LargeWindow`, `DistanceParams::new_large`, `for_window`,
+`distance_code_limit`), `LiteralContextMode::Enabled`,
+`EncodeError::StreamPositionOverflow`, `BrotliCompressError::BoundOverflow`,
+and the unread payload of `BrotliCompressError::UnsupportedQuality`. After
+that deletion the crate has 258 tests (four tested the large-window code),
+and output is again byte-identical to C on the same 460 files.
 
 File length: the workspace gate limits every source file to 600 lines, and
 this crate has no separate limit. Every file in it is at most 600 lines

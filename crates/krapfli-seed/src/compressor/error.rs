@@ -19,18 +19,7 @@ use super::internal::BrotliCompressError;
 /// [`Compressor::new`](crate::Compressor::new), and never reaches here.
 #[derive(Debug)]
 #[non_exhaustive]
-#[allow(
-    dead_code,
-    reason = "adopted from mbrotli; some variants serve configurations krapfli-seed never builds"
-)]
 pub(crate) enum EncodeError {
-    /// Logical placement plus input exceeds the RFC's 63-bit position range.
-    StreamPositionOverflow {
-        /// Position before accepting this input.
-        position: u64,
-        /// Number of input bytes offered.
-        input_bytes: u64,
-    },
     /// The caller's destination cannot hold the whole stream.
     ///
     /// Size one with [`Compressor::max_compressed_size`] to make this
@@ -98,13 +87,11 @@ impl EncodeError {
     pub(crate) fn from_core(error: BrotliCompressError, provided: usize) -> Self {
         match error {
             BrotliCompressError::OutputTooSmall => Self::OutputTooSmall { provided },
-            BrotliCompressError::BoundOverflow => Self::Bound(SizeOverflow),
-            // A large window at a quality that cannot carry one is refused when
-            // the compressor is built, a dictionary at a quality that cannot
-            // read one is refused before the encoder is asked, and every
-            // quality has an encoder. None of the three can be reached from a
-            // validated configuration.
-            BrotliCompressError::UnsupportedQuality(_) => Self::InternalInvariant {
+            // A dictionary at a quality that cannot read one is refused before
+            // the encoder is asked, and every quality this crate accepts has
+            // an encoder, so this cannot be reached from a validated
+            // configuration.
+            BrotliCompressError::UnsupportedQuality => Self::InternalInvariant {
                 detail: "a validated configuration reached an encoder that refused it",
             },
             BrotliCompressError::BufferOverflow => Self::InternalInvariant {
@@ -117,13 +104,6 @@ impl EncodeError {
 impl core::fmt::Display for EncodeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::StreamPositionOverflow {
-                position,
-                input_bytes,
-            } => write!(
-                f,
-                "stream position {position} plus {input_bytes} input bytes exceeds 63 bits"
-            ),
             Self::OutputTooSmall { provided } => write!(
                 f,
                 "a destination of {provided} bytes cannot hold the compressed stream"
@@ -186,7 +166,7 @@ mod tests {
     fn unreachable_low_level_failures_become_internal_invariants() {
         for error in [
             BrotliCompressError::BufferOverflow,
-            BrotliCompressError::UnsupportedQuality(5),
+            BrotliCompressError::UnsupportedQuality,
         ] {
             assert!(matches!(
                 EncodeError::from_core(error, 0),
@@ -197,9 +177,9 @@ mod tests {
 
     #[test]
     fn a_bound_overflow_travels_as_its_own_error() {
-        let error = EncodeError::from_core(BrotliCompressError::BoundOverflow, 0);
+        let error = EncodeError::from(SizeOverflow);
         assert!(matches!(error, EncodeError::Bound(SizeOverflow)));
         assert_eq!(error.to_string(), SizeOverflow.to_string());
-        assert!(EncodeError::from(SizeOverflow).source().is_none());
+        assert!(error.source().is_none());
     }
 }

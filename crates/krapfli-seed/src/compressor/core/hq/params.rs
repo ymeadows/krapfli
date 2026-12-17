@@ -52,7 +52,7 @@ impl TryFrom<QualityLevel> for HqQuality {
         match value {
             QualityLevel::Q10 => Ok(Self::Q10),
             QualityLevel::Q11 => Ok(Self::Q11),
-            other => Err(BrotliCompressError::UnsupportedQuality(usize::from(other))),
+            _ => Err(BrotliCompressError::UnsupportedQuality),
         }
     }
 }
@@ -62,13 +62,9 @@ impl TryFrom<QualityLevel> for HqQuality {
 pub(crate) struct HqParams {
     /// Quality this encoder runs at.
     pub(crate) quality: HqQuality,
-    /// Window this stream declares, and whether it is a large one.
+    /// Window this stream declares.
     pub(crate) window: ResolvedWindow,
-    /// Base-2 logarithm of the history the encoder actually keeps.
-    ///
-    /// For an ordinary stream this is the declared window. For a large window
-    /// it is capped at `MAX_ENCODER_WINDOW_BITS`, so a stream may declare more
-    /// than the encoder ever indexes.
+    /// Base-2 logarithm of the history the encoder keeps: the declared window.
     pub(crate) lgwin: usize,
     /// Base-2 logarithm of the input block size.
     pub(crate) lgblock: usize,
@@ -102,7 +98,7 @@ impl HqParams {
             lgwin,
             lgblock,
             disable_literal_context_modeling: !params.literal_context_modeling(),
-            dist: choose_distance_params(window.is_large(), params.mode(), params.distance_codes()),
+            dist: choose_distance_params(params.mode(), params.distance_codes()),
         })
     }
 
@@ -220,7 +216,6 @@ const fn compute_lgblock(requested: Option<usize>, lgwin: usize) -> usize {
 /// that the commands are first encoded with the same alphabet the reference
 /// starts from.
 const fn choose_distance_params(
-    large_window: bool,
     mode: CompressMode,
     codes: crate::compressor::DistanceCodes,
 ) -> DistanceParams {
@@ -241,7 +236,7 @@ const fn choose_distance_params(
         postfix_bits = 0;
         num_direct = 0;
     }
-    DistanceParams::for_window(large_window, postfix_bits, num_direct)
+    DistanceParams::new(postfix_bits, num_direct)
 }
 
 #[cfg(test)]
@@ -261,11 +256,11 @@ mod tests {
         );
         assert!(matches!(
             HqQuality::try_from(QualityLevel::Q9),
-            Err(BrotliCompressError::UnsupportedQuality(9))
+            Err(BrotliCompressError::UnsupportedQuality)
         ));
         assert!(matches!(
             HqQuality::try_from(QualityLevel::Q0),
-            Err(BrotliCompressError::UnsupportedQuality(0))
+            Err(BrotliCompressError::UnsupportedQuality)
         ));
     }
 
@@ -287,21 +282,19 @@ mod tests {
 
     #[test]
     fn font_mode_asks_for_the_reference_distance_parameters() {
-        let font = choose_distance_params(false, CompressMode::Font, DistanceCodes::DEFAULT);
+        let font = choose_distance_params(CompressMode::Font, DistanceCodes::DEFAULT);
         assert_eq!((font.postfix_bits, font.num_direct), (1, 12));
 
-        let generic = choose_distance_params(false, CompressMode::Generic, DistanceCodes::DEFAULT);
+        let generic = choose_distance_params(CompressMode::Generic, DistanceCodes::DEFAULT);
         assert_eq!((generic.postfix_bits, generic.num_direct), (0, 0));
     }
 
     #[test]
     fn an_unrepresentable_distance_layout_falls_back_to_zero() {
-        let bad =
-            choose_distance_params(false, CompressMode::Generic, DistanceCodes::from_raw(2, 6));
+        let bad = choose_distance_params(CompressMode::Generic, DistanceCodes::from_raw(2, 6));
         assert_eq!((bad.postfix_bits, bad.num_direct), (0, 0));
 
-        let good =
-            choose_distance_params(false, CompressMode::Generic, DistanceCodes::from_raw(2, 8));
+        let good = choose_distance_params(CompressMode::Generic, DistanceCodes::from_raw(2, 8));
         assert_eq!((good.postfix_bits, good.num_direct), (2, 8));
     }
 }

@@ -10,8 +10,7 @@
 //! Each value in it is a type that cannot hold a number the format could not
 //! express: [`Quality`] is `0..=11`, [`BlockBits`] is `16..=24`, and a
 //! [`Window`] is built by naming the header it carries. Combinations that are
-//! individually legal but jointly meaningless — a Large Window at a quality
-//! whose distance model cannot carry one — are rejected by
+//! individually legal but jointly meaningless are rejected by
 //! [`Compressor::new`](crate::Compressor::new), which is the one place that
 //! sees the whole configuration at once.
 
@@ -88,7 +87,7 @@ impl From<Quality> for u8 {
 /// How the encoder cuts its input into meta-blocks.
 ///
 /// This is a work-partitioning choice, not a window choice: the two are
-/// independent, and a Large Window is never inferred from a block size.
+/// independent.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
 pub(crate) enum BlockSize {
     /// Let the encoder choose, as the reference does for the quality.
@@ -251,19 +250,12 @@ impl DistanceParams {
 /// setting has nothing to apply to and is ignored, exactly as in the reference.
 ///
 /// `Auto` follows the reference, which models contexts wherever the quality
-/// allows it — so `Auto` and `Enabled` currently resolve alike, and the pair
-/// exists so that a caller can say which of the two they meant.
+/// allows it.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-#[allow(
-    dead_code,
-    reason = "adopted from mbrotli; some variants serve configurations krapfli-seed never builds"
-)]
 pub(crate) enum LiteralContextMode {
     /// Follow the reference encoder for the chosen quality.
     #[default]
     Auto,
-    /// Model literal contexts wherever the quality allows it.
-    Enabled,
     /// Never model literal contexts, trading ratio for decoding speed.
     Disabled,
 }
@@ -272,7 +264,7 @@ impl LiteralContextMode {
     /// Returns whether the encoders should model literal contexts.
     pub(crate) const fn resolve(self) -> bool {
         match self {
-            Self::Auto | Self::Enabled => true,
+            Self::Auto => true,
             Self::Disabled => false,
         }
     }
@@ -490,7 +482,6 @@ mod tests {
     #[test]
     fn the_literal_context_policy_resolves_the_way_the_reference_does() {
         assert!(LiteralContextMode::Auto.resolve());
-        assert!(LiteralContextMode::Enabled.resolve());
         assert!(!LiteralContextMode::Disabled.resolve());
         assert_eq!(LiteralContextMode::default(), LiteralContextMode::Auto);
     }

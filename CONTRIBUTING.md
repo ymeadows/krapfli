@@ -62,8 +62,8 @@ These are enforced by lints, so the compiler will tell you when one is broken.
 - **No `unsafe`.** Every crate except `krapfli-cref` (the wrapper around the vendored C encoder)
   has `#![forbid(unsafe_code)]`. This also rules out hand-written SIMD intrinsics.
   `krapfli-seed` is adopted code, and it follows every rule below like the other crates; its
-  few local exceptions (inline hints, one long argument list, exact float comparisons, constant
-  tables, the cast helpers) each carry a reason and are listed in its `PROVENANCE.md`.
+  few local exceptions (measured inline hints, one long argument list, exact float comparisons,
+  constant tables, the cast helpers) each carry a reason and are listed in its `PROVENANCE.md`.
 - **No panics on any input.** No indexing or slicing with `[]`, no unchecked arithmetic, no `as`
   conversions, and no `unwrap`, `expect`, or `panic!` outside tests. Use `get`, checked or
   saturating arithmetic, `try_from`, and `Result`.
@@ -71,7 +71,16 @@ These are enforced by lints, so the compiler will tell you when one is broken.
   limited.
 - **Small units.** Functions stay under 80 lines and a cognitive complexity of 15. Files stay
   under 600 lines.
-- **Lint exceptions need a reason.** Write `#[expect(lint, reason = "...")]`.
+- **Lint exceptions need a good reason.** Write `#[expect(lint, reason = "...")]`, and keep an
+  exception only when both of these hold:
+  1. It buys something concrete, such as measured speed or compatibility (for example, output
+     that matches the reference encoder byte for byte). State the benefit, and the measurement
+     if there is one, in the reason.
+  2. The problem the lint exists to prevent either cannot happen at that site or is outweighed
+     by the benefit.
+
+  If either is missing, fix the code instead. Code that is only kept alive by a `dead_code`
+  exception should be deleted.
 - **No new dependencies without discussion.** Each one is attack surface and has to pass
   `cargo deny`.
 
