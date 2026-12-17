@@ -146,11 +146,12 @@ impl HqParams {
 
     /// Returns the ring buffer's window size in bits (`ComputeRbBits`).
     pub(crate) const fn rb_bits(&self) -> usize {
-        1 + if self.lgwin > self.lgblock {
+        let bits = if self.lgwin > self.lgblock {
             self.lgwin
         } else {
             self.lgblock
-        }
+        };
+        bits.saturating_add(1)
     }
 
     /// Returns the largest meta-block this encoder emits.
@@ -165,7 +166,7 @@ impl HqParams {
 
     /// Returns the largest backward distance (`BROTLI_MAX_BACKWARD_LIMIT`).
     pub(crate) const fn max_backward_limit(&self) -> usize {
-        (1usize << self.lgwin) - WINDOW_GAP
+        (1usize << self.lgwin).saturating_sub(WINDOW_GAP)
     }
 
     /// Returns the literal context model for a block (`ChooseContextMode`).

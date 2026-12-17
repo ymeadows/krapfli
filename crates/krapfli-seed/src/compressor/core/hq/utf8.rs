@@ -10,6 +10,7 @@
 //! signed context model over the UTF-8 one when the answer is no.
 
 use super::cast::{f64_from_usize, usize_from_f64};
+use crate::ix::{at, head, tail};
 
 /// Fraction of the input that has to parse as UTF-8 (`kMinUTF8Ratio`).
 const MIN_UTF8_RATIO: f64 = 0.75;
@@ -77,7 +78,7 @@ fn parse_as_utf8(input: &[u8]) -> (usize, u32) {
 /// parsed, or once too few remain for the rest to make up the difference.
 pub(crate) fn is_mostly_utf8(data: &[u8], pos: usize, mask: usize, length: usize) -> bool {
     let needed = utf8_bytes_needed(length);
-    let end = pos + length;
+    let end = pos.saturating_add(length);
     match data.get(pos..end) {
         Some(run) if end.saturating_sub(1) <= mask || length == 0 => reaches_in(run, needed),
         _ => reaches_wrapping(data, pos, mask, length, needed),
@@ -90,7 +91,7 @@ pub(crate) fn is_mostly_utf8(data: &[u8], pos: usize, mask: usize, length: usize
 /// `0.75 * length` is exact in an `f64` for every addressable length, so the
 /// count passes exactly when it reaches the next integer above the product.
 fn utf8_bytes_needed(length: usize) -> usize {
-    usize_from_f64(MIN_UTF8_RATIO * f64_from_usize(length)) + 1
+    usize_from_f64(MIN_UTF8_RATIO * f64_from_usize(length)).saturating_add(1)
 }
 
 /// Returns whether at least `needed` bytes of `run` belong to valid sequences.
@@ -98,36 +99,42 @@ fn utf8_bytes_needed(length: usize) -> usize {
 /// Eight bytes that are all ASCII other than NUL each parse as a one-byte
 /// sequence, so such a word is counted whole without decoding it.
 fn reaches_in(run: &[u8], needed: usize) -> bool {
-    const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
-    const LOW_BITS: u64 = 0x0101_0101_0101_0101;
     let mut size_utf8 = 0usize;
-    let mut index = 0usize;
-    while index < run.len() {
-        if let Some(word) = run.get(index..index + 8).and_then(<[u8]>::first_chunk::<8>) {
-            let word = u64::from_le_bytes(*word);
-            let has_zero = word.wrapping_sub(LOW_BITS) & !word & HIGH_BITS;
-            if word & HIGH_BITS == 0 && has_zero == 0 {
-                size_utf8 += 8;
-                index += 8;
-                if size_utf8 >= needed {
-                    return true;
-                }
-                continue;
-            }
-        }
-        let (bytes_read, symbol) = parse_as_utf8(&run[index..]);
-        index += bytes_read;
-        if symbol < NOT_UTF8 {
-            size_utf8 += bytes_read;
+    let mut rest = run;
+    while !rest.is_empty() {
+        if let Some(word) = rest.first_chunk::<8>()
+            && is_ascii_word(*word)
+        {
+            size_utf8 = size_utf8.saturating_add(8);
+            rest = tail(rest, 8);
             if size_utf8 >= needed {
                 return true;
             }
-        } else if size_utf8 + (run.len() - index) < needed {
+            continue;
+        }
+        let (bytes_read, symbol) = parse_as_utf8(rest);
+        rest = tail(rest, bytes_read);
+        if symbol < NOT_UTF8 {
+            size_utf8 = size_utf8.saturating_add(bytes_read);
+            if size_utf8 >= needed {
+                return true;
+            }
+        } else if size_utf8.saturating_add(rest.len()) < needed {
             // Even if every remaining byte parsed, the run would fall short.
             return false;
         }
     }
     size_utf8 >= needed
+}
+
+/// Returns whether all eight bytes are ASCII other than NUL.
+#[inline]
+fn is_ascii_word(word: [u8; 8]) -> bool {
+    const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
+    const LOW_BITS: u64 = 0x0101_0101_0101_0101;
+    let word = u64::from_le_bytes(word);
+    let has_zero = word.wrapping_sub(LOW_BITS) & !word & HIGH_BITS;
+    word & HIGH_BITS == 0 && has_zero == 0
 }
 
 /// [`reaches_in`] for a run that wraps the ring buffer.
@@ -138,22 +145,20 @@ fn reaches_wrapping(data: &[u8], pos: usize, mask: usize, length: usize, needed:
     // the decoder a contiguous view of a wrapping run.
     let mut window = [0u8; 4];
     while index < length {
-        let remaining = length - index;
+        let remaining = length.saturating_sub(index);
         let width = remaining.min(4);
+        let start = pos.wrapping_add(index);
         for (offset, slot) in window.iter_mut().enumerate().take(width) {
-            *slot = data
-                .get((pos + index + offset) & mask)
-                .copied()
-                .unwrap_or(0);
+            *slot = at(data, start.wrapping_add(offset) & mask);
         }
-        let (bytes_read, symbol) = parse_as_utf8(&window[..width]);
-        index += bytes_read;
+        let (bytes_read, symbol) = parse_as_utf8(head(&window, width));
+        index = index.saturating_add(bytes_read);
         if symbol < NOT_UTF8 {
-            size_utf8 += bytes_read;
+            size_utf8 = size_utf8.saturating_add(bytes_read);
             if size_utf8 >= needed {
                 return true;
             }
-        } else if size_utf8 + (length - index) < needed {
+        } else if size_utf8.saturating_add(length.saturating_sub(index)) < needed {
             return false;
         }
     }
