@@ -99,7 +99,12 @@ fn match_len_bytes(left: &[u8], right: &[u8]) -> usize {
 ///
 /// The comparison stops after `limit` bytes; neither side is read beyond it.
 /// A window that does not fit inside `data` yields zero rather than panicking.
-#[inline]
+#[expect(
+    clippy::inline_always,
+    reason = "measured: plain #[inline] on the match-length entry points costs about 2% more \
+              instructions at quality 11 (target/work/r4)"
+)]
+#[inline(always)]
 pub(crate) fn find_match_length<S: Simd>(
     simd: S,
     data: &[u8],
@@ -126,7 +131,12 @@ pub(crate) fn find_match_length<S: Simd>(
 /// loops carry no checks. Scalar on purpose: its callers compare static
 /// dictionary words of at most twenty-four bytes, where a vector loop would
 /// not pay for its setup. [`common_prefix_len_simd`] is the wide variant.
-#[inline]
+#[expect(
+    clippy::inline_always,
+    reason = "measured: plain #[inline] on the match-length entry points costs about 2% more \
+              instructions at quality 11 (target/work/r4)"
+)]
+#[inline(always)]
 pub(crate) fn common_prefix_len(left: &[u8], right: &[u8], limit: usize) -> usize {
     let limit = limit.min(left.len()).min(right.len());
     let whole_words = limit & !7;
@@ -144,7 +154,12 @@ pub(crate) fn common_prefix_len(left: &[u8], right: &[u8], limit: usize) -> usiz
 }
 
 /// Counts the leading equal bytes of two windows of the same length.
-#[inline]
+#[expect(
+    clippy::inline_always,
+    reason = "measured: plain #[inline] on the match-length entry points costs about 2% more \
+              instructions at quality 11 (target/work/r4)"
+)]
+#[inline(always)]
 fn scan_windows<S: Simd>(simd: S, left_window: &[u8], right_window: &[u8]) -> usize {
     let limit = left_window.len().min(right_window.len());
     let (left_window, right_window) = (ix::head(left_window, limit), ix::head(right_window, limit));
