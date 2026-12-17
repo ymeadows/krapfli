@@ -13,6 +13,7 @@
 //! what makes the encoder deterministic on data it never actually copied.
 
 use crate::cast::{low_u32, u32_to_usize, usize_low_u32};
+use crate::ix;
 use alloc::vec::Vec;
 
 /// Bytes of margin past the window, so eight-byte loads always have data.
@@ -67,9 +68,9 @@ impl RingBuffer {
         let tail_size = 1usize << lgblock;
         Self {
             size,
-            mask: size - 1,
+            mask: size.saturating_sub(1),
             tail_size,
-            total_size: size + tail_size,
+            total_size: size.saturating_add(tail_size),
             cur_size: 0,
             tail_start: 0,
             pos: 0,
@@ -103,7 +104,9 @@ impl RingBuffer {
     fn init_buffer(&mut self, buflen: usize) {
         // History outside the written range is never a valid match; write establishes
         // the sentinel/tail and clear_margin establishes the lookahead bytes.
-        let len = HEAD_ROOM + buflen + SLACK_FOR_EIGHT_BYTE_HASHING;
+        let len = HEAD_ROOM
+            .saturating_add(buflen)
+            .saturating_add(SLACK_FOR_EIGHT_BYTE_HASHING);
         // Exactly the reference's size: `resize` alone would round a growing
         // prefix up to twice its capacity, a whole window more than C holds.
         let additional = len.saturating_sub(self.data.len());
@@ -113,9 +116,13 @@ impl RingBuffer {
         // The two head bytes and the margin are zero, exactly as the reference
         // leaves them; `vec!` already provided that for a fresh allocation and
         // the copy above never reaches past `keep`.
-        let margin = HEAD_ROOM + self.cur_size;
-        self.data[..HEAD_ROOM].fill(0);
-        self.data[margin..margin + SLACK_FOR_EIGHT_BYTE_HASHING].fill(0);
+        let margin = HEAD_ROOM.saturating_add(self.cur_size);
+        ix::head_mut(&mut self.data, HEAD_ROOM).fill(0);
+        ix::sub_mut(
+            &mut self.data,
+            margin..margin.saturating_add(SLACK_FOR_EIGHT_BYTE_HASHING),
+        )
+        .fill(0);
     }
 
     /// Appends `bytes` to a window still holding only the written prefix,
@@ -126,7 +133,7 @@ impl RingBuffer {
     /// are appended rather than copied over a zero-filled extension, so each
     /// byte of the window is written once instead of twice.
     fn append_prefix(&mut self, bytes: &[u8], end: usize) {
-        let start = HEAD_ROOM + u32_to_usize(self.pos);
+        let start = HEAD_ROOM.saturating_add(u32_to_usize(self.pos));
         // The margin of the previous write is overwritten by the new bytes.
         self.data.truncate(start);
         // One growth for all three appends below, and for the rest of the
@@ -139,11 +146,18 @@ impl RingBuffer {
         };
         // The prefix grows by doubling, but never past the full layout (the
         // reference allocates exactly that much once the stream outgrows it).
-        let needed = HEAD_ROOM + expected + SLACK_FOR_EIGHT_BYTE_HASHING;
+        let needed = HEAD_ROOM
+            .saturating_add(expected)
+            .saturating_add(SLACK_FOR_EIGHT_BYTE_HASHING);
         if self.data.capacity() < needed {
-            let full = HEAD_ROOM + self.total_size + SLACK_FOR_EIGHT_BYTE_HASHING;
-            let target = needed.max(self.data.capacity() * 2).min(full).max(needed);
-            let additional = target - self.data.len();
+            let full = HEAD_ROOM
+                .saturating_add(self.total_size)
+                .saturating_add(SLACK_FOR_EIGHT_BYTE_HASHING);
+            let target = needed
+                .max(self.data.capacity().saturating_mul(2))
+                .min(full)
+                .max(needed);
+            let additional = target.saturating_sub(self.data.len());
             crate::checked::reserve_exact(&mut self.data, additional);
         }
         self.data.resize(start, 0);
@@ -158,7 +172,7 @@ impl RingBuffer {
 
     /// Writes `index`-th byte of the window, ignoring an out-of-range index.
     fn set(&mut self, index: usize, value: u8) {
-        if let Some(byte) = self.data.get_mut(HEAD_ROOM + index) {
+        if let Some(byte) = self.data.get_mut(HEAD_ROOM.saturating_add(index)) {
             *byte = value;
         }
     }
@@ -169,9 +183,11 @@ impl RingBuffer {
         if masked_pos >= self.tail_size {
             return;
         }
-        let count = bytes.len().min(self.tail_size - masked_pos);
-        let start = HEAD_ROOM + self.size + masked_pos;
-        if let Some(target) = self.data.get_mut(start..start + count)
+        let count = bytes.len().min(self.tail_size.saturating_sub(masked_pos));
+        let start = HEAD_ROOM
+            .saturating_add(self.size)
+            .saturating_add(masked_pos);
+        if let Some(target) = self.data.get_mut(start..start.saturating_add(count))
             && let Some(source) = bytes.get(..count)
         {
             crate::checked::copy(target, source);
@@ -180,18 +196,16 @@ impl RingBuffer {
 
     /// Appends `bytes` to the window (`RingBufferWrite`).
     pub(crate) fn write(&mut self, bytes: &[u8]) {
-        let end = u32_to_usize(self.pos) + bytes.len();
+        let end = u32_to_usize(self.pos).saturating_add(bytes.len());
         if self.cur_size < self.total_size && end < self.size.saturating_sub(8) {
             // Before the first wrap, only the written prefix and its seven
             // lookahead bytes can be read. Keep the logical mask unchanged.
             // Materialize the full layout before reaching the last two bytes
             // or reading into the tail, whose sentinel must remain exact.
             if self.pos == 0 {
-                self.tail_start = if bytes.len() < self.tail_size {
-                    bytes.len()
-                } else {
-                    0
-                };
+                self.tail_start = Some(bytes.len())
+                    .filter(|&len| len < self.tail_size)
+                    .unwrap_or(0);
             }
             self.append_prefix(bytes, end);
             // Below the ring size, as C's `(uint32_t)` assumes.
@@ -199,57 +213,74 @@ impl RingBuffer {
             return;
         }
         if self.cur_size < self.total_size {
-            let mirrored_end = u32_to_usize(self.pos).min(self.tail_size);
-            self.init_buffer(self.total_size);
-            self.set(self.size - 2, 0);
-            self.set(self.size - 1, 0);
-            self.set(self.size, TAIL_SENTINEL);
-            // Replay the tail copies deferred while storing only a prefix.
-            // A short first write left this range untouched in the reference.
-            if self.tail_start < mirrored_end {
-                crate::checked::copy_within(
-                    &mut self.data,
-                    HEAD_ROOM + self.tail_start..HEAD_ROOM + mirrored_end,
-                    HEAD_ROOM + self.size + self.tail_start,
-                );
-            }
+            self.materialize();
         }
 
         let masked_pos = u32_to_usize(self.pos) & self.mask;
         self.write_tail(bytes);
-        if masked_pos + bytes.len() <= self.size {
-            let start = HEAD_ROOM + masked_pos;
-            if let Some(target) = self.data.get_mut(start..start + bytes.len()) {
+        self.write_body(masked_pos, bytes);
+        self.advance(bytes.len());
+    }
+
+    /// Grows a prefix-only window to the full layout, with the reference's
+    /// filler bytes and the tail copies it deferred.
+    fn materialize(&mut self) {
+        let mirrored_end = u32_to_usize(self.pos).min(self.tail_size);
+        self.init_buffer(self.total_size);
+        self.set(self.size.saturating_sub(2), 0);
+        self.set(self.size.saturating_sub(1), 0);
+        self.set(self.size, TAIL_SENTINEL);
+        // Replay the tail copies deferred while storing only a prefix.
+        // A short first write left this range untouched in the reference.
+        if self.tail_start < mirrored_end {
+            crate::checked::copy_within(
+                &mut self.data,
+                HEAD_ROOM.saturating_add(self.tail_start)..HEAD_ROOM.saturating_add(mirrored_end),
+                HEAD_ROOM
+                    .saturating_add(self.size)
+                    .saturating_add(self.tail_start),
+            );
+        }
+    }
+
+    /// Copies `bytes` into the window at `masked_pos`, wrapping to the start
+    /// past the end of the ring.
+    fn write_body(&mut self, masked_pos: usize, bytes: &[u8]) {
+        let start = HEAD_ROOM.saturating_add(masked_pos);
+        if masked_pos.saturating_add(bytes.len()) <= self.size {
+            if let Some(target) = self.data.get_mut(start..start.saturating_add(bytes.len())) {
                 crate::checked::copy(target, bytes);
             }
-        } else {
-            let head = (self.total_size - masked_pos).min(bytes.len());
-            let start = HEAD_ROOM + masked_pos;
-            if let Some(target) = self.data.get_mut(start..start + head)
-                && let Some(source) = bytes.get(..head)
-            {
-                crate::checked::copy(target, source);
-            }
-            let wrapped = self.size - masked_pos;
-            if let Some(source) = bytes.get(wrapped..) {
-                let count = source.len();
-                if let Some(target) = self.data.get_mut(HEAD_ROOM..HEAD_ROOM + count) {
-                    crate::checked::copy(target, source);
-                }
-            }
+            return;
         }
+        let head = self.total_size.saturating_sub(masked_pos).min(bytes.len());
+        if let Some(target) = self.data.get_mut(start..start.saturating_add(head))
+            && let Some(source) = bytes.get(..head)
+        {
+            crate::checked::copy(target, source);
+        }
+        let wrapped = self.size.saturating_sub(masked_pos);
+        let Some(source) = bytes.get(wrapped..) else {
+            return;
+        };
+        if let Some(target) = self
+            .data
+            .get_mut(HEAD_ROOM..HEAD_ROOM.saturating_add(source.len()))
+        {
+            crate::checked::copy(target, source);
+        }
+    }
 
+    /// Refreshes the two head bytes and advances the position by `len`.
+    fn advance(&mut self, len: usize) {
         let not_first_lap = (self.pos & (1u32 << 31)) != 0;
         let pos_mask = (1u32 << 31) - 1;
-        let last_but_one = self.buffer().get(self.size - 2).copied().unwrap_or(0);
-        let last = self.buffer().get(self.size - 1).copied().unwrap_or(0);
-        if let Some(byte) = self.data.get_mut(0) {
-            *byte = last_but_one;
-        }
-        if let Some(byte) = self.data.get_mut(1) {
-            *byte = last;
-        }
-        self.pos = (self.pos & pos_mask) + (usize_low_u32(bytes.len()) & pos_mask);
+        let last_but_one = ix::at(self.buffer(), self.size.saturating_sub(2));
+        let last = ix::at(self.buffer(), self.size.saturating_sub(1));
+        ix::set(&mut self.data, 0, last_but_one);
+        ix::set(&mut self.data, 1, last);
+        // Both terms are below 2^31, so the sum fits (C's `uint32_t` add).
+        self.pos = (self.pos & pos_mask).wrapping_add(usize_low_u32(len) & pos_mask);
         if not_first_lap {
             self.pos |= 1u32 << 31;
         }
@@ -263,8 +294,10 @@ impl RingBuffer {
         if u32_to_usize(self.pos) > self.mask {
             return;
         }
-        let start = HEAD_ROOM + u32_to_usize(self.pos);
-        let end = (start + SLACK_FOR_EIGHT_BYTE_HASHING).min(self.data.len());
+        let start = HEAD_ROOM.saturating_add(u32_to_usize(self.pos));
+        let end = start
+            .saturating_add(SLACK_FOR_EIGHT_BYTE_HASHING)
+            .min(self.data.len());
         if let Some(target) = self.data.get_mut(start..end) {
             target.fill(0);
         }
@@ -281,7 +314,8 @@ pub(crate) const fn wrap_position(position: u64) -> u32 {
     let result = low_u32(position);
     let gb = position >> 30;
     if gb > 2 {
-        (result & ((1u32 << 30) - 1)) | ((low_u32((gb - 1) & 1) + 1) << 30)
+        // `gb` is above 2, and the half is 1 or 2 (C's unsigned arithmetic).
+        (result & ((1u32 << 30) - 1)) | (low_u32(gb.wrapping_sub(1) & 1).wrapping_add(1) << 30)
     } else {
         result
     }

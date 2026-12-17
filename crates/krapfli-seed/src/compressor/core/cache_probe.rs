@@ -27,25 +27,29 @@ const LANE_CODES: [u8; 16] = [9, 7, 5, 0, 4, 6, 8, 2, 15, 13, 11, 1, 10, 12, 14,
 
 /// Maps one byte of a lane mask to the code bits it stands for: the low byte
 /// of the mask through the first table, the high byte through the second.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "evaluated at compile time, where an out-of-bounds index is a build error"
+)]
 const LANE_CODE_BITS: [[u16; 256]; 2] = {
     let mut tables = [[0u16; 256]; 2];
-    let mut half = 0;
-    while half < 2 {
-        let mut byte = 0;
-        while byte < 256 {
-            let mut lane = 0;
-            while lane < 8 {
-                if byte & (1 << lane) != 0 {
-                    tables[half][byte] |= 1 << LANE_CODES[half * 8 + lane];
-                }
-                lane += 1;
-            }
-            byte += 1;
+    // One pass over every (half, byte, lane), lane fastest.
+    let mut step = 0;
+    while step < 2 * 256 * 8 {
+        let (half, byte, lane) = (step / (256 * 8), step / 8 % 256, step % 8);
+        if byte & (1 << lane) != 0 {
+            tables[half][byte] |= 1 << LANE_CODES[half * 8 + lane];
         }
-        half += 1;
+        step += 1;
     }
     tables
 };
+
+/// The code bits for `byte` (below 256) in one table of [`LANE_CODE_BITS`].
+#[inline]
+fn lane_code_bits(table: &[u16; 256], byte: u16) -> u16 {
+    crate::ix::at(table, usize::from(byte))
+}
 
 /// The lanes of one run, forced through when its bytes cannot be read as one
 /// contiguous word.
@@ -56,6 +60,10 @@ const CODE_SLOTS: [u32; 16] = [0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
 
 /// What each short code adds to it (`kDistanceCacheOffset`), as a wrapping
 /// `u32`.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "evaluated at compile time, where an out-of-bounds index is a build error"
+)]
 const CODE_OFFSETS: [u32; 16] = {
     const SIGNED: [i32; 16] = [0, 0, 0, 0, -1, 1, -2, 2, -3, 3, -1, 1, -2, 2, -3, 3];
     let mut offsets = [0u32; 16];
@@ -72,7 +80,7 @@ const CODE_OFFSETS: [u32; 16] = {
 ///
 /// Distances are carried as wrapping `u32`s: an `i32` keeps its bits, so a
 /// zero or negative distance stays outside every admissible range.
-#[inline(always)]
+#[inline]
 pub(crate) fn derived_distances<S: Simd>(simd: S, remembered: &[i32; 4]) -> u32x16<S> {
     let slots = u32x16::load_array(simd, CODE_SLOTS);
     let mut distances = u32x16::splat(simd, i32_bits_u32(remembered[0]));
@@ -81,7 +89,7 @@ pub(crate) fn derived_distances<S: Simd>(simd: S, remembered: &[i32; 4]) -> u32x
             .simd_eq(u32x16::splat(simd, usize_low_u32(slot)))
             .select(u32x16::splat(simd, i32_bits_u32(distance)), distances);
     }
-    distances + u32x16::load_array(simd, CODE_OFFSETS)
+    distances.wrapping_add(u32x16::load_array(simd, CODE_OFFSETS))
 }
 
 /// One search position's view of the ring.
@@ -114,7 +122,7 @@ impl ProbeSite<'_> {
     /// [`derived_distances`] derives them — the byte runs are read around
     /// the first two. Without `WIDE`, only codes 0–9 are of interest: the
     /// second run is not read and codes 10–15 are meaningless.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn candidates<S: Simd, const WIDE: bool>(
         self,
         simd: S,
@@ -123,11 +131,11 @@ impl ProbeSite<'_> {
         best_len: usize,
         continuation: u8,
     ) -> Candidates {
-        debug_assert!(self.max_distance < 1 << 31);
         // The scalar `backward.wrapping_sub(1) < max_distance`, lane by lane:
         // a zero distance wraps below the bound and a negative one above it.
         let valid = low_u16(
-            (distances - u32x16::splat(simd, 1))
+            distances
+                .wrapping_sub(u32x16::splat(simd, 1))
                 // `max_distance` is below 2^31 and a 16-lane mask has 16 bits.
                 .simd_lt(u32x16::splat(simd, usize_low_u32(self.max_distance)))
                 .to_bitmask(),
@@ -150,8 +158,8 @@ impl ProbeSite<'_> {
         ) | low_forced
             | high_forced << 8;
         Candidates {
-            agree: LANE_CODE_BITS[0][usize::from(lanes & 0xFF)]
-                | LANE_CODE_BITS[1][usize::from(lanes >> 8)],
+            agree: lane_code_bits(&LANE_CODE_BITS[0], lanes & 0xFF)
+                | lane_code_bits(&LANE_CODE_BITS[1], lanes >> 8),
             valid,
         }
     }
@@ -159,7 +167,7 @@ impl ProbeSite<'_> {
     /// Reads the byte at `best_len` for the seven distances around `nudged`
     /// and for `single`, returning them as one word in lane order and the
     /// run lanes that could not be read that way.
-    #[inline(always)]
+    #[inline]
     fn run(self, nudged: i32, single: i32, best_len: usize, continuation: u8) -> (u64, u16) {
         // Lane `i` probes `nudged + 3 - i`; with no wrap inside the run its
         // masked position is `start + i`, the scalar probe's own.
@@ -187,7 +195,7 @@ impl ProbeSite<'_> {
 
     /// The byte a copy from `distance` would have to agree on, or a byte that
     /// cannot agree when there is none.
-    #[inline(always)]
+    #[inline]
     fn byte(self, distance: i32, best_len: usize, continuation: u8) -> u8 {
         let at =
             (self.cur_ix.wrapping_sub(i32_to_usize(distance)) & self.mask).wrapping_add(best_len);

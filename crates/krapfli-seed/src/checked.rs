@@ -15,7 +15,7 @@ use core::ops::Range;
 
 /// Copies `source` into `target`; when the lengths differ, only the common
 /// prefix.
-#[inline(always)]
+#[inline]
 pub(crate) fn copy<T: Copy>(target: &mut [T], source: &[T]) {
     let len = target.len().min(source.len());
     if let (Some(target), Some(source)) = (target.get_mut(..len), source.get(..len)) {
@@ -48,7 +48,7 @@ pub(crate) fn copy_within<T: Copy>(slice: &mut [T], source: Range<usize>, dest: 
     let in_bounds = source.start <= source.end
         && source.end <= slice.len()
         && dest
-            .checked_add(source.end - source.start)
+            .checked_add(source.end.saturating_sub(source.start))
             .is_some_and(|end| end <= slice.len());
     if in_bounds {
         #[allow(
@@ -102,7 +102,7 @@ pub(crate) const fn div_ceil(numerator: usize, divisor: usize) -> usize {
         numerator.checked_div(divisor),
         numerator.checked_rem(divisor),
     ) {
-        (Some(quotient), Some(remainder)) if remainder != 0 => quotient + 1,
+        (Some(quotient), Some(remainder)) if remainder != 0 => quotient.saturating_add(1),
         (Some(quotient), _) => quotient,
         _ => 0,
     }

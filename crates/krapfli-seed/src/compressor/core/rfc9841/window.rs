@@ -81,9 +81,9 @@ impl ResolvedWindow {
         } else if bits == 17 {
             (1, 7)
         } else if bits > 17 {
-            (usize_low_u16(((bits - 17) << 1) | 0x01), 4)
+            (usize_low_u16((bits.saturating_sub(17) << 1) | 0x01), 4)
         } else {
-            (usize_low_u16(((bits - 8) << 4) | 0x01), 7)
+            (usize_low_u16((bits.saturating_sub(8) << 4) | 0x01), 7)
         }
     }
 }
