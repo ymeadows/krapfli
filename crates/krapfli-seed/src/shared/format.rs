@@ -92,10 +92,14 @@ impl ContextMode {
     /// Returns the context of a literal preceded by `prev1` and `prev2`.
     ///
     /// Mirrors `BROTLI_CONTEXT`.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn context(self, prev1: u8, prev2: u8) -> usize {
         let lut = self.lut();
-        usize::from(lut[usize::from(prev1)] | lut[256 + usize::from(prev2)])
+        // Both indices are below 512 (`prev2 | 256` is `256 + prev2`), so neither
+        // read can miss.
+        let low = crate::ix::at(lut, usize::from(prev1));
+        let high = crate::ix::at(lut, usize::from(prev2) | 256);
+        usize::from(low | high)
     }
 }
 
