@@ -64,10 +64,12 @@ impl DistanceParams {
     /// symbol the alphabet can express is also one the stream may use, so the
     /// limit and the maximum alphabet coincide.
     pub(crate) const fn new(postfix_bits: u32, num_direct: u32) -> Self {
-        let alphabet_size_max =
-            NUM_DISTANCE_SHORT_CODES + num_direct + (MAX_DISTANCE_BITS << (postfix_bits + 1));
-        let max_distance = num_direct + (1u32 << (MAX_DISTANCE_BITS + postfix_bits + 2))
-            - (1u32 << (postfix_bits + 2));
+        let alphabet_size_max = NUM_DISTANCE_SHORT_CODES
+            .saturating_add(num_direct)
+            .saturating_add(MAX_DISTANCE_BITS.unbounded_shl(postfix_bits.saturating_add(1)));
+        let max_distance = num_direct
+            .saturating_add(1u32.unbounded_shl(postfix_bits.saturating_add(MAX_DISTANCE_BITS + 2)))
+            .saturating_sub(1u32.unbounded_shl(postfix_bits.saturating_add(2)));
         Self {
             postfix_bits,
             num_direct,
@@ -85,8 +87,9 @@ impl DistanceParams {
     /// that may actually occur stop at [`MAX_ALLOWED_DISTANCE`]. The two are no
     /// longer equal, which is why the meta-block writer keeps them apart.
     pub(crate) const fn new_large(postfix_bits: u32, num_direct: u32) -> Self {
-        let alphabet_size_max =
-            NUM_DISTANCE_SHORT_CODES + num_direct + (LARGE_MAX_DISTANCE_BITS << (postfix_bits + 1));
+        let alphabet_size_max = NUM_DISTANCE_SHORT_CODES
+            .saturating_add(num_direct)
+            .saturating_add(LARGE_MAX_DISTANCE_BITS.unbounded_shl(postfix_bits.saturating_add(1)));
         let limit = distance_code_limit(MAX_ALLOWED_DISTANCE, postfix_bits, num_direct);
         Self {
             postfix_bits,
@@ -140,50 +143,62 @@ const fn distance_code_limit(
         // Only reachable for a limit smaller than the direct codes, which no
         // caller can currently ask for; kept so the function is total.
         return DistanceCodeLimit {
-            max_alphabet_size: max_distance + NUM_DISTANCE_SHORT_CODES,
+            max_alphabet_size: max_distance.saturating_add(NUM_DISTANCE_SHORT_CODES),
             max_distance,
         };
     }
     // Work from the first distance the alphabet must not be able to express,
     // with the directly encoded region and the postfix interleaving removed.
-    let forbidden = max_distance + 1;
-    let postfix = (1u32 << postfix_bits) - 1;
-    let offset = ((forbidden - num_direct - 1) >> postfix_bits) + 4;
+    let forbidden = max_distance.saturating_add(1);
+    let postfix = 1u32.unbounded_shl(postfix_bits).saturating_sub(1);
+    let offset = forbidden
+        .saturating_sub(num_direct)
+        .saturating_sub(1)
+        .unbounded_shr(postfix_bits)
+        .saturating_add(4);
 
     // Floor of the base-2 logarithm of `offset / 2`.
     let mut distance_bits = 0u32;
     let mut rest = offset / 2;
     while rest != 0 {
-        distance_bits += 1;
+        distance_bits = distance_bits.saturating_add(1);
         rest >>= 1;
     }
-    distance_bits -= 1;
+    distance_bits = distance_bits.saturating_sub(1);
 
     // One bit of the range is addressed by the subrange ("half") instead.
     // `offset >= 4` forces `distance_bits >= 1`, so the shift below never
     // underflows.
-    let half = (offset >> distance_bits) & 1;
-    let group = ((distance_bits - 1) << 1) | half;
+    let half = offset.unbounded_shr(distance_bits) & 1;
+    let group = (distance_bits.saturating_sub(1) << 1) | half;
     if group == 0 {
         // Cannot happen for a limit above 128; kept for completeness.
         return DistanceCodeLimit {
-            max_alphabet_size: num_direct + NUM_DISTANCE_SHORT_CODES,
+            max_alphabet_size: num_direct.saturating_add(NUM_DISTANCE_SHORT_CODES),
             max_distance: num_direct,
         };
     }
     // That group covers the forbidden distance, so the last permitted group is
     // the one below it, and the extra-bit width has to be recomputed for it.
-    let group = group - 1;
-    let distance_bits = (group >> 1) + 1;
-    let extra = (1u32 << distance_bits) - 1;
-    let start = (1u32 << (distance_bits + 1)) - 4 + ((group & 1) << distance_bits);
+    let group = group.saturating_sub(1);
+    let distance_bits = (group >> 1).saturating_add(1);
+    let extra = 1u32.unbounded_shl(distance_bits).saturating_sub(1);
+    let start = 1u32
+        .unbounded_shl(distance_bits.saturating_add(1))
+        .saturating_sub(4)
+        .saturating_add((group & 1).unbounded_shl(distance_bits));
 
     DistanceCodeLimit {
-        max_alphabet_size: ((group << postfix_bits) | postfix)
-            + num_direct
-            + NUM_DISTANCE_SHORT_CODES
-            + 1,
-        max_distance: ((start + extra) << postfix_bits) + postfix + num_direct + 1,
+        max_alphabet_size: (group.unbounded_shl(postfix_bits) | postfix)
+            .saturating_add(num_direct)
+            .saturating_add(NUM_DISTANCE_SHORT_CODES)
+            .saturating_add(1),
+        max_distance: start
+            .saturating_add(extra)
+            .unbounded_shl(postfix_bits)
+            .saturating_add(postfix)
+            .saturating_add(num_direct)
+            .saturating_add(1),
     }
 }
 

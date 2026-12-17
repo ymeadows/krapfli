@@ -22,7 +22,7 @@ pub(crate) trait Kernel {
 }
 
 /// Runs `kernel` with the scalar token (krapfli-seed has no other level).
-#[inline(always)]
+#[inline]
 pub(crate) fn run<K: Kernel>(kernel: K) -> K::Output {
     kernel.run(Scalar)
 }

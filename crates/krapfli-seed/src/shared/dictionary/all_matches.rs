@@ -30,6 +30,10 @@ use crate::simd::Simd;
 #[cfg(test)]
 use crate::simd::u8x32;
 
+mod suffixes;
+
+use suffixes::Hit;
+
 /// Value marking "no word of this length matched" (`kInvalidMatch`).
 pub(crate) const INVALID_MATCH: u32 = 0x0FFF_FFFF;
 
@@ -71,13 +75,14 @@ struct DictWord {
 #[inline]
 fn item(index: usize) -> Option<DictWord> {
     let chunk = WORD_ITEMS
-        .get(4 * index..)
+        .get(index.saturating_mul(4)..)
         .and_then(<[u8]>::first_chunk::<4>)?;
+    let &[len, transform, idx_low, idx_high] = chunk;
     Some(DictWord {
-        len: usize::from(chunk[0] & 0x1F),
-        transform: chunk[1],
-        idx: usize::from(u16::from_le_bytes([chunk[2], chunk[3]])),
-        last: chunk[0] & 0x80 != 0,
+        len: usize::from(len & 0x1F),
+        transform,
+        idx: usize::from(u16::from_le_bytes([idx_low, idx_high])),
+        last: len & 0x80 != 0,
     })
 }
 
@@ -98,7 +103,7 @@ fn hash15(data: &[u8]) -> usize {
 #[inline]
 fn bucket_head(data: &[u8]) -> Option<usize> {
     let chunk = BUCKETS
-        .get(2 * hash15(data)..)
+        .get(hash15(data).saturating_mul(2)..)
         .and_then(<[u8]>::first_chunk::<2>)?;
     let offset = usize::from(u16::from_le_bytes(*chunk));
     (offset != 0).then_some(offset)
@@ -107,7 +112,7 @@ fn bucket_head(data: &[u8]) -> Option<usize> {
 /// Returns where word `idx` among those of length `len` starts.
 #[inline]
 fn word_offset(len: usize, idx: usize) -> Option<usize> {
-    Some(u32_to_usize(*BUILTIN_OFFSETS_BY_LENGTH.get(len)?) + len * idx)
+    Some(u32_to_usize(*BUILTIN_OFFSETS_BY_LENGTH.get(len)?).saturating_add(len.saturating_mul(idx)))
 }
 
 /// Returns the bytes of word `idx` among those of length `len`.
@@ -132,6 +137,11 @@ enum Case {
 /// agreeing prefix of a whole word is the mask's trailing ones. `None` when
 /// either side holds fewer than 32 bytes — the last words of the dictionary,
 /// or the end of the input — which the scalar comparison then handles.
+#[expect(
+    clippy::inline_always,
+    reason = "measured: plain #[inline] on the per-word comparisons costs about 3% more \
+              instructions at quality 11 on text (target/work/t4)"
+)]
 #[inline(always)]
 fn agreeing_lanes<S: Simd>(simd: S, offset: usize, data: &[u8], case: Case) -> Option<u32> {
     let _ = simd;
@@ -157,6 +167,8 @@ fn agreeing_lanes<S: Simd>(simd: S, offset: usize, data: &[u8], case: Case) -> O
 /// ASCII lowercase letter (`a..=z`). Exact for every byte value: a byte with
 /// bit 7 set is never a letter, and for the others the two additions cannot
 /// carry into the next byte.
+// Measured with the per-word comparisons that call it: plain #[inline]
+// costs about 3% more instructions at quality 11 on text (target/work/t4).
 #[inline(always)]
 const fn lowercase_bits(word: u64) -> u64 {
     const HIGH: u64 = 0x8080_8080_8080_8080;
@@ -169,6 +181,8 @@ const fn lowercase_bits(word: u64) -> u64 {
 
 /// Bit `i` of the result (of 8) is set where byte `i` of `a` equals byte `i`
 /// of `b`. Exact: the zero-byte test below has no false positives.
+// Measured with the per-word comparisons that call it: plain #[inline]
+// costs about 3% more instructions at quality 11 on text (target/work/t4).
 #[inline(always)]
 const fn equal_bytes(a: u64, b: u64) -> u32 {
     const HIGH: u64 = 0x8080_8080_8080_8080;
@@ -196,7 +210,7 @@ fn words_of_length(len: usize) -> usize {
 #[inline]
 fn add_match(distance: usize, len: usize, len_code: usize, matches: &mut [u32]) {
     // As C's `(uint32_t)distance`; dictionary distances fit u32.
-    let packed = (usize_low_u32(distance) << 5) + usize_low_u32(len_code);
+    let packed = (usize_low_u32(distance) << 5).saturating_add(usize_low_u32(len_code));
     if let Some(slot) = matches.get_mut(len) {
         *slot = (*slot).min(packed);
     }
@@ -205,6 +219,11 @@ fn add_match(distance: usize, len: usize, len_code: usize, matches: &mut [u32]) 
 /// Returns how many leading bytes of word `(len, id)` agree with `data`.
 ///
 /// Mirrors `DictMatchLength`.
+#[expect(
+    clippy::inline_always,
+    reason = "measured: plain #[inline] on the per-word comparisons costs about 3% more \
+              instructions at quality 11 on text (target/work/t4)"
+)]
 #[inline(always)]
 fn dict_match_length<S: Simd>(simd: S, data: &[u8], id: usize, len: usize, maxlen: usize) -> usize {
     let Some(word) = word(len, id) else {
@@ -223,6 +242,11 @@ fn dict_match_length<S: Simd>(simd: S, data: &[u8], id: usize, len: usize, maxle
 ///
 /// Mirrors `IsMatch`. The lookup table only ever carries ASCII-uppercasable
 /// words for the two case transforms, so uppercasing is the plain bit flip.
+#[expect(
+    clippy::inline_always,
+    reason = "measured: plain #[inline] on the per-word comparisons costs about 3% more \
+              instructions at quality 11 on text (target/work/t4)"
+)]
 #[inline(always)]
 fn is_match<S: Simd>(simd: S, w: DictWord, data: &[u8], max_length: usize) -> bool {
     if w.len > max_length {
@@ -247,12 +271,15 @@ fn is_match<S: Simd>(simd: S, w: DictWord, data: &[u8], max_length: usize) -> bo
     match case {
         Case::Identity => common_prefix_len(dict, data, w.len) == w.len,
         Case::UppercaseFirst => {
-            let (Some(&first), Some(&target)) = (dict.first(), data.first()) else {
+            let (Some((&first, dict_rest)), Some((&target, data_rest))) =
+                (dict.split_first(), data.split_first())
+            else {
                 return false;
             };
+            let rest_len = w.len.saturating_sub(1);
             first.is_ascii_lowercase()
                 && (first ^ 32) == target
-                && common_prefix_len(&dict[1..], &data[1..], w.len - 1) == w.len - 1
+                && common_prefix_len(dict_rest, data_rest, rest_len) == rest_len
         }
         Case::UppercaseAll => dict.iter().zip(data).take(w.len).all(|(&left, &right)| {
             if left.is_ascii_lowercase() {
@@ -261,6 +288,33 @@ fn is_match<S: Simd>(simd: S, w: DictWord, data: &[u8], max_length: usize) -> bo
                 left == right
             }
         }),
+    }
+}
+
+/// The entries of the bucket the four bytes at the start of `data` hash
+/// into, head first, up to and including the one marked last.
+#[inline]
+fn bucket_words(data: &[u8]) -> impl Iterator<Item = DictWord> {
+    let mut next = bucket_head(data);
+    core::iter::from_fn(move || {
+        let w = item(next?)?;
+        next = if w.last {
+            None
+        } else {
+            next.map(|offset| offset.saturating_add(1))
+        };
+        Some(w)
+    })
+}
+
+/// Starts recording matches of word `w`.
+#[inline]
+fn hit(w: DictWord, matches: &mut [u32]) -> Hit<'_> {
+    Hit {
+        id: w.idx,
+        len: w.len,
+        count: words_of_length(w.len),
+        matches,
     }
 }
 
@@ -291,7 +345,7 @@ pub(crate) fn find_all<S: Simd>(
 /// Words matching at the start of `data`, with their suffix transforms.
 ///
 /// Covers the identity, omit-last and uppercase families.
-#[inline(always)]
+#[inline]
 fn plain_and_uppercase<S: Simd>(
     simd: S,
     data: &[u8],
@@ -300,357 +354,93 @@ fn plain_and_uppercase<S: Simd>(
     matches: &mut [u32],
 ) -> bool {
     let mut found = false;
-    let Some(mut offset) = bucket_head(data) else {
-        return false;
-    };
-    loop {
-        let Some(w) = item(offset) else { return found };
-        offset += 1;
-        let l = w.len;
-        let n = words_of_length(l);
-        let id = w.idx;
-        let end = w.last;
-
-        if w.transform == 0 {
-            let matchlen = dict_match_length(simd, data, id, l, max_length);
-
-            // "" + IDENTITY + ""
-            if matchlen == l {
-                add_match(id, l, l, matches);
-                found = true;
-            }
-            // "" + OMIT_LAST_1 + "" and "" + OMIT_LAST_1 + "ing "
-            if matchlen + 1 >= l {
-                add_match(id + 12 * n, l - 1, l, matches);
-                if l + 2 < max_length
-                    && data.get(l - 1) == Some(&b'i')
-                    && data.get(l) == Some(&b'n')
-                    && data.get(l + 1) == Some(&b'g')
-                    && data.get(l + 2) == Some(&b' ')
-                {
-                    add_match(id + 49 * n, l + 3, l, matches);
-                }
-                found = true;
-            }
-            // "" + OMIT_LAST_# + "" for # from two to nine
-            let mut minlen = min_length;
-            if l > 9 {
-                minlen = minlen.max(l - 9);
-            }
-            let maxlen = matchlen.min(l.saturating_sub(2));
-            for len in minlen..=maxlen {
-                let cut = l - len;
-                let transform_id =
-                    (cut << 2) + u64_low_usize((CUTOFF_TRANSFORMS >> (cut * 6)) & 0x3F);
-                add_match(id + transform_id * n, len, l, matches);
-                found = true;
-            }
-
-            if matchlen < l || l + 6 >= max_length {
-                if end {
-                    return found;
-                }
-                continue;
-            }
-            // "" + IDENTITY + <suffix>
-            let s = data.get(l..).unwrap_or_default();
-            identity_suffix(s, id, l, n, max_length, matches);
+    for w in bucket_words(data) {
+        let mut hit = hit(w, matches);
+        found |= if w.transform == 0 {
+            plain_word(simd, data, min_length, max_length, &mut hit)
         } else {
-            // UPPERCASE_FIRST or UPPERCASE_ALL.
-            let is_all_caps = w.transform != TRANSFORM_UPPERCASE_FIRST;
-            if !is_match(simd, w, data, max_length) {
-                if end {
-                    return found;
-                }
-                continue;
-            }
-            // "" + kUppercase{First,All} + ""
-            add_match(id + if is_all_caps { 44 } else { 9 } * n, l, l, matches);
-            found = true;
-            if l + 1 >= max_length {
-                if end {
-                    return found;
-                }
-                continue;
-            }
-            // "" + kUppercase{First,All} + <suffix>
-            let s = data.get(l..).unwrap_or_default();
-            uppercase_suffix(s, id, l, n, is_all_caps, matches);
-        }
-
-        if end {
-            return found;
-        }
+            uppercase_word(simd, w, data, max_length, &mut hit)
+        };
     }
+    found
 }
 
-/// The `"" + IDENTITY + <suffix>` transform family.
-#[expect(
-    clippy::collapsible_match,
-    reason = "the nesting mirrors the reference's decision tree byte for byte; \
-              folding a test into its arm's pattern would break the \
-              correspondence this port is audited against"
-)]
-fn identity_suffix(
-    s: &[u8],
-    id: usize,
-    l: usize,
-    n: usize,
+/// One identity entry of [`plain_and_uppercase`]: the word itself, its
+/// omit-last cuts, and its suffix transforms.
+#[inline]
+fn plain_word<S: Simd>(
+    simd: S,
+    data: &[u8],
+    min_length: usize,
     max_length: usize,
-    matches: &mut [u32],
-) {
-    let at = |i: usize| s.get(i).copied().unwrap_or(0);
-    match at(0) {
-        b' ' => {
-            add_match(id + n, l + 1, l, matches);
-            match at(1) {
-                b'a' => match at(2) {
-                    b' ' => add_match(id + 28 * n, l + 3, l, matches),
-                    b's' => {
-                        if at(3) == b' ' {
-                            add_match(id + 46 * n, l + 4, l, matches);
-                        }
-                    }
-                    b't' => {
-                        if at(3) == b' ' {
-                            add_match(id + 60 * n, l + 4, l, matches);
-                        }
-                    }
-                    b'n' => {
-                        if at(3) == b'd' && at(4) == b' ' {
-                            add_match(id + 10 * n, l + 5, l, matches);
-                        }
-                    }
-                    _ => {}
-                },
-                b'b' => {
-                    if at(2) == b'y' && at(3) == b' ' {
-                        add_match(id + 38 * n, l + 4, l, matches);
-                    }
-                }
-                b'i' => match at(2) {
-                    b'n' => {
-                        if at(3) == b' ' {
-                            add_match(id + 16 * n, l + 4, l, matches);
-                        }
-                    }
-                    b's' => {
-                        if at(3) == b' ' {
-                            add_match(id + 47 * n, l + 4, l, matches);
-                        }
-                    }
-                    _ => {}
-                },
-                b'f' => match at(2) {
-                    b'o' => {
-                        if at(3) == b'r' && at(4) == b' ' {
-                            add_match(id + 25 * n, l + 5, l, matches);
-                        }
-                    }
-                    b'r' => {
-                        if at(3) == b'o' && at(4) == b'm' && at(5) == b' ' {
-                            add_match(id + 37 * n, l + 6, l, matches);
-                        }
-                    }
-                    _ => {}
-                },
-                b'o' => match at(2) {
-                    b'f' => {
-                        if at(3) == b' ' {
-                            add_match(id + 8 * n, l + 4, l, matches);
-                        }
-                    }
-                    b'n' => {
-                        if at(3) == b' ' {
-                            add_match(id + 45 * n, l + 4, l, matches);
-                        }
-                    }
-                    _ => {}
-                },
-                b'n' => {
-                    if at(2) == b'o' && at(3) == b't' && at(4) == b' ' {
-                        add_match(id + 80 * n, l + 5, l, matches);
-                    }
-                }
-                b't' => match at(2) {
-                    b'h' => match at(3) {
-                        b'e' => {
-                            if at(4) == b' ' {
-                                add_match(id + 5 * n, l + 5, l, matches);
-                            }
-                        }
-                        b'a' => {
-                            if at(4) == b't' && at(5) == b' ' {
-                                add_match(id + 29 * n, l + 6, l, matches);
-                            }
-                        }
-                        _ => {}
-                    },
-                    b'o' => {
-                        if at(3) == b' ' {
-                            add_match(id + 17 * n, l + 4, l, matches);
-                        }
-                    }
-                    _ => {}
-                },
-                b'w' => {
-                    if at(2) == b'i' && at(3) == b't' && at(4) == b'h' && at(5) == b' ' {
-                        add_match(id + 35 * n, l + 6, l, matches);
-                    }
-                }
-                _ => {}
-            }
-        }
-        b'"' => {
-            add_match(id + 19 * n, l + 1, l, matches);
-            if at(1) == b'>' {
-                add_match(id + 21 * n, l + 2, l, matches);
-            }
-        }
-        b'.' => {
-            add_match(id + 20 * n, l + 1, l, matches);
-            if at(1) == b' ' {
-                add_match(id + 31 * n, l + 2, l, matches);
-                if at(2) == b'T' && at(3) == b'h' {
-                    if at(4) == b'e' {
-                        if at(5) == b' ' {
-                            add_match(id + 43 * n, l + 6, l, matches);
-                        }
-                    } else if at(4) == b'i' && at(5) == b's' && at(6) == b' ' {
-                        add_match(id + 75 * n, l + 7, l, matches);
-                    }
-                }
-            }
-        }
-        b',' => {
-            add_match(id + 76 * n, l + 1, l, matches);
-            if at(1) == b' ' {
-                add_match(id + 14 * n, l + 2, l, matches);
-            }
-        }
-        b'\n' => {
-            add_match(id + 22 * n, l + 1, l, matches);
-            if at(1) == b'\t' {
-                add_match(id + 50 * n, l + 2, l, matches);
-            }
-        }
-        b']' => add_match(id + 24 * n, l + 1, l, matches),
-        b'\'' => add_match(id + 36 * n, l + 1, l, matches),
-        b':' => add_match(id + 51 * n, l + 1, l, matches),
-        b'(' => add_match(id + 57 * n, l + 1, l, matches),
-        b'=' => match at(1) {
-            b'"' => add_match(id + 70 * n, l + 2, l, matches),
-            b'\'' => add_match(id + 86 * n, l + 2, l, matches),
-            _ => {}
-        },
-        b'a' => {
-            if at(1) == b'l' && at(2) == b' ' {
-                add_match(id + 84 * n, l + 3, l, matches);
-            }
-        }
-        b'e' => match at(1) {
-            b'd' => {
-                if at(2) == b' ' {
-                    add_match(id + 53 * n, l + 3, l, matches);
-                }
-            }
-            b'r' => {
-                if at(2) == b' ' {
-                    add_match(id + 82 * n, l + 3, l, matches);
-                }
-            }
-            b's' => {
-                if at(2) == b't' && at(3) == b' ' {
-                    add_match(id + 95 * n, l + 4, l, matches);
-                }
-            }
-            _ => {}
-        },
-        b'f' => {
-            if at(1) == b'u' && at(2) == b'l' && at(3) == b' ' {
-                add_match(id + 90 * n, l + 4, l, matches);
-            }
-        }
-        b'i' => match at(1) {
-            b'v' => {
-                if at(2) == b'e' && at(3) == b' ' {
-                    add_match(id + 92 * n, l + 4, l, matches);
-                }
-            }
-            b'z' => {
-                if at(2) == b'e' && at(3) == b' ' {
-                    add_match(id + 100 * n, l + 4, l, matches);
-                }
-            }
-            _ => {}
-        },
-        b'l' => match at(1) {
-            b'e' => {
-                if at(2) == b's' && at(3) == b's' && at(4) == b' ' {
-                    add_match(id + 93 * n, l + 5, l, matches);
-                }
-            }
-            b'y' => {
-                if at(2) == b' ' {
-                    add_match(id + 61 * n, l + 3, l, matches);
-                }
-            }
-            _ => {}
-        },
-        b'o' => {
-            if at(1) == b'u' && at(2) == b's' && at(3) == b' ' {
-                add_match(id + 106 * n, l + 4, l, matches);
-            }
-        }
-        _ => {}
+    hit: &mut Hit<'_>,
+) -> bool {
+    let mut found = false;
+    let l = hit.len;
+    let matchlen = dict_match_length(simd, data, hit.id, l, max_length);
+
+    // "" + IDENTITY + ""
+    if matchlen == l {
+        hit.add(0, 0);
+        found = true;
     }
-    let _ = max_length;
+    // "" + OMIT_LAST_1 + "" and "" + OMIT_LAST_1 + "ing "
+    if matchlen.saturating_add(1) >= l {
+        hit.add_len(12, l.saturating_sub(1));
+        let ing = data
+            .get(l.saturating_sub(1)..)
+            .is_some_and(|rest| rest.starts_with(b"ing "));
+        if l.saturating_add(2) < max_length && ing {
+            hit.add(49, 3);
+        }
+        found = true;
+    }
+    // "" + OMIT_LAST_# + "" for # from two to nine
+    let minlen = min_length.max(l.saturating_sub(9));
+    let maxlen = matchlen.min(l.saturating_sub(2));
+    for len in minlen..=maxlen {
+        let cut = l.saturating_sub(len);
+        let packed = CUTOFF_TRANSFORMS.unbounded_shr(usize_low_u32(cut.saturating_mul(6)));
+        let transform_id = (cut << 2).saturating_add(u64_low_usize(packed & 0x3F));
+        hit.add_len(transform_id, len);
+        found = true;
+    }
+
+    if matchlen < l || l.saturating_add(6) >= max_length {
+        return found;
+    }
+    // "" + IDENTITY + <suffix>
+    let rest = data.get(l..).unwrap_or_default();
+    hit.add_suffixes(rest, 0, suffixes::identity(rest));
+    found
 }
 
-/// The `"" + kUppercase{First,All} + <suffix>` transform family.
-fn uppercase_suffix(
-    s: &[u8],
-    id: usize,
-    l: usize,
-    n: usize,
-    is_all_caps: bool,
-    matches: &mut [u32],
-) {
-    let at = |i: usize| s.get(i).copied().unwrap_or(0);
-    let pick = |caps: usize, plain: usize| if is_all_caps { caps } else { plain };
-    match at(0) {
-        b' ' => add_match(id + pick(68, 4) * n, l + 1, l, matches),
-        b'"' => {
-            add_match(id + pick(87, 66) * n, l + 1, l, matches);
-            if at(1) == b'>' {
-                add_match(id + pick(97, 69) * n, l + 2, l, matches);
-            }
-        }
-        b'.' => {
-            add_match(id + pick(101, 79) * n, l + 1, l, matches);
-            if at(1) == b' ' {
-                add_match(id + pick(114, 88) * n, l + 2, l, matches);
-            }
-        }
-        b',' => {
-            add_match(id + pick(112, 99) * n, l + 1, l, matches);
-            if at(1) == b' ' {
-                add_match(id + pick(107, 58) * n, l + 2, l, matches);
-            }
-        }
-        b'\'' => add_match(id + pick(94, 74) * n, l + 1, l, matches),
-        b'(' => add_match(id + pick(113, 78) * n, l + 1, l, matches),
-        b'=' => match at(1) {
-            b'"' => add_match(id + pick(105, 104) * n, l + 2, l, matches),
-            b'\'' => add_match(id + pick(116, 108) * n, l + 2, l, matches),
-            _ => {}
-        },
-        _ => {}
+/// One uppercase entry of [`plain_and_uppercase`] and its suffix transforms.
+#[inline]
+fn uppercase_word<S: Simd>(
+    simd: S,
+    w: DictWord,
+    data: &[u8],
+    max_length: usize,
+    hit: &mut Hit<'_>,
+) -> bool {
+    let is_all_caps = w.transform != TRANSFORM_UPPERCASE_FIRST;
+    if !is_match(simd, w, data, max_length) {
+        return false;
     }
+    // "" + kUppercase{First,All} + ""
+    hit.add(if is_all_caps { 44 } else { 9 }, 0);
+    if w.len.saturating_add(1) >= max_length {
+        return true;
+    }
+    // "" + kUppercase{First,All} + <suffix>
+    let rest = data.get(w.len..).unwrap_or_default();
+    hit.add_variant_suffixes(rest, 0, suffixes::UPPERCASE, is_all_caps);
+    true
 }
 
 /// Words matching after a leading `" "` or `"."`.
-#[inline(always)]
+#[inline]
 fn space_or_dot_prefix<S: Simd>(
     simd: S,
     data: &[u8],
@@ -666,118 +456,43 @@ fn space_or_dot_prefix<S: Simd>(
     }
     let is_space = first == b' ';
     let tail = data.get(1..).unwrap_or_default();
-    let Some(mut offset) = bucket_head(tail) else {
-        return false;
-    };
+    let max_tail = max_length.saturating_sub(1);
     let mut found = false;
-    loop {
-        let Some(w) = item(offset) else { return found };
-        offset += 1;
-        let l = w.len;
-        let n = words_of_length(l);
-        let id = w.idx;
-        let end = w.last;
-
-        if w.transform == 0 {
-            if !is_match(simd, w, tail, max_length - 1) {
-                if end {
-                    return found;
-                }
-                continue;
-            }
-            // " " / "." + IDENTITY + ""
-            add_match(id + if is_space { 6 } else { 32 } * n, l + 1, l, matches);
-            found = true;
-            if l + 2 >= max_length {
-                if end {
-                    return found;
-                }
-                continue;
-            }
-            // " " / "." + IDENTITY + <suffix>
-            let s = data.get(l + 1..).unwrap_or_default();
-            let at = |i: usize| s.get(i).copied().unwrap_or(0);
-            match at(0) {
-                b' ' => add_match(id + if is_space { 2 } else { 77 } * n, l + 2, l, matches),
-                b'(' => add_match(id + if is_space { 89 } else { 67 } * n, l + 2, l, matches),
-                b',' if is_space => {
-                    add_match(id + 103 * n, l + 2, l, matches);
-                    if at(1) == b' ' {
-                        add_match(id + 33 * n, l + 3, l, matches);
-                    }
-                }
-                b'.' if is_space => {
-                    add_match(id + 71 * n, l + 2, l, matches);
-                    if at(1) == b' ' {
-                        add_match(id + 52 * n, l + 3, l, matches);
-                    }
-                }
-                b'=' if is_space => match at(1) {
-                    b'"' => add_match(id + 81 * n, l + 3, l, matches),
-                    b'\'' => add_match(id + 98 * n, l + 3, l, matches),
-                    _ => {}
-                },
-                _ => {}
-            }
-        } else if is_space {
-            let is_all_caps = w.transform != TRANSFORM_UPPERCASE_FIRST;
-            if !is_match(simd, w, tail, max_length - 1) {
-                if end {
-                    return found;
-                }
-                continue;
-            }
-            // " " + kUppercase{First,All} + ""
-            add_match(
-                id + if is_all_caps { 85 } else { 30 } * n,
-                l + 1,
-                l,
-                matches,
-            );
-            found = true;
-            if l + 2 >= max_length {
-                if end {
-                    return found;
-                }
-                continue;
-            }
-            // " " + kUppercase{First,All} + <suffix>
-            let s = data.get(l + 1..).unwrap_or_default();
-            let at = |i: usize| s.get(i).copied().unwrap_or(0);
-            let pick = |caps: usize, plain: usize| if is_all_caps { caps } else { plain };
-            match at(0) {
-                b' ' => add_match(id + pick(83, 15) * n, l + 2, l, matches),
-                b',' => {
-                    if !is_all_caps {
-                        add_match(id + 109 * n, l + 2, l, matches);
-                    }
-                    if at(1) == b' ' {
-                        add_match(id + pick(111, 65) * n, l + 3, l, matches);
-                    }
-                }
-                b'.' => {
-                    add_match(id + pick(115, 96) * n, l + 2, l, matches);
-                    if at(1) == b' ' {
-                        add_match(id + pick(117, 91) * n, l + 3, l, matches);
-                    }
-                }
-                b'=' => match at(1) {
-                    b'"' => add_match(id + pick(110, 118) * n, l + 3, l, matches),
-                    b'\'' => add_match(id + pick(119, 120) * n, l + 3, l, matches),
-                    _ => {}
-                },
-                _ => {}
-            }
+    for w in bucket_words(tail) {
+        let is_all_caps = w.transform != TRANSFORM_UPPERCASE_FIRST;
+        let (whole, rules, first_variant) = match (w.transform, is_space) {
+            // " " / "." + IDENTITY
+            (0, _) => (
+                if is_space { 6 } else { 32 },
+                suffixes::SPACE_OR_DOT_IDENTITY,
+                is_space,
+            ),
+            // " " + kUppercase{First,All}
+            (_, true) => (
+                if is_all_caps { 85 } else { 30 },
+                suffixes::SPACE_UPPERCASE,
+                is_all_caps,
+            ),
+            (_, false) => continue,
+        };
+        if !is_match(simd, w, tail, max_tail) {
+            continue;
         }
-
-        if end {
-            return found;
+        let mut hit = hit(w, matches);
+        hit.add(whole, 1);
+        found = true;
+        if w.len.saturating_add(2) >= max_length {
+            continue;
         }
+        // ... + <suffix>
+        let rest = data.get(w.len.saturating_add(1)..).unwrap_or_default();
+        hit.add_variant_suffixes(rest, 1, rules, first_variant);
     }
+    found
 }
 
 /// Words matching after a leading `"e "`, `"s "`, `", "` or `"\xC2\xA0"`.
-#[inline(always)]
+#[inline]
 fn two_byte_prefix<S: Simd>(simd: S, data: &[u8], max_length: usize, matches: &mut [u32]) -> bool {
     if max_length < 6 {
         return false;
@@ -789,362 +504,65 @@ fn two_byte_prefix<S: Simd>(simd: S, data: &[u8], max_length: usize, matches: &m
         return false;
     }
     let tail = data.get(2..).unwrap_or_default();
-    let Some(mut offset) = bucket_head(tail) else {
-        return false;
-    };
+    let max_tail = max_length.saturating_sub(2);
     let mut found = false;
-    loop {
-        let Some(w) = item(offset) else { return found };
-        offset += 1;
-        let l = w.len;
-        let n = words_of_length(l);
-        let end = w.last;
-
-        if w.transform == 0 && is_match(simd, w, tail, max_length - 2) {
-            if at(0) == 0xC2 {
-                add_match(w.idx + 102 * n, l + 2, l, matches);
-                found = true;
-            } else if l + 2 < max_length && at(l + 2) == b' ' {
-                let transform = match at(0) {
-                    b'e' => 18,
-                    b's' => 7,
-                    _ => 13,
-                };
-                add_match(w.idx + transform * n, l + 3, l, matches);
-                found = true;
-            }
+    for w in bucket_words(tail) {
+        if w.transform != 0 || !is_match(simd, w, tail, max_tail) {
+            continue;
         }
-
-        if end {
-            return found;
+        let l = w.len;
+        let mut hit = hit(w, matches);
+        if at(0) == 0xC2 {
+            hit.add(102, 2);
+            found = true;
+        } else if l.saturating_add(2) < max_length && at(l.saturating_add(2)) == b' ' {
+            let transform = match at(0) {
+                b'e' => 18,
+                b's' => 7,
+                _ => 13,
+            };
+            hit.add(transform, 3);
+            found = true;
         }
     }
+    found
 }
 
 /// Words matching after a leading `" the "` or `".com/"`.
-#[inline(always)]
+#[inline]
 fn long_prefix<S: Simd>(simd: S, data: &[u8], max_length: usize, matches: &mut [u32]) -> bool {
     if max_length < 9 {
         return false;
     }
-    let at = |i: usize| data.get(i).copied().unwrap_or(0);
-    let the = at(0) == b' ' && at(1) == b't' && at(2) == b'h' && at(3) == b'e' && at(4) == b' ';
-    let com = at(0) == b'.' && at(1) == b'c' && at(2) == b'o' && at(3) == b'm' && at(4) == b'/';
+    let the = data.starts_with(b" the ");
+    let com = data.starts_with(b".com/");
     if !the && !com {
         return false;
     }
     let tail = data.get(5..).unwrap_or_default();
-    let Some(mut offset) = bucket_head(tail) else {
-        return false;
-    };
+    let max_tail = max_length.saturating_sub(5);
     let mut found = false;
-    loop {
-        let Some(w) = item(offset) else { return found };
-        offset += 1;
+    for w in bucket_words(tail) {
+        if w.transform != 0 || !is_match(simd, w, tail, max_tail) {
+            continue;
+        }
         let l = w.len;
-        let n = words_of_length(l);
-        let id = w.idx;
-        let end = w.last;
-
-        if w.transform == 0 && is_match(simd, w, tail, max_length - 5) {
-            add_match(id + if the { 41 } else { 72 } * n, l + 5, l, matches);
-            found = true;
-            if l + 5 < max_length && the {
-                let s = data.get(l + 5..).unwrap_or_default();
-                let s_at = |i: usize| s.get(i).copied().unwrap_or(0);
-                if l + 8 < max_length
-                    && s_at(0) == b' '
-                    && s_at(1) == b'o'
-                    && s_at(2) == b'f'
-                    && s_at(3) == b' '
-                {
-                    add_match(id + 62 * n, l + 9, l, matches);
-                    if l + 12 < max_length
-                        && s_at(4) == b't'
-                        && s_at(5) == b'h'
-                        && s_at(6) == b'e'
-                        && s_at(7) == b' '
-                    {
-                        add_match(id + 73 * n, l + 13, l, matches);
-                    }
-                }
+        let mut hit = hit(w, matches);
+        hit.add(if the { 41 } else { 72 }, 5);
+        found = true;
+        if l.saturating_add(5) >= max_length || !the {
+            continue;
+        }
+        let rest = data.get(l.saturating_add(5)..).unwrap_or_default();
+        if l.saturating_add(8) < max_length && rest.starts_with(b" of ") {
+            hit.add(62, 9);
+            if l.saturating_add(12) < max_length && rest.starts_with(b" of the ") {
+                hit.add(73, 13);
             }
         }
-
-        if end {
-            return found;
-        }
     }
+    found
 }
 
 #[cfg(test)]
-mod tests {
-    fn agreeing_lanes_vector<S: Simd>(
-        simd: S,
-        offset: usize,
-        data: &[u8],
-        case: Case,
-    ) -> Option<u32> {
-        let word = BUILTIN_WORDS.get(offset..)?.first_chunk::<32>()?;
-        let data = data.first_chunk::<32>()?;
-        let mut word = u8x32::load_array_ref(simd, word);
-        if case != Case::Identity {
-            // ASCII lowercase letters gain the uppercase bit; the lookup table
-            // pairs the case transforms only with words this is exact for.
-            let lowercase =
-                word.simd_ge(u8x32::splat(simd, b'a')) & word.simd_le(u8x32::splat(simd, b'z'));
-            let flip = if case == Case::UppercaseAll {
-                u8x32::splat(simd, 32)
-            } else {
-                let mut first = [0u8; 32];
-                first[0] = 32;
-                u8x32::load_array(simd, first)
-            };
-            word ^= lowercase.select(flip, u8x32::splat(simd, 0));
-        }
-        Some(word.simd_eq(u8x32::load_array_ref(simd, data)).to_bitmask() as u32)
-    }
-
-    /// The SWAR `agreeing_lanes` agrees with mbrotli's vector form on every
-    /// byte value, case and alignment.
-    #[test]
-    fn swar_agreeing_lanes_matches_the_vector_form() {
-        let mut state = 0x9E37_79B9_7F4A_7C15u64;
-        let mut next = || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
-        for round in 0..20_000usize {
-            let offset = (next() as usize) % (BUILTIN_WORDS.len() - 31);
-            let mut data: Vec<u8> = BUILTIN_WORDS[offset..offset + 32].to_vec();
-            for byte in &mut data {
-                match next() % 6 {
-                    0 => *byte = next() as u8,
-                    1 => *byte ^= 0x20,
-                    _ => {}
-                }
-            }
-            if round % 3 == 0 {
-                for byte in &mut data {
-                    *byte = byte.to_ascii_uppercase();
-                }
-            }
-            for case in [Case::Identity, Case::UppercaseFirst, Case::UppercaseAll] {
-                assert_eq!(
-                    agreeing_lanes(crate::simd::Scalar, offset, &data, case),
-                    agreeing_lanes_vector(crate::simd::Scalar, offset, &data, case),
-                    "offset {offset} case {case:?}",
-                );
-            }
-        }
-        for byte in 0..=255u8 {
-            let lower = lowercase_bits(u64::from(byte)) & 0x80 != 0;
-            assert_eq!(lower, byte.is_ascii_lowercase(), "byte {byte}");
-        }
-    }
-
-    use super::*;
-    use crate::simd::dispatch;
-    use alloc::vec::Vec;
-
-    /// Runs the search on the host's SIMD level and on the scalar fallback,
-    /// over `data` and over `data` followed by bytes past `max_length` — the
-    /// vector comparison engages only with 32 readable bytes — and returns
-    /// the table once every run has agreed on it.
-    fn search(
-        data: &[u8],
-        min_length: usize,
-        max_length: usize,
-    ) -> [u32; MAX_STATIC_DICTIONARY_MATCH_LEN + 1] {
-        let mut padded = data[..max_length.min(data.len())].to_vec();
-        while padded.len() < max_length + 40 {
-            padded.extend_from_slice(b" ing the .com/ of ");
-        }
-        let mut tables = Vec::new();
-        for level in crate::backend::Backend::levels() {
-            for input in [data, &padded[..]] {
-                let mut matches = [INVALID_MATCH; MAX_STATIC_DICTIONARY_MATCH_LEN + 1];
-                dispatch!(level, simd => find_all(simd, input, min_length, max_length, &mut matches));
-                tables.push(matches);
-            }
-        }
-        for table in &tables[1..] {
-            assert_eq!(*table, tables[0], "data {:?}", &data[..data.len().min(24)]);
-        }
-        tables[0]
-    }
-
-    /// Runs the search over `data`, returning the per-length match table.
-    fn find(data: &[u8]) -> [u32; MAX_STATIC_DICTIONARY_MATCH_LEN + 1] {
-        search(data, 4, data.len())
-    }
-
-    /// Returns the lengths at which anything matched.
-    fn lengths(matches: &[u32; MAX_STATIC_DICTIONARY_MATCH_LEN + 1]) -> Vec<usize> {
-        matches
-            .iter()
-            .enumerate()
-            .filter(|&(_, &packed)| packed < INVALID_MATCH)
-            .map(|(length, _)| length)
-            .collect()
-    }
-
-    #[test]
-    fn the_lookup_tables_have_the_reference_shape() {
-        assert_eq!(BUCKETS.len(), 2 * NUM_BUCKETS);
-        assert_eq!(WORD_ITEMS.len(), 4 * NUM_ITEMS);
-        // Entry zero is the sentinel an empty bucket points at.
-        let head = item(0).expect("entry zero");
-        assert_eq!((head.len, head.transform, head.idx), (0, 0, 0));
-    }
-
-    #[test]
-    fn every_word_entry_points_inside_the_dictionary() {
-        for index in 1..NUM_ITEMS {
-            let w = item(index).expect("entry in range");
-            assert!(
-                (4..=24).contains(&w.len),
-                "entry {index} has length {}",
-                w.len
-            );
-            assert!(
-                w.idx < words_of_length(w.len),
-                "entry {index} points past the words of its length"
-            );
-            assert!(word(w.len, w.idx).is_some(), "entry {index} has no bytes");
-        }
-    }
-
-    #[test]
-    fn every_bucket_head_is_in_range() {
-        for bucket in 0..NUM_BUCKETS {
-            let chunk = [BUCKETS[2 * bucket], BUCKETS[2 * bucket + 1]];
-            let head = usize::from(u16::from_le_bytes(chunk));
-            assert!(head < NUM_ITEMS, "bucket {bucket} points at {head}");
-        }
-    }
-
-    #[test]
-    #[cfg_attr(
-        all(miri, target_arch = "aarch64"),
-        ignore = "Miri has no shim for the Neon intrinsics this reaches; see CONTRIBUTING.md"
-    )]
-    fn a_plain_dictionary_word_matches_at_its_own_length() {
-        // "time" is the first four-letter word of the dictionary.
-        let matches = find(b"time and again");
-        assert!(
-            matches[4] < INVALID_MATCH,
-            "no four-byte match: {:?}",
-            lengths(&matches)
-        );
-        // Word index zero, identity transform, so the code is the length.
-        assert_eq!(matches[4] & 31, 4);
-    }
-
-    #[test]
-    #[cfg_attr(
-        all(miri, target_arch = "aarch64"),
-        ignore = "Miri has no shim for the Neon intrinsics this reaches; see CONTRIBUTING.md"
-    )]
-    fn a_suffix_transform_extends_the_match_past_the_word() {
-        // "time" followed by a space is the "" + IDENTITY + " " transform, so a
-        // five-byte match exists that the bare word cannot give.
-        let matches = find(b"time to go");
-        assert!(matches[4] < INVALID_MATCH);
-        assert!(
-            matches[5] < INVALID_MATCH,
-            "the trailing-space transform was missed: {:?}",
-            lengths(&matches)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(
-        all(miri, target_arch = "aarch64"),
-        ignore = "Miri has no shim for the Neon intrinsics this reaches; see CONTRIBUTING.md"
-    )]
-    fn an_uppercase_first_word_is_found() {
-        // The dictionary holds "time" in lower case only; the uppercase-first
-        // transform is what makes "Time" match.
-        let matches = find(b"Time flies");
-        assert!(
-            matches[4] < INVALID_MATCH,
-            "the uppercase transform was missed"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(
-        all(miri, target_arch = "aarch64"),
-        ignore = "Miri has no shim for the Neon intrinsics this reaches; see CONTRIBUTING.md"
-    )]
-    fn an_omit_last_transform_shortens_a_longer_word() {
-        // "download" with its last byte omitted is a seven-byte match, which
-        // only the OMIT_LAST_1 transform can produce.
-        let table = search(b"downloa!!!!!!!!", 4, 15);
-        assert!(
-            table[7] < INVALID_MATCH,
-            "omit-last-1 was missed: {:?}",
-            lengths(&table)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(
-        all(miri, target_arch = "aarch64"),
-        ignore = "Miri has no shim for the Neon intrinsics this reaches; see CONTRIBUTING.md"
-    )]
-    fn a_space_prefixed_word_is_found() {
-        let matches = find(b" the quick brown");
-        assert!(
-            lengths(&matches).iter().any(|&len| len >= 4),
-            "no prefixed match: {:?}",
-            lengths(&matches)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(
-        all(miri, target_arch = "aarch64"),
-        ignore = "Miri has no shim for the Neon intrinsics this reaches; see CONTRIBUTING.md"
-    )]
-    fn a_binary_run_matches_the_words_the_reference_finds() {
-        // The dictionary holds binary sequences as well as words, and an
-        // ascending byte run is one of them. These are the exact matches
-        // `BrotliFindAllStaticDictionaryMatches` reports for this input: one
-        // eight-byte word plus its omit-last cuts, all with length code eight.
-        let matches = find(&[0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09]);
-        assert_eq!(lengths(&matches), vec![4, 5, 6, 7, 8]);
-        let expected = [
-            (4usize, 44014u32),
-            (5, 24558),
-            (6, 28654),
-            (7, 13294),
-            (8, 1006),
-        ];
-        for (length, distance) in expected {
-            assert_eq!(matches[length] >> 5, distance, "length {length}");
-            assert_eq!(matches[length] & 31, 8, "length {length}");
-        }
-    }
-
-    #[test]
-    fn nothing_matches_bytes_no_word_starts_with() {
-        let matches = find(&[0xF7, 0xE3, 0xD1, 0xC5, 0xB9, 0xAD, 0x9B, 0x8F, 0x83, 0xF1]);
-        assert!(lengths(&matches).is_empty(), "{:?}", lengths(&matches));
-    }
-
-    #[test]
-    fn the_nearest_word_wins_at_a_given_length() {
-        // `add_match` keeps the minimum packed value, so a second word at the
-        // same length only replaces the first when it is nearer.
-        let mut matches = [INVALID_MATCH; MAX_STATIC_DICTIONARY_MATCH_LEN + 1];
-        add_match(500, 6, 6, &mut matches);
-        add_match(100, 6, 6, &mut matches);
-        assert_eq!(matches[6] >> 5, 100);
-        add_match(900, 6, 6, &mut matches);
-        assert_eq!(matches[6] >> 5, 100);
-    }
-}
+mod tests;
