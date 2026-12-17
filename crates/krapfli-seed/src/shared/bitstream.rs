@@ -20,7 +20,7 @@ use super::constants::{NUM_COMMAND_SYMBOLS, NUM_LITERAL_SYMBOLS};
 use super::distance::DistanceParams;
 use super::fast_log::log2_floor_non_zero;
 use super::format::{ContextMode, NUM_BLOCK_LEN_SYMBOLS, PREFIX_CODE_RANGES};
-use super::huffman::{HuffmanNode, build_and_store_huffman_tree};
+use super::huffman::{Alphabet, CodeTables, HuffmanNode, build_and_store_huffman_tree};
 use super::metablock::{DISTANCE_CONTEXT_BITS, LITERAL_CONTEXT_BITS, MetaBlockSplit};
 use crate::cast::{low_u8, u32_to_usize, usize_low_u32, usize_to_u64};
 use crate::ix;
@@ -231,20 +231,28 @@ fn build_and_store_block_split_code(
     if num_types > 1 {
         build_and_store_huffman_tree(
             &type_histo,
-            num_types.saturating_add(2),
-            num_types.saturating_add(2),
+            Alphabet {
+                histogram_length: num_types.saturating_add(2),
+                alphabet_size: num_types.saturating_add(2),
+            },
             tree,
-            &mut code.type_depths,
-            &mut code.type_bits,
+            CodeTables {
+                depth: &mut code.type_depths,
+                bits: &mut code.type_bits,
+            },
             w,
         );
         build_and_store_huffman_tree(
             &length_histo,
-            NUM_BLOCK_LEN_SYMBOLS,
-            NUM_BLOCK_LEN_SYMBOLS,
+            Alphabet {
+                histogram_length: NUM_BLOCK_LEN_SYMBOLS,
+                alphabet_size: NUM_BLOCK_LEN_SYMBOLS,
+            },
             tree,
-            &mut code.length_depths,
-            &mut code.length_bits,
+            CodeTables {
+                depth: &mut code.length_depths,
+                bits: &mut code.length_bits,
+            },
             w,
         );
         code.store_block_switch(ix::at(&split.lengths, 0), ix::at(&split.types, 0), true, w);
@@ -451,11 +459,15 @@ fn encode_context_map(
     let alphabet = num_clusters.saturating_add(u32_to_usize(max_run_length_prefix));
     build_and_store_huffman_tree(
         &arena.histogram,
-        alphabet,
-        alphabet,
+        Alphabet {
+            histogram_length: alphabet,
+            alphabet_size: alphabet,
+        },
         tree,
-        &mut arena.depths,
-        &mut arena.bits,
+        CodeTables {
+            depth: &mut arena.depths,
+            bits: &mut arena.bits,
+        },
         w,
     );
     for &rle_symbol in arena.rle_symbols.iter().take(num_rle_symbols) {
@@ -502,11 +514,15 @@ fn store_trivial_context_map(
     ix::sub_mut(&mut arena.histogram, context_bits..alphabet_size).fill(1);
     build_and_store_huffman_tree(
         &arena.histogram,
-        alphabet_size,
-        alphabet_size,
+        Alphabet {
+            histogram_length: alphabet_size,
+            alphabet_size,
+        },
         tree,
-        &mut arena.depths,
-        &mut arena.bits,
+        CodeTables {
+            depth: &mut arena.depths,
+            bits: &mut arena.bits,
+        },
         w,
     );
     for index in 0..num_types {
@@ -597,11 +613,15 @@ impl<'a> BlockEncoder<'a> {
             let offset = index.saturating_mul(self.histogram_length);
             build_and_store_huffman_tree(
                 &histogram.data,
-                self.histogram_length,
-                alphabet_size,
+                Alphabet {
+                    histogram_length: self.histogram_length,
+                    alphabet_size,
+                },
                 tree,
-                ix::tail_mut(self.depths, offset),
-                ix::tail_mut(self.bits, offset),
+                CodeTables {
+                    depth: ix::tail_mut(self.depths, offset),
+                    bits: ix::tail_mut(self.bits, offset),
+                },
                 w,
             );
         }
