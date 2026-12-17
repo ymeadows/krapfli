@@ -453,7 +453,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             *is_prepared = true;
         }
         crate::simd::dispatch!(backend, simd => {
-            matcher.stitch_to_previous_block(simd, input_size, position, data, mask);
+            matcher.stitch_to_previous_block(simd, input_size, position, Window { data, mask });
         });
     }
 
@@ -488,14 +488,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             self.references.dist_cache = self.saved_dist_cache;
             let wrapped_last_flush_pos = usize_from_u32(wrap_position(self.last_flush_pos));
             let mut w = BitWriter::new(&mut self.storage, usize_from_u32(self.last_bytes_bits));
-            store_uncompressed_meta_block(
-                is_last,
-                window.data,
-                wrapped_last_flush_pos,
-                window.mask,
-                bytes,
-                &mut w,
-            );
+            store_uncompressed_meta_block(is_last, window, wrapped_last_flush_pos, bytes, &mut w);
             return writer_position(&w);
         }
 
@@ -576,14 +569,8 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             w.rewind(saved_last_bytes_bits);
             w.set_byte(0, saved_last_bytes.to_le_bytes()[0]);
             w.set_byte(1, saved_last_bytes.to_le_bytes()[1]);
-            store_uncompressed_meta_block(
-                is_last,
-                data,
-                wrapped_last_flush_pos,
-                mask,
-                bytes,
-                &mut w,
-            );
+            let window = Window { data, mask };
+            store_uncompressed_meta_block(is_last, window, wrapped_last_flush_pos, bytes, &mut w);
         }
         writer_position(&w)
     }
