@@ -14,20 +14,23 @@
 //! multiplier, and the sequence is part of the output: change it and a
 //! different partition falls out.
 
+mod assign;
+mod clustering;
+
 use alloc::vec::Vec;
 
-use crate::simd::Simd;
-
-use super::cast::{f64_from_usize, u32_low_bits, u64_from_f64, u64_from_usize, usize_from_u32};
-use super::cluster::{HistogramPair, combine_batch, move_cost};
-use super::params::HqParams;
-use crate::shared::bit_cost::population_cost;
-use crate::shared::block_split::{BlockSplit, MAX_NUMBER_OF_BLOCK_TYPES};
+use self::assign::{build_block_histograms, find_blocks, remap_block_ids};
+use self::clustering::cluster_blocks;
+use super::cast::{u32_low_bits, usize_from_u32};
+use super::cluster::HistogramPair;
+use super::metablock::MetaBlockInput;
+use crate::ix;
+use crate::shared::block_split::BlockSplit;
 use crate::shared::command::Command;
 use crate::shared::constants::{NUM_COMMAND_SYMBOLS, NUM_LITERAL_SYMBOLS};
 use crate::shared::distance::NUM_HISTOGRAM_DISTANCE_SYMBOLS;
-use crate::shared::fast_log::fast_log2;
 use crate::shared::histogram::Histogram;
+use crate::shared::metablock::MetaBlockSplit;
 
 /// Most histograms the literal stream is seeded with (`kMaxLiteralHistograms`).
 const MAX_LITERAL_HISTOGRAMS: usize = 100;
@@ -98,7 +101,7 @@ const PROLOGUE_BASE: f64 = 0.77;
 /// vector scan reports when no histogram undercut the `1e99` start.
 const NO_HISTOGRAM: f64 = f64::INFINITY;
 
-/// Histogram costs [`assign_blocks`] updates per vector.
+/// Histogram costs the forward pass (`assign::assign_blocks`) updates per vector.
 const COST_LANES: usize = 8;
 
 /// Rounds a histogram count up to whole cost vectors.
@@ -120,18 +123,6 @@ impl Rand {
     fn next(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(16807);
         self.0
-    }
-}
-
-/// Returns the bit cost of a symbol seen `count` times (`BitCost`).
-///
-/// An unseen symbol is priced below zero, which makes an entropy code that
-/// never used it look better than one that did.
-fn bit_cost(count: u32) -> f64 {
-    if count == 0 {
-        -2.0
-    } else {
-        fast_log2(usize_from_u32(count))
     }
 }
 
@@ -201,21 +192,27 @@ fn initial_entropy_codes<const N: usize>(
 ) {
     let length = data.len();
     let mut seed = Rand(7);
-    let block_length = length / num_histograms;
+    let block_length = length.checked_div(num_histograms).unwrap_or(0);
     histograms
         .iter_mut()
         .take(num_histograms)
         .for_each(Histogram::clear);
     for (index, histogram) in histograms.iter_mut().enumerate().take(num_histograms) {
-        let mut pos = length * index / num_histograms;
+        let mut pos = length
+            .saturating_mul(index)
+            .checked_div(num_histograms)
+            .unwrap_or(0);
         if index != 0 && block_length != 0 {
-            pos += usize_from_u32(seed.next()) % block_length;
+            let jitter = usize_from_u32(seed.next())
+                .checked_rem(block_length)
+                .unwrap_or(0);
+            pos = pos.saturating_add(jitter);
         }
-        if pos + stride >= length {
-            pos = length.saturating_sub(stride + 1);
+        if pos.saturating_add(stride) >= length {
+            pos = length.saturating_sub(stride.saturating_add(1));
         }
-        let end = (pos + stride).min(length);
-        histogram.add_vector(&data[pos..end]);
+        let end = pos.saturating_add(stride).min(length);
+        histogram.add_vector(ix::sub(data, pos..end));
     }
 }
 
@@ -228,8 +225,12 @@ fn refine_entropy_codes<const N: usize>(
     tmp: &mut Histogram<N>,
 ) {
     let length = data.len();
-    let mut iters = ITER_MUL_FOR_REFINING * length / stride + MIN_ITERS_FOR_REFINING;
-    iters = crate::checked::div_ceil(iters, num_histograms) * num_histograms;
+    let iters = ITER_MUL_FOR_REFINING
+        .saturating_mul(length)
+        .checked_div(stride)
+        .unwrap_or(0)
+        .saturating_add(MIN_ITERS_FOR_REFINING);
+    let iters = crate::checked::div_ceil(iters, num_histograms).saturating_mul(num_histograms);
     let mut seed = Rand(7);
     for iter in 0..iters {
         tmp.clear();
@@ -238,481 +239,89 @@ fn refine_entropy_codes<const N: usize>(
         let sample = if stride >= length {
             length
         } else {
-            pos = usize_from_u32(seed.next()) % (length - stride + 1);
+            pos = usize_from_u32(seed.next())
+                .checked_rem(length.saturating_sub(stride).saturating_add(1))
+                .unwrap_or(0);
             stride
         };
-        tmp.add_vector(&data[pos..pos + sample]);
-        histograms[iter % num_histograms].add_histogram(tmp);
-    }
-}
-
-/// Borrowed rows for the block-assignment forward pass. Costs are finite,
-/// histogram ids fit in a byte, and every symbol addresses a complete row.
-pub(crate) struct BlockCosts<'a> {
-    pub(crate) data: &'a [u16],
-    pub(crate) block_switch_bitcost: f64,
-    pub(crate) insert_cost: &'a [f64],
-    pub(crate) cost: &'a mut [f64],
-    pub(crate) switch_signal: &'a mut [u8],
-    pub(crate) block_id: &'a mut [u8],
-}
-
-/// Scalar oracle, retaining the reference's operation and tie order.
-#[cfg(test)]
-fn assign_blocks_scalar(input: BlockCosts<'_>) {
-    let BlockCosts {
-        data,
-        block_switch_bitcost,
-        insert_cost,
-        cost,
-        switch_signal,
-        block_id,
-    } = input;
-    let num_histograms = cost.len();
-    let bitmap_len = crate::checked::div_ceil(num_histograms, 8);
-    for (byte_ix, &symbol) in data.iter().enumerate() {
-        let ix = byte_ix * bitmap_len;
-        let symbol = usize::from(symbol);
-        let insert_cost_ix = symbol * num_histograms;
-        let mut min_cost = 1e99f64;
-        let mut block_switch_cost = block_switch_bitcost;
-
-        let row = &insert_cost[insert_cost_ix..][..num_histograms];
-        for (k, (slot, &price)) in cost.iter_mut().zip(row).enumerate() {
-            *slot += price;
-            if *slot < min_cost {
-                min_cost = *slot;
-                block_id[byte_ix] = k as u8;
-            }
-        }
-        // Switching is cheaper near the start, which lets the partition adapt
-        // quickly before the statistics settle.
-        if byte_ix < PROLOGUE_LENGTH {
-            block_switch_cost *= PROLOGUE_BASE
-                + PROLOGUE_GROWTH * f64_from_usize(byte_ix) / f64_from_usize(PROLOGUE_LENGTH);
-        }
-        for (k, slot) in cost.iter_mut().enumerate() {
-            *slot -= min_cost;
-            if *slot >= block_switch_cost {
-                *slot = block_switch_cost;
-                switch_signal[ix + (k >> 3)] |= 1u8 << (k & 7);
-            }
-        }
-    }
-}
-
-/// Assigns histogram ids with the already-selected encoder token. Each lane
-/// retains f64 addition/subtraction order; equal minima choose the first id.
-pub(crate) fn assign_blocks<S: Simd>(simd: S, input: BlockCosts<'_>) {
-    let _ = simd;
-    let BlockCosts {
-        data,
-        block_switch_bitcost,
-        insert_cost,
-        cost,
-        switch_signal,
-        block_id,
-    } = input;
-    let num_histograms = cost.len();
-    let bitmap_len = crate::checked::div_ceil(num_histograms, 8);
-    let vector_end = num_histograms / 8 * 8;
-    for (byte_ix, &symbol) in data.iter().enumerate() {
-        let row = &insert_cost[usize::from(symbol) * num_histograms..][..num_histograms];
-        let mut minima = [1e99f64; 8];
-        // Histogram ids are below 256, so f64 lanes hold them exactly.
-        let mut ids = [NO_HISTOGRAM; 8];
-        let mut chunk_ids = [0., 1., 2., 3., 4., 5., 6., 7.];
-        for (values, prices) in cost[..vector_end]
-            .as_chunks_mut::<8>()
-            .0
-            .iter_mut()
-            .zip(row[..vector_end].as_chunks::<8>().0)
+        tmp.add_vector(ix::sub(data, pos..pos.saturating_add(sample)));
+        if let Some(histogram) = iter
+            .checked_rem(num_histograms)
+            .and_then(|index| histograms.get_mut(index))
         {
-            for lane in 0..8 {
-                let updated = values[lane] + prices[lane];
-                values[lane] = updated;
-                if updated < minima[lane] {
-                    minima[lane] = updated;
-                    ids[lane] = chunk_ids[lane];
-                }
-                chunk_ids[lane] += 8.0;
-            }
-        }
-        // Each lane kept its first strict minimum; across lanes the
-        // smallest id among the equal minima wins, as in the scalar
-        // scan. Costs are never NaN, so both minima are exact.
-        let mut min_cost = minima.iter().copied().fold(f64::INFINITY, f64::min);
-        let mut best_id = u64_from_f64(
-            minima
-                .iter()
-                .zip(&ids)
-                .map(|(&m, &id)| if m == min_cost { id } else { NO_HISTOGRAM })
-                .fold(f64::INFINITY, f64::min),
-        );
-        for k in vector_end..num_histograms {
-            cost[k] += row[k];
-            if cost[k] < min_cost {
-                min_cost = cost[k];
-                best_id = u64_from_usize(k);
-            }
-        }
-        block_id[byte_ix] = best_id.to_le_bytes()[0];
-        let mut switch_cost = block_switch_bitcost;
-        if byte_ix < PROLOGUE_LENGTH {
-            switch_cost *= PROLOGUE_BASE
-                + PROLOGUE_GROWTH * f64_from_usize(byte_ix) / f64_from_usize(PROLOGUE_LENGTH);
-        }
-        let signal = &mut switch_signal[byte_ix * bitmap_len..][..bitmap_len];
-        for (values, signal) in cost[..vector_end]
-            .as_chunks_mut::<8>()
-            .0
-            .iter_mut()
-            .zip(signal.iter_mut())
-        {
-            let mut switches = 0u8;
-            let mut bit = 1u8;
-            for value in values.iter_mut() {
-                let delta = *value - min_cost;
-                let switch = delta >= switch_cost;
-                *value = if switch { switch_cost } else { delta };
-                if switch {
-                    switches |= bit;
-                }
-                bit <<= 1;
-            }
-            *signal |= switches;
-        }
-        for k in vector_end..num_histograms {
-            cost[k] -= min_cost;
-            if cost[k] >= switch_cost {
-                cost[k] = switch_cost;
-                signal[k >> 3] |= 1 << (k & 7);
-            }
+            histogram.add_histogram(tmp);
         }
     }
 }
 
-/// Assigns each symbol the entropy code that codes it most cheaply.
-///
-/// Mirrors `FindBlocks`. The forward pass keeps, for every code, how much
-/// dearer arriving here with that code is than with the best one, capped at the
-/// switch cost; reaching the cap marks a position where the trace-back must
-/// switch. Returns the number of blocks.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors FindBlocks, whose parameters are all needed"
-)]
-fn find_blocks<const N: usize>(
+/// How one symbol stream is split: its alphabet, how densely it is sampled
+/// and what switching block type costs in it.
+#[derive(Clone, Copy)]
+pub(super) struct StreamParams {
+    /// Symbols the stream's alphabet has.
+    pub(super) alphabet_size: usize,
+    /// Symbols one seeded histogram is expected to cover.
+    pub(super) symbols_per_histogram: usize,
+    /// Most histograms the stream is seeded with.
+    pub(super) max_histograms: usize,
+    /// Symbols each sample covers.
+    pub(super) sampling_stride_length: usize,
+    /// What switching block type is priced at.
+    pub(super) block_switch_cost: f64,
+}
+
+/// How the literal stream is split.
+const LITERAL_STREAM: StreamParams = StreamParams {
+    alphabet_size: NUM_LITERAL_SYMBOLS,
+    symbols_per_histogram: SYMBOLS_PER_LITERAL_HISTOGRAM,
+    max_histograms: MAX_LITERAL_HISTOGRAMS,
+    sampling_stride_length: LITERAL_STRIDE_LENGTH,
+    block_switch_cost: LITERAL_BLOCK_SWITCH_COST,
+};
+
+/// How the command stream is split.
+const COMMAND_STREAM: StreamParams = StreamParams {
+    alphabet_size: NUM_COMMAND_SYMBOLS,
+    symbols_per_histogram: SYMBOLS_PER_COMMAND_HISTOGRAM,
+    max_histograms: MAX_COMMAND_HISTOGRAMS,
+    sampling_stride_length: COMMAND_STRIDE_LENGTH,
+    block_switch_cost: COMMAND_BLOCK_SWITCH_COST,
+};
+
+/// How the distance stream is split.
+const DISTANCE_STREAM: StreamParams = StreamParams {
+    alphabet_size: NUM_HISTOGRAM_DISTANCE_SYMBOLS,
+    symbols_per_histogram: SYMBOLS_PER_DISTANCE_HISTOGRAM,
+    max_histograms: MAX_COMMAND_HISTOGRAMS,
+    sampling_stride_length: DISTANCE_STRIDE_LENGTH,
+    block_switch_cost: DISTANCE_BLOCK_SWITCH_COST,
+};
+
+/// What every stream of one meta-block is split with.
+#[derive(Clone, Copy)]
+struct SplitRun {
+    /// The SIMD backend the forward pass runs on.
     backend: crate::backend::Backend,
-    data: &[u16],
-    block_switch_bitcost: f64,
-    num_histograms: usize,
-    histograms: &[Histogram<N>],
-    alphabet_size: usize,
-    insert_cost: &mut [f64],
-    cost: &mut [f64],
-    switch_signal: &mut [u8],
-    block_id: &mut [u8],
-) -> usize {
-    let length = data.len();
-    let bitmap_len = crate::checked::div_ceil(num_histograms, 8);
-    let mut num_blocks = 1usize;
-
-    if num_histograms <= 1 {
-        block_id[..length].fill(0);
-        return 1;
-    }
-
-    // Rows are padded to whole vectors so the kernel runs no scalar tail. A
-    // padding lane costs NaN: it never undercuts the minimum and never
-    // reaches the switch cost, so it changes no id and sets no switch bit.
-    let lanes = padded_histograms(num_histograms);
-
-    // Cost of each symbol under each code: `log2(total) - log2(count)`, with an
-    // unseen symbol priced two bits above the total.
-    debug_assert!(num_histograms <= MAX_LITERAL_HISTOGRAMS);
-    let histograms = &histograms[..num_histograms];
-    let mut totals = [0f64; MAX_LITERAL_HISTOGRAMS];
-    for (total, histogram) in totals.iter_mut().zip(histograms) {
-        *total = fast_log2(histogram.total_count);
-    }
-    for (symbol, row) in
-        crate::checked::chunks_exact_mut(&mut insert_cost[..alphabet_size * lanes], lanes)
-            .enumerate()
-    {
-        let Some((row, padding)) = row.split_at_mut_checked(num_histograms) else {
-            continue;
-        };
-        for ((slot, &total), histogram) in row.iter_mut().zip(&totals).zip(histograms) {
-            *slot = total - bit_cost(histogram.data[symbol]);
-        }
-        padding.fill(0.0);
-    }
-
-    cost[..num_histograms].fill(0.0);
-    cost[num_histograms..lanes].fill(f64::NAN);
-    switch_signal[..length * bitmap_len].fill(0);
-    let costs = BlockCosts {
-        data,
-        block_switch_bitcost,
-        insert_cost,
-        cost: &mut cost[..lanes],
-        switch_signal,
-        block_id,
-    };
-    crate::simd::dispatch!(backend, simd => assign_blocks(simd, costs));
-
-    {
-        // Trace back, switching where the forward pass marked it.
-        let mut byte_ix = length - 1;
-        let mut ix = byte_ix * bitmap_len;
-        let mut cur_id = block_id[byte_ix];
-        while byte_ix > 0 {
-            let mask = 1u8 << (cur_id & 7);
-            byte_ix -= 1;
-            ix -= bitmap_len;
-            if switch_signal[ix + (usize::from(cur_id) >> 3)] & mask != 0
-                && cur_id != block_id[byte_ix]
-            {
-                cur_id = block_id[byte_ix];
-                num_blocks += 1;
-            }
-            block_id[byte_ix] = cur_id;
-        }
-    }
-    num_blocks
-}
-
-/// Renumbers block ids into a dense range (`RemapBlockIds`).
-///
-/// Returns how many distinct ids remain.
-fn remap_block_ids(block_ids: &mut [u8], new_id: &mut [u16], num_histograms: usize) -> usize {
-    const INVALID_ID: u16 = 256;
-    new_id[..num_histograms].fill(INVALID_ID);
-    let mut next_id = 0u16;
-    for &id in block_ids.iter() {
-        if new_id[usize::from(id)] == INVALID_ID {
-            new_id[usize::from(id)] = next_id;
-            next_id += 1;
-        }
-    }
-    for id in block_ids.iter_mut() {
-        *id = new_id[usize::from(*id)].to_le_bytes()[0];
-    }
-    usize::from(next_id)
-}
-
-/// Rebuilds the entropy codes from the assignment just made.
-fn build_block_histograms<const N: usize>(
-    data: &[u16],
-    block_ids: &[u8],
-    num_histograms: usize,
-    histograms: &mut [Histogram<N>],
-) {
-    histograms
-        .iter_mut()
-        .take(num_histograms)
-        .for_each(Histogram::clear);
-    for (&symbol, &id) in data.iter().zip(block_ids) {
-        histograms[usize::from(id)].add(usize::from(symbol));
-    }
-}
-
-/// Clusters the blocks down to at most 256 types and writes the split.
-///
-/// Mirrors `ClusterBlocks`. Blocks are pre-clustered in batches of sixty-four,
-/// then everything that survived competes; finally every block is assigned the
-/// cheapest surviving histogram, preferring the one its predecessor chose.
-fn cluster_blocks<const N: usize>(
-    data: &[u16],
-    num_blocks: usize,
-    block_ids: &[u8],
-    alphabet_size: usize,
-    arena: &mut SplitArena<N>,
-    split: &mut BlockSplit,
-) {
-    let length = data.len();
-    arena.histogram_symbols.clear();
-    arena.histogram_symbols.resize(num_blocks, 0);
-    // Every block length is written from the runs of ids below.
-    arena.block_lengths.resize(num_blocks, 0);
-    arena.sizes.fill(0);
-    arena.new_clusters.fill(0);
-    arena.symbols.fill(0);
-    arena.remap.fill(0);
-    arena.all_histograms.clear();
-    arena.cluster_size.clear();
-    // Every batch slot in use is cleared before it is filled, so a kept slot
-    // needs no reset here: only growth creates histograms.
-    arena
-        .batch
-        .resize(num_blocks.min(HISTOGRAMS_PER_BATCH), Histogram::default());
-
-    // Turn the run of ids into a list of block lengths.
-    for (block_length, run) in arena
-        .block_lengths
-        .iter_mut()
-        .zip(block_ids[..length].chunk_by(|left, right| left == right))
-    {
-        *block_length = u32_low_bits(run.len());
-    }
-
-    let expected_num_clusters =
-        CLUSTERS_PER_BATCH * crate::checked::div_ceil(num_blocks, HISTOGRAMS_PER_BATCH);
-    crate::checked::reserve(&mut arena.all_histograms, expected_num_clusters);
-    crate::checked::reserve(&mut arena.cluster_size, expected_num_clusters);
-
-    let mut num_clusters = 0usize;
-    let mut pos = 0usize;
-    let mut index = 0usize;
-    while index < num_blocks {
-        let num_to_combine = (num_blocks - index).min(HISTOGRAMS_PER_BATCH);
-        for j in 0..num_to_combine {
-            let block_length = usize_from_u32(arena.block_lengths[index + j]);
-            arena.batch[j].clear();
-            arena.batch[j].add_vector(&data[pos..pos + block_length]);
-            pos += block_length;
-            arena.batch[j].bit_cost = population_cost(&arena.batch[j], alphabet_size);
-            arena.new_clusters[j] = u32_low_bits(j);
-            arena.symbols[j] = u32_low_bits(j);
-            arena.sizes[j] = 1;
-        }
-        let max_num_pairs = HISTOGRAMS_PER_BATCH * HISTOGRAMS_PER_BATCH / 2;
-        let num_new_clusters = combine_batch(
-            &mut arena.batch,
-            &mut arena.tmp,
-            alphabet_size,
-            &mut arena.sizes,
-            &mut arena.symbols,
-            &mut arena.new_clusters,
-            &mut arena.pairs,
-            num_to_combine,
-            num_to_combine,
-            HISTOGRAMS_PER_BATCH,
-            max_num_pairs,
-        );
-        for (j, &cluster) in arena.new_clusters[..num_new_clusters].iter().enumerate() {
-            let cluster = usize_from_u32(cluster);
-            arena.all_histograms.push(arena.batch[cluster].clone());
-            arena.cluster_size.push(arena.sizes[cluster]);
-            arena.remap[cluster] = u32_low_bits(j);
-        }
-        for (slot, &symbol) in arena.histogram_symbols[index..index + num_to_combine]
-            .iter_mut()
-            .zip(&arena.symbols[..num_to_combine])
-        {
-            *slot =
-                u32_low_bits(num_clusters + usize_from_u32(arena.remap[usize_from_u32(symbol)]));
-        }
-        num_clusters += num_new_clusters;
-        index += HISTOGRAMS_PER_BATCH;
-    }
-
-    // Everything that survived the batches now competes.
-    let max_num_pairs = (64 * num_clusters).min((num_clusters / 2) * num_clusters);
-    arena.clusters.clear();
-    arena.clusters.extend(0..u32_low_bits(num_clusters));
-    let num_final_clusters = combine_batch(
-        &mut arena.all_histograms,
-        &mut arena.tmp,
-        alphabet_size,
-        &mut arena.cluster_size,
-        &mut arena.histogram_symbols,
-        &mut arena.clusters,
-        &mut arena.pairs,
-        num_clusters,
-        num_blocks,
-        MAX_NUMBER_OF_BLOCK_TYPES,
-        max_num_pairs,
-    );
-
-    // Assign each block the cheapest final histogram.
-    arena.new_index.clear();
-    arena.new_index.resize(num_clusters, u32::MAX);
-    pos = 0;
-    {
-        let mut next_index = 0u32;
-        for index in 0..num_blocks {
-            let block_length = usize_from_u32(arena.block_lengths[index]);
-            arena.assign.clear();
-            arena.assign.add_vector(&data[pos..pos + block_length]);
-            pos += block_length;
-            // Among equally good histograms the reference prefers the one the
-            // previous block used, which makes the block-type stream cheap.
-            let mut best_out = if index == 0 {
-                arena.histogram_symbols[0]
-            } else {
-                arena.histogram_symbols[index - 1]
-            };
-            let mut best_bits = move_cost(
-                &arena.assign,
-                &arena.all_histograms[usize_from_u32(best_out)],
-                &mut arena.tmp,
-                alphabet_size,
-            );
-            for &cluster in &arena.clusters[..num_final_clusters] {
-                let bits = move_cost(
-                    &arena.assign,
-                    &arena.all_histograms[usize_from_u32(cluster)],
-                    &mut arena.tmp,
-                    alphabet_size,
-                );
-                if bits < best_bits {
-                    best_bits = bits;
-                    best_out = cluster;
-                }
-            }
-            arena.histogram_symbols[index] = best_out;
-            if arena.new_index[usize_from_u32(best_out)] == u32::MAX {
-                arena.new_index[usize_from_u32(best_out)] = next_index;
-                next_index += 1;
-            }
-        }
-    }
-
-    // Write the partition out, merging neighbours that ended up sharing a type.
-    split.types.clear();
-    split.lengths.clear();
-    let mut cur_length = 0u32;
-    let mut max_type = 0u8;
-    for index in 0..num_blocks {
-        cur_length += arena.block_lengths[index];
-        if index + 1 == num_blocks
-            || arena.histogram_symbols[index] != arena.histogram_symbols[index + 1]
-        {
-            let id =
-                arena.new_index[usize_from_u32(arena.histogram_symbols[index])].to_le_bytes()[0];
-            split.types.push(id);
-            split.lengths.push(cur_length);
-            max_type = max_type.max(id);
-            cur_length = 0;
-        }
-    }
-    split.num_blocks = split.types.len();
-    split.num_types = usize::from(max_type) + 1;
+    /// How many times the codes are refined.
+    iterations: usize,
 }
 
 /// Splits one symbol stream (`SplitByteVector`).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors SplitByteVector, whose parameters are all needed"
-)]
 fn split_byte_vector<const N: usize>(
-    backend: crate::backend::Backend,
+    run: SplitRun,
+    stream: &StreamParams,
     data: &[u16],
-    alphabet_size: usize,
-    symbols_per_histogram: usize,
-    max_histograms: usize,
-    sampling_stride_length: usize,
-    block_switch_cost: f64,
-    iterations: usize,
     arena: &mut SplitArena<N>,
     split: &mut BlockSplit,
 ) {
     let length = data.len();
     // One histogram per share of symbols, capped: the cap leaves room for the
     // context-aware clustering that follows, which this pass cannot see.
-    let mut num_histograms = (length / symbols_per_histogram + 1).min(max_histograms);
+    let mut num_histograms = length
+        .checked_div(stream.symbols_per_histogram)
+        .unwrap_or(0)
+        .saturating_add(1)
+        .min(stream.max_histograms);
 
     if length == 0 {
         split.num_types = 1;
@@ -732,13 +341,13 @@ fn split_byte_vector<const N: usize>(
     );
     initial_entropy_codes(
         data,
-        sampling_stride_length,
+        stream.sampling_stride_length,
         num_histograms,
         &mut arena.histograms,
     );
     refine_entropy_codes(
         data,
-        sampling_stride_length,
+        stream.sampling_stride_length,
         num_histograms,
         &mut arena.histograms,
         &mut arena.tmp,
@@ -749,27 +358,21 @@ fn split_byte_vector<const N: usize>(
     // earlier block needs sizing, not clearing.
     let bitmaplen = crate::checked::div_ceil(num_histograms, 8);
     arena.block_ids.resize(length, 0);
-    arena
-        .insert_cost
-        .resize(alphabet_size * padded_histograms(num_histograms), 0.0);
+    arena.insert_cost.resize(
+        stream
+            .alphabet_size
+            .saturating_mul(padded_histograms(num_histograms)),
+        0.0,
+    );
     arena.cost.resize(padded_histograms(num_histograms), 0.0);
-    arena.switch_signal.resize(length * bitmaplen, 0);
+    arena
+        .switch_signal
+        .resize(length.saturating_mul(bitmaplen), 0);
     arena.new_id.resize(num_histograms, 0);
 
     let mut num_blocks = 0usize;
-    for _ in 0..iterations {
-        num_blocks = find_blocks(
-            backend,
-            data,
-            block_switch_cost,
-            num_histograms,
-            &arena.histograms,
-            alphabet_size,
-            &mut arena.insert_cost,
-            &mut arena.cost,
-            &mut arena.switch_signal,
-            &mut arena.block_ids,
-        );
+    for _ in 0..run.iterations {
+        num_blocks = find_blocks(run.backend, data, stream, num_histograms, arena);
         num_histograms = remap_block_ids(&mut arena.block_ids, &mut arena.new_id, num_histograms);
         build_block_histograms(
             data,
@@ -779,9 +382,7 @@ fn split_byte_vector<const N: usize>(
         );
     }
 
-    let block_ids = ::core::mem::take(&mut arena.block_ids);
-    cluster_blocks(data, num_blocks, &block_ids, alphabet_size, arena, split);
-    arena.block_ids = block_ids;
+    cluster_blocks(data, num_blocks, stream.alphabet_size, arena, split);
 }
 
 /// Everything the three splitters share, allocated once per stream.
@@ -796,50 +397,41 @@ pub(crate) struct BlockSplitter {
 }
 
 impl BlockSplitter {
-    /// Splits all three symbol streams of a meta-block (`BrotliSplitBlock`).
-    ///
-    /// `pos` is the wrapped position of the first literal.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors BrotliSplitBlock, whose three output partitions and \
-                  ring-buffer window are all needed"
-    )]
+    /// Splits all three symbol streams of a meta-block (`BrotliSplitBlock`)
+    /// into `mb`'s three partitions.
     pub(crate) fn split(
         &mut self,
-        backend: crate::backend::Backend,
+        input: &MetaBlockInput<'_>,
         commands: &[Command],
-        data: &[u8],
-        pos: usize,
-        mask: usize,
-        params: &HqParams,
-        literal_split: &mut BlockSplit,
-        command_split: &mut BlockSplit,
-        distance_split: &mut BlockSplit,
+        mb: &mut MetaBlockSplit,
     ) {
-        let iterations = params.split_iterations();
+        let run = SplitRun {
+            backend: input.backend,
+            iterations: input.params.split_iterations(),
+        };
 
         // Literals, gathered into one contiguous run.
         self.literals.clear();
-        let mut from_pos = pos & mask;
+        let mask = input.mask;
+        let mut from_pos = input.pos & mask;
         for command in commands {
             let insert_len = usize_from_u32(command.insert_len);
             self.literals.extend(
-                (from_pos..from_pos + insert_len)
-                    .map(|offset| u16::from(data.get(offset & mask).copied().unwrap_or(0))),
+                (from_pos..from_pos.saturating_add(insert_len))
+                    .map(|offset| u16::from(ix::at(input.data, offset & mask))),
             );
-            from_pos = (from_pos + insert_len + usize_from_u32(command.copy_len())) & mask;
+            // Ring positions are modular, as in the reference.
+            from_pos = from_pos
+                .wrapping_add(insert_len)
+                .wrapping_add(usize_from_u32(command.copy_len()))
+                & mask;
         }
         split_byte_vector(
-            backend,
+            run,
+            &LITERAL_STREAM,
             &self.literals,
-            NUM_LITERAL_SYMBOLS,
-            SYMBOLS_PER_LITERAL_HISTOGRAM,
-            MAX_LITERAL_HISTOGRAMS,
-            LITERAL_STRIDE_LENGTH,
-            LITERAL_BLOCK_SWITCH_COST,
-            iterations,
             &mut self.literal_arena,
-            literal_split,
+            &mut mb.literal_split,
         );
         // Freed as `SplitByteVector` frees its scratch, so that the peak stays
         // the reference's: the literal arena alone holds a bit set per literal.
@@ -851,19 +443,12 @@ impl BlockSplitter {
         self.commands
             .extend(commands.iter().map(|command| command.cmd_prefix));
         split_byte_vector(
-            backend,
+            run,
+            &COMMAND_STREAM,
             &self.commands,
-            NUM_COMMAND_SYMBOLS,
-            SYMBOLS_PER_COMMAND_HISTOGRAM,
-            MAX_COMMAND_HISTOGRAMS,
-            COMMAND_STRIDE_LENGTH,
-            COMMAND_BLOCK_SWITCH_COST,
-            iterations,
             &mut self.command_arena,
-            command_split,
+            &mut mb.command_split,
         );
-        // Freed as `SplitByteVector` frees its scratch, so that the peak stays
-        // the reference's: the literal arena alone holds a bit set per literal.
         self.commands = Vec::new();
         self.command_arena = SplitArena::default();
 
@@ -876,19 +461,12 @@ impl BlockSplitter {
                 .map(Command::distance_code),
         );
         split_byte_vector(
-            backend,
+            run,
+            &DISTANCE_STREAM,
             &self.distances,
-            NUM_HISTOGRAM_DISTANCE_SYMBOLS,
-            SYMBOLS_PER_DISTANCE_HISTOGRAM,
-            MAX_COMMAND_HISTOGRAMS,
-            DISTANCE_STRIDE_LENGTH,
-            DISTANCE_BLOCK_SWITCH_COST,
-            iterations,
             &mut self.distance_arena,
-            distance_split,
+            &mut mb.distance_split,
         );
-        // Freed as `SplitByteVector` frees its scratch, so that the peak stays
-        // the reference's: the literal arena alone holds a bit set per literal.
         self.distances = Vec::new();
         self.distance_arena = SplitArena::default();
     }
@@ -900,7 +478,9 @@ impl BlockSplitter {
     reason = "test code may use panicking and unbounded-allocation std APIs"
 )]
 mod tests {
+    use super::assign::{BlockCosts, assign_blocks, assign_blocks_scalar, bit_cost};
     use super::*;
+    use crate::shared::block_split::MAX_NUMBER_OF_BLOCK_TYPES;
 
     /// Runs the forward pass on `level`, as `find_blocks` dispatches it.
     fn assign_on(backend: crate::backend::Backend, costs: BlockCosts<'_>) {
@@ -963,14 +543,12 @@ mod tests {
         let mut arena = SplitArena::<NUM_LITERAL_SYMBOLS>::default();
         let mut split = BlockSplit::default();
         split_byte_vector(
-            crate::backend::Backend::SCALAR,
+            SplitRun {
+                backend: crate::backend::Backend::SCALAR,
+                iterations,
+            },
+            &LITERAL_STREAM,
             data,
-            NUM_LITERAL_SYMBOLS,
-            SYMBOLS_PER_LITERAL_HISTOGRAM,
-            MAX_LITERAL_HISTOGRAMS,
-            LITERAL_STRIDE_LENGTH,
-            LITERAL_BLOCK_SWITCH_COST,
-            iterations,
             &mut arena,
             &mut split,
         );

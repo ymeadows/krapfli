@@ -20,7 +20,7 @@ use super::cast::{
     usize_low_bits_of_u64,
 };
 use super::h10::BinaryTreeMatcher;
-use super::metablock::MetaBlockBuilder;
+use super::metablock::{MetaBlockBuilder, MetaBlockInput};
 use super::params::{HqParams, HqQuality};
 use super::zopfli::{
     ZopfliState, ZopfliWorkspace, create_hq_zopfli_backward_references,
@@ -516,15 +516,17 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let mb = &mut self.metablock;
         mb.clear();
         builder.build(
-            self.backend,
-            data,
-            wrapped_last_flush_pos,
-            mask,
-            params,
-            *prev_byte,
-            *prev_byte2,
+            &MetaBlockInput {
+                backend: self.backend,
+                params,
+                data,
+                pos: wrapped_last_flush_pos,
+                mask,
+                prev_byte: *prev_byte,
+                prev_byte2: *prev_byte2,
+                context_mode,
+            },
             commands,
-            context_mode,
             &mut block_dist,
             mb,
         );
