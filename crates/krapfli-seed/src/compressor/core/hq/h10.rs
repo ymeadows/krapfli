@@ -15,10 +15,12 @@
 
 use alloc::vec::Vec;
 use core::mem;
+use core::ops::Range;
 
 use crate::simd::{Simd, u8x32};
 
 use super::cast::{u32_low_bits, u32_low_bits_of_u64, usize_from_u32};
+use crate::ix::at;
 use crate::shared::constants::{HASH_MUL32, WINDOW_GAP};
 use crate::shared::dictionary::MAX_STATIC_DICTIONARY_MATCH_LEN;
 use crate::shared::dictionary::all_matches::{self, INVALID_MATCH};
@@ -78,7 +80,7 @@ pub(crate) struct BackwardMatch {
 
 impl BackwardMatch {
     /// Creates an ordinary backward reference (`InitBackwardMatch`).
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn new(distance: usize, length: usize) -> Self {
         Self {
             distance: u32_low_bits(distance),
@@ -92,7 +94,7 @@ impl BackwardMatch {
     /// reference distinguishes "no separate code" from code zero — a length
     /// code of zero cannot occur, since the shortest dictionary word is four
     /// bytes.
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn dictionary(distance: usize, length: usize, length_code: usize) -> Self {
         let code = if length == length_code {
             0
@@ -106,13 +108,13 @@ impl BackwardMatch {
     }
 
     /// Returns how many bytes this match copies (`BackwardMatchLength`).
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn length(self) -> usize {
         usize_from_u32(self.length_and_code >> 5)
     }
 
     /// Returns the length the decoder reconstructs (`BackwardMatchLengthCode`).
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn length_code(self) -> usize {
         let code = self.length_and_code & 31;
         if code != 0 {
@@ -142,6 +144,23 @@ pub(crate) struct BinaryTreeMatcher {
 /// Candidate positions the short scan filters per vector compare.
 const SHORT_SCAN_LANES: usize = 32;
 
+/// Index of the top lane of a short-scan block.
+const LAST_LANE: usize = SHORT_SCAN_LANES - 1;
+
+/// Records a match of `len` bytes at `distance` if it beats `best_len`.
+#[inline]
+fn keep_if_longer(
+    best_len: &mut usize,
+    matches: &mut Vec<BackwardMatch>,
+    distance: usize,
+    len: usize,
+) {
+    if len > *best_len {
+        *best_len = len;
+        matches.push(BackwardMatch::new(distance, len));
+    }
+}
+
 /// Examines the positions just before `cur_ix`, nearest first, recording every
 /// two-byte agreement that extends further than the last (the opening loop of
 /// `FindAllMatches`). Returns the longest length found, or one.
@@ -158,7 +177,7 @@ const SHORT_SCAN_LANES: usize = 32;
     clippy::too_many_arguments,
     reason = "the scan needs every bound FindAllMatches was given"
 )]
-#[inline(always)]
+#[inline]
 fn scan_recent_positions<S: Simd>(
     simd: S,
     data: &[u8],
@@ -181,7 +200,10 @@ fn scan_recent_positions<S: Simd>(
         .min(max_backward);
     let mut backward = 1usize;
 
-    if let (Some(&first), Some(&second)) = (data.get(cur_ix_masked), data.get(cur_ix_masked + 1)) {
+    if let (Some(&first), Some(&second)) = (
+        data.get(cur_ix_masked),
+        data.get(cur_ix_masked.saturating_add(1)),
+    ) {
         let first = u8x32::splat(simd, first);
         let second = u8x32::splat(simd, second);
         while backward <= span && best_len <= 2 {
@@ -190,13 +212,13 @@ fn scan_recent_positions<S: Simd>(
             // lane. A block that would start before the buffer — the window
             // has wrapped, or the position is too close to its start — is
             // left to the byte-by-byte walk below.
-            let Some(base) = cur_ix_masked.checked_sub(backward + SHORT_SCAN_LANES - 1) else {
+            let Some(base) = cur_ix_masked.checked_sub(backward.saturating_add(LAST_LANE)) else {
                 break;
             };
             let (Some(head), Some(next)) = (
                 data.get(base..)
                     .and_then(<[u8]>::first_chunk::<SHORT_SCAN_LANES>),
-                data.get(base + 1..)
+                data.get(base.saturating_add(1)..)
                     .and_then(<[u8]>::first_chunk::<SHORT_SCAN_LANES>),
             ) else {
                 break;
@@ -205,21 +227,20 @@ fn scan_recent_positions<S: Simd>(
                 & u8x32::load_array_ref(simd, next).simd_eq(second);
             let mut lanes = u32_low_bits_of_u64(agree.to_bitmask());
             // Distances past the span occupy the low lanes; drop them.
-            let remaining = span - backward + 1;
+            let remaining = span.saturating_sub(backward).saturating_add(1);
             if remaining < SHORT_SCAN_LANES {
-                lanes &= u32::MAX << (SHORT_SCAN_LANES - remaining);
+                lanes &= u32::MAX << SHORT_SCAN_LANES.saturating_sub(remaining);
             }
             while lanes != 0 && best_len <= 2 {
-                let lane = (SHORT_SCAN_LANES - 1) - usize_from_u32(lanes.leading_zeros());
+                // `lanes` is not zero, so its top set bit is at most `LAST_LANE`.
+                let lane = LAST_LANE.saturating_sub(usize_from_u32(lanes.leading_zeros()));
                 lanes &= !(1u32 << lane);
-                let distance = backward + (SHORT_SCAN_LANES - 1) - lane;
-                let len = find_match_length(simd, data, base + lane, cur_ix_masked, max_length);
-                if len > best_len {
-                    best_len = len;
-                    matches.push(BackwardMatch::new(distance, len));
-                }
+                let distance = backward.saturating_add(LAST_LANE.saturating_sub(lane));
+                let candidate = base.saturating_add(lane);
+                let len = find_match_length(simd, data, candidate, cur_ix_masked, max_length);
+                keep_if_longer(&mut best_len, matches, distance, len);
             }
-            backward += SHORT_SCAN_LANES;
+            backward = backward.saturating_add(SHORT_SCAN_LANES);
         }
     }
 
@@ -228,15 +249,12 @@ fn scan_recent_positions<S: Simd>(
     while backward <= span && best_len <= 2 {
         let prev_ix = cur_ix.wrapping_sub(backward) & ring_buffer_mask;
         if data.get(cur_ix_masked) == data.get(prev_ix)
-            && data.get(cur_ix_masked + 1) == data.get(prev_ix + 1)
+            && data.get(cur_ix_masked.saturating_add(1)) == data.get(prev_ix.saturating_add(1))
         {
             let len = find_match_length(simd, data, prev_ix, cur_ix_masked, max_length);
-            if len > best_len {
-                best_len = len;
-                matches.push(BackwardMatch::new(backward, len));
-            }
+            keep_if_longer(&mut best_len, matches, backward, len);
         }
-        backward += 1;
+        backward = backward.saturating_add(1);
     }
     best_len
 }
@@ -247,7 +265,7 @@ impl BinaryTreeMatcher {
     /// The forest is allocated on the first [`BinaryTreeMatcher::prepare`],
     /// once the shape of the stream is known.
     pub(crate) fn new(lgwin: usize) -> Self {
-        let window_mask = (1usize << lgwin) - 1;
+        let window_mask = (1usize << lgwin).saturating_sub(1);
         Self {
             window_mask,
             invalid_pos: (0u32).wrapping_sub(u32_low_bits(window_mask)),
@@ -257,7 +275,7 @@ impl BinaryTreeMatcher {
     }
 
     /// Returns the bucket of the four bytes at `offset` (`HashBytes`).
-    #[inline(always)]
+    #[inline]
     fn hash(data: &[u8], offset: usize) -> usize {
         let word = match data.get(offset..).and_then(<[u8]>::first_chunk::<4>) {
             Some(chunk) => u32::from_le_bytes(*chunk),
@@ -283,13 +301,13 @@ impl BinaryTreeMatcher {
         } else {
             self.buckets.fill(self.invalid_pos);
         }
-        let window = self.window_mask + 1;
+        let window = self.window_mask.saturating_add(1);
         let num_nodes = if one_shot {
             input_size.min(window)
         } else {
             window
         };
-        let needed = 2 * num_nodes;
+        let needed = num_nodes.saturating_mul(2);
         if self.forest.len() < needed {
             // Take the forest from the allocator's zeroing path instead of
             // writing it. A stream that is not one final block reserves a
@@ -307,28 +325,60 @@ impl BinaryTreeMatcher {
     }
 
     /// Returns the forest index of the left child of `pos`.
-    #[inline(always)]
+    #[inline]
     const fn left(&self, pos: usize) -> usize {
-        2 * (pos & self.window_mask)
+        // The window mask is below 2^30, so doubling cannot overflow.
+        (pos & self.window_mask) << 1
     }
 
     /// Returns the forest index of the right child of `pos`.
-    #[inline(always)]
+    #[inline]
     const fn right(&self, pos: usize) -> usize {
-        2 * (pos & self.window_mask) + 1
+        // The left index is even, so this is `left + 1`.
+        self.left(pos) | 1
     }
 
     /// Reads a forest link, treating an out-of-range index as empty.
-    #[inline(always)]
+    #[inline]
     fn link(&self, index: usize) -> u32 {
         self.forest.get(index).copied().unwrap_or(self.invalid_pos)
     }
 
     /// Writes a forest link, ignoring an out-of-range index.
-    #[inline(always)]
+    #[inline]
     fn set_link(&mut self, index: usize, value: u32) {
         if let Some(slot) = self.forest.get_mut(index) {
             *slot = value;
+        }
+    }
+
+    /// Writes a forest link when the tree is being re-rooted.
+    #[inline]
+    fn set_link_if(&mut self, should_reroot_tree: bool, index: usize, value: u32) {
+        if should_reroot_tree {
+            self.set_link(index, value);
+        }
+    }
+
+    /// Ends a traversal that ran out of candidates: both open subtrees of the
+    /// new root are empty.
+    #[inline]
+    fn close_subtrees(&mut self, should_reroot_tree: bool, node_left: usize, node_right: usize) {
+        let invalid = self.invalid_pos;
+        self.set_link_if(should_reroot_tree, node_left, invalid);
+        self.set_link_if(should_reroot_tree, node_right, invalid);
+    }
+
+    /// Ends a traversal at a candidate the tree cannot tell apart from the
+    /// current position: its children become the new root's.
+    #[inline]
+    fn adopt_children(&mut self, should_reroot_tree: bool, prev_ix: usize, nodes: [usize; 2]) {
+        if should_reroot_tree {
+            let left = self.link(self.left(prev_ix));
+            let right = self.link(self.right(prev_ix));
+            let [node_left, node_right] = nodes;
+            self.set_link(node_left, left);
+            self.set_link(node_right, right);
         }
     }
 
@@ -346,6 +396,10 @@ impl BinaryTreeMatcher {
     #[expect(
         clippy::too_many_arguments,
         reason = "mirrors StoreAndFindMatches, whose parameters are all needed"
+    )]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: plain #[inline] made quality 11 about 5% slower on r4"
     )]
     #[inline(always)]
     fn store_and_find_matches<S: Simd>(
@@ -383,25 +437,21 @@ impl BinaryTreeMatcher {
             let backward = cur_ix.wrapping_sub(prev_ix);
             let prev_ix_masked = prev_ix & ring_buffer_mask;
             if backward == 0 || backward > max_backward || depth_remaining == 0 {
-                if should_reroot_tree {
-                    let invalid = self.invalid_pos;
-                    self.set_link(node_left, invalid);
-                    self.set_link(node_right, invalid);
-                }
+                self.close_subtrees(should_reroot_tree, node_left, node_right);
                 return;
             }
 
             // Both subtrees already agree with the current position over
             // `cur_len` bytes, so the comparison resumes from there.
             let cur_len = best_len_left.min(best_len_right);
-            let len = cur_len
-                + find_match_length(
-                    simd,
-                    data,
-                    prev_ix_masked + cur_len,
-                    cur_ix_masked + cur_len,
-                    max_length - cur_len,
-                );
+            // `cur_len` is below `max_comp_len`, so below `max_length`.
+            let len = cur_len.saturating_add(find_match_length(
+                simd,
+                data,
+                prev_ix_masked.saturating_add(cur_len),
+                cur_ix_masked.saturating_add(cur_len),
+                max_length.saturating_sub(cur_len),
+            ));
             if collect && len > *best_len {
                 *best_len = len;
                 matches.push(BackwardMatch::new(backward, len));
@@ -409,35 +459,26 @@ impl BinaryTreeMatcher {
             if len >= max_comp_len {
                 // The two sequences agree as far as the tree can tell them
                 // apart, so the old node's children become the new root's.
-                if should_reroot_tree {
-                    let left = self.link(self.left(prev_ix));
-                    let right = self.link(self.right(prev_ix));
-                    self.set_link(node_left, left);
-                    self.set_link(node_right, right);
-                }
+                self.adopt_children(should_reroot_tree, prev_ix, [node_left, node_right]);
                 return;
             }
 
-            let cur_byte = data.get(cur_ix_masked + len).copied().unwrap_or(0);
-            let prev_byte = data.get(prev_ix_masked + len).copied().unwrap_or(0);
+            let cur_byte = at(data, cur_ix_masked.saturating_add(len));
+            let prev_byte = at(data, prev_ix_masked.saturating_add(len));
             if cur_byte > prev_byte {
                 // The candidate sorts before the current position, so it and
                 // its left subtree belong to the new root's left subtree.
                 best_len_left = len;
-                if should_reroot_tree {
-                    self.set_link(node_left, u32_low_bits(prev_ix));
-                }
+                self.set_link_if(should_reroot_tree, node_left, u32_low_bits(prev_ix));
                 node_left = self.right(prev_ix);
                 prev_ix = usize_from_u32(self.link(node_left));
             } else {
                 best_len_right = len;
-                if should_reroot_tree {
-                    self.set_link(node_right, u32_low_bits(prev_ix));
-                }
+                self.set_link_if(should_reroot_tree, node_right, u32_low_bits(prev_ix));
                 node_right = self.left(prev_ix);
                 prev_ix = usize_from_u32(self.link(node_right));
             }
-            depth_remaining -= 1;
+            depth_remaining = depth_remaining.saturating_sub(1);
         }
     }
 
@@ -499,36 +540,39 @@ impl BinaryTreeMatcher {
 
         // Static-dictionary words, which sit past every real distance.
         if dictionary_distance > max_distance {
-            return matches.len() - start;
+            return matches.len().saturating_sub(start);
         }
         let min_len = best_len.saturating_add(1).max(4);
         let mut found = [INVALID_MATCH; MAX_STATIC_DICTIONARY_MATCH_LEN + 1];
-        if all_matches::find_all(
+        if !all_matches::find_all(
             simd,
             data.get(cur_ix_masked..).unwrap_or_default(),
             min_len,
             max_length,
             &mut found,
         ) {
-            let max_len = max_length.min(MAX_STATIC_DICTIONARY_MATCH_LEN);
-            for length in min_len..=max_len {
-                let Some(&packed) = found.get(length) else {
-                    continue;
-                };
-                if packed >= INVALID_MATCH {
-                    continue;
-                }
-                let distance = dictionary_distance + usize_from_u32(packed >> 5) + 1;
-                if distance <= max_distance {
-                    matches.push(BackwardMatch::dictionary(
-                        distance,
-                        length,
-                        usize_from_u32(packed & 31),
-                    ));
-                }
+            return matches.len().saturating_sub(start);
+        }
+        let max_len = max_length.min(MAX_STATIC_DICTIONARY_MATCH_LEN);
+        for length in min_len..=max_len {
+            let Some(&packed) = found.get(length) else {
+                continue;
+            };
+            if packed >= INVALID_MATCH {
+                continue;
+            }
+            let distance = dictionary_distance
+                .saturating_add(usize_from_u32(packed >> 5))
+                .saturating_add(1);
+            if distance <= max_distance {
+                matches.push(BackwardMatch::dictionary(
+                    distance,
+                    length,
+                    usize_from_u32(packed & 31),
+                ));
             }
         }
-        matches.len() - start
+        matches.len().saturating_sub(start)
     }
 
     /// Re-roots the tree at `ix` without collecting matches (`Store`).
@@ -536,7 +580,10 @@ impl BinaryTreeMatcher {
     /// Requires `ix + MAX_TREE_COMP_LENGTH` bytes of the current block to be
     /// available, which the callers guarantee through their store bounds.
     pub(crate) fn store<S: Simd>(&mut self, simd: S, data: &[u8], mask: usize, ix: usize) {
-        let max_backward = self.window_mask - WINDOW_GAP + 1;
+        let max_backward = self
+            .window_mask
+            .saturating_sub(WINDOW_GAP)
+            .saturating_add(1);
         let mut best_len = 0usize;
         let mut discard = Vec::new();
         self.store_and_find_matches(
@@ -552,7 +599,7 @@ impl BinaryTreeMatcher {
         );
     }
 
-    /// Stores every position of `start..end`, sparsely at first (`StoreRange`).
+    /// Stores every position of `range`, sparsely at first (`StoreRange`).
     ///
     /// The reference keeps the most recent sixty-three positions dense and
     /// strides by eight over a long prefix: the older positions of a copy that
@@ -563,18 +610,18 @@ impl BinaryTreeMatcher {
         simd: S,
         data: &[u8],
         mask: usize,
-        start: usize,
-        end: usize,
+        range: Range<usize>,
     ) {
+        let Range { start, end } = range;
         let mut dense_from = start;
-        if start + DENSE_TAIL <= end {
-            dense_from = end - DENSE_TAIL;
+        if start.saturating_add(DENSE_TAIL) <= end {
+            dense_from = end.saturating_sub(DENSE_TAIL);
         }
-        if start + SPARSE_THRESHOLD <= dense_from {
+        if start.saturating_add(SPARSE_THRESHOLD) <= dense_from {
             let mut sparse = start;
             while sparse < dense_from {
                 self.store(simd, data, mask, sparse);
-                sparse += SPARSE_STRIDE;
+                sparse = sparse.saturating_add(SPARSE_STRIDE);
             }
         }
         for ix in dense_from..end {
@@ -600,10 +647,15 @@ impl BinaryTreeMatcher {
         if num_bytes < HASH_TYPE_LENGTH - 1 || position < MAX_TREE_COMP_LENGTH {
             return;
         }
-        let start = position - MAX_TREE_COMP_LENGTH + 1;
-        let end = position.min(start + num_bytes);
+        let start = position
+            .saturating_sub(MAX_TREE_COMP_LENGTH)
+            .saturating_add(1);
+        let end = position.min(start.saturating_add(num_bytes));
         for ix in start..end {
-            let max_backward = self.window_mask - (WINDOW_GAP - 1).max(position - ix);
+            let behind = position.saturating_sub(ix);
+            let max_backward = self
+                .window_mask
+                .saturating_sub((WINDOW_GAP - 1).max(behind));
             let mut best_len = 0usize;
             let mut discard = Vec::new();
             self.store_and_find_matches(
@@ -906,7 +958,7 @@ mod tests {
         let mut matcher = BinaryTreeMatcher::new(22);
         matcher.prepare(false, 0);
         let level = crate::simd::Scalar;
-        dispatch!(level, simd => matcher.store_range(simd, &data, usize::MAX, 0, 400));
+        dispatch!(level, simd => matcher.store_range(simd, &data, usize::MAX, 0..400));
 
         // A position inside the dense tail is stored: querying its repeat
         // finds it at the right distance.
@@ -949,7 +1001,7 @@ mod tests {
         let mut matcher = BinaryTreeMatcher::new(22);
         matcher.prepare(false, 0);
         let level = crate::simd::Scalar;
-        dispatch!(level, simd => matcher.store_range(simd, &data, usize::MAX, 0, 2000));
+        dispatch!(level, simd => matcher.store_range(simd, &data, usize::MAX, 0..2000));
 
         for (offset, stored) in [(800usize, true), (801, false)] {
             let mut out = Vec::new();
