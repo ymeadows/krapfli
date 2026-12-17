@@ -12,7 +12,8 @@
 use super::constants::{CODE_LENGTH_CODES, REPEAT_ZERO_CODE_LENGTH};
 use super::fast_log::fast_log2;
 use super::histogram::{Histogram, bits_entropy};
-use crate::cast::{f64_to_u8_saturating, u32_to_usize, usize_to_f64};
+use crate::cast::{f64_to_u8_saturating, u32_to_usize, usize_low_u32, usize_to_f64};
+use crate::ix;
 
 /// Cost of a histogram with a single used symbol (`kOneSymbolHistogramCost`).
 const ONE_SYMBOL_HISTOGRAM_COST: f64 = 12.0;
@@ -35,7 +36,7 @@ const USED_SCAN_BLOCK: usize = 16;
 /// finding a fifth is what rules them all out. The histograms clustering
 /// prices are often sparse, so whole blocks of unused symbols are skipped
 /// with one combined test each instead of a branch per symbol.
-#[inline(always)]
+#[inline]
 fn first_used_symbols(data: &[u32]) -> ([usize; 5], usize) {
     let mut used = [0usize; 5];
     let mut count = 0usize;
@@ -43,7 +44,7 @@ fn first_used_symbols(data: &[u32]) -> ([usize; 5], usize) {
         if let Some(slot) = used.get_mut(count) {
             *slot = symbol;
         }
-        count += 1;
+        count = count.saturating_add(1);
         count > 4
     };
     let (blocks, rest) = data.as_chunks::<USED_SCAN_BLOCK>();
@@ -51,19 +52,51 @@ fn first_used_symbols(data: &[u32]) -> ([usize; 5], usize) {
         if block.iter().fold(0, |any, &value| any | value) == 0 {
             continue;
         }
+        let base = block_index.saturating_mul(USED_SCAN_BLOCK);
         for (offset, &value) in block.iter().enumerate() {
-            if value > 0 && record(block_index * USED_SCAN_BLOCK + offset) {
+            if value > 0 && record(base.saturating_add(offset)) {
                 return (used, count);
             }
         }
     }
-    let base = blocks.len() * USED_SCAN_BLOCK;
+    let base = blocks.len().saturating_mul(USED_SCAN_BLOCK);
     for (offset, &value) in rest.iter().enumerate() {
-        if value > 0 && record(base + offset) {
+        if value > 0 && record(base.saturating_add(offset)) {
             break;
         }
     }
     (used, count)
+}
+
+/// Prices a histogram with three used symbols: `2 * total - largest`.
+#[inline]
+fn three_symbol_cost(data: &[u32], used: [usize; 5]) -> f64 {
+    let [a, b, c, ..] = used.map(|symbol| ix::at(data, symbol));
+    let sum = a.saturating_add(b).saturating_add(c);
+    let largest = a.max(b).max(c);
+    THREE_SYMBOL_HISTOGRAM_COST + f64::from(sum.saturating_mul(2).saturating_sub(largest))
+}
+
+/// Prices a histogram with four used symbols: three times the two smallest
+/// counts plus twice the two largest, less the larger of the two-smallest sum
+/// and the largest count.
+#[inline]
+fn four_symbol_cost(data: &[u32], used: [usize; 5]) -> f64 {
+    let [a, b, c, d, _] = used.map(|symbol| ix::at(data, symbol));
+    let mut counts = [a, b, c, d];
+    // The reference sorts descending with a selection sort; four elements
+    // make the order fully determined either way.
+    counts.sort_unstable();
+    counts.reverse();
+    let [first, second, third, fourth] = counts;
+    let tail = third.saturating_add(fourth);
+    let largest = tail.max(first);
+    FOUR_SYMBOL_HISTOGRAM_COST
+        + f64::from(
+            tail.saturating_mul(3)
+                .saturating_add(first.saturating_add(second).saturating_mul(2))
+                .saturating_sub(largest),
+        )
 }
 
 /// Returns the estimated bits needed to store `histogram` and its symbols.
@@ -88,38 +121,28 @@ pub(crate) fn population_cost<const N: usize>(histogram: &Histogram<N>, data_siz
     let (used, count) = first_used_symbols(data);
 
     match count {
-        1 => return ONE_SYMBOL_HISTOGRAM_COST,
-        2 => return TWO_SYMBOL_HISTOGRAM_COST + usize_to_f64(histogram.total_count),
-        3 => {
-            let counts = [data[used[0]], data[used[1]], data[used[2]]];
-            let sum = counts[0] + counts[1] + counts[2];
-            let largest = counts[0].max(counts[1]).max(counts[2]);
-            return THREE_SYMBOL_HISTOGRAM_COST + f64::from(2 * sum - largest);
-        }
-        4 => {
-            let mut counts = [data[used[0]], data[used[1]], data[used[2]], data[used[3]]];
-            // The reference sorts descending with a selection sort; four
-            // elements make the order fully determined either way.
-            counts.sort_unstable();
-            counts.reverse();
-            let tail = counts[2] + counts[3];
-            let largest = tail.max(counts[0]);
-            return FOUR_SYMBOL_HISTOGRAM_COST
-                + f64::from(3 * tail + 2 * (counts[0] + counts[1]) - largest);
-        }
-        _ => {}
+        1 => ONE_SYMBOL_HISTOGRAM_COST,
+        2 => TWO_SYMBOL_HISTOGRAM_COST + usize_to_f64(histogram.total_count),
+        3 => three_symbol_cost(data, used),
+        4 => four_symbol_cost(data, used),
+        _ => tree_cost(data, histogram.total_count),
     }
+}
 
+/// Prices `data` as the entropy of its symbols plus the entropy of the
+/// code-length code that would describe its tree.
+#[inline]
+fn tree_cost(data: &[u32], total_count: usize) -> f64 {
     // Compute the entropy of the histogram, and at the same time build a
     // simplified histogram of the code-length codes: the zero repeat code 17 is
     // used, the non-zero repeat code 16 is not.
     let mut max_depth = 1usize;
     let mut depth_histo = [0u32; CODE_LENGTH_CODES];
-    let log2total = fast_log2(histogram.total_count);
+    let log2total = fast_log2(total_count);
     let mut bits = 0f64;
-    let mut index = 0usize;
-    while index < data.len() {
-        let value = u32_to_usize(data[index]);
+    let mut rest = data;
+    while let Some((&first, after)) = rest.split_first() {
+        let value = u32_to_usize(first);
         if value > 0 {
             // `-log2(P(symbol))`, which the reference rounds to the nearest
             // integer to approximate the depth the tree would give it.
@@ -132,39 +155,39 @@ pub(crate) fn population_cost<const N: usize>(histogram: &Histogram<N>, data_siz
                 max_depth = depth;
             }
             if let Some(slot) = depth_histo.get_mut(depth) {
-                *slot += 1;
+                *slot = slot.saturating_add(1);
             }
-            index += 1;
-        } else {
-            // Price the run of zeros as the 0 and 17 code-length codes that
-            // would describe it.
-            let mut reps = 1u32;
-            let mut scan = index + 1;
-            while scan < data.len() && data[scan] == 0 {
-                reps += 1;
-                scan += 1;
-            }
-            index += u32_to_usize(reps);
-            if index == data.len() {
-                // A trailing zero run is implicit, so it costs nothing.
-                break;
-            }
-            if reps < 3 {
-                depth_histo[0] += reps;
-            } else {
-                reps -= 2;
-                while reps > 0 {
-                    depth_histo[REPEAT_ZERO_CODE_LENGTH] += 1;
-                    // The three extra bits the 17 code carries.
-                    bits += 3.0;
-                    reps >>= 3;
-                }
-            }
+            rest = after;
+            continue;
+        }
+        // Price the run of zeros as the 0 and 17 code-length codes that
+        // would describe it.
+        let run = after
+            .iter()
+            .position(|&count| count != 0)
+            .unwrap_or(after.len());
+        let Some(next) = after.get(run..).filter(|next| !next.is_empty()) else {
+            // A trailing zero run is implicit, so it costs nothing.
+            break;
+        };
+        rest = next;
+        let reps = usize_low_u32(run.saturating_add(1));
+        if reps < 3 {
+            depth_histo[0] = depth_histo[0].saturating_add(reps);
+            continue;
+        }
+        let mut reps = reps.saturating_sub(2);
+        while reps > 0 {
+            depth_histo[REPEAT_ZERO_CODE_LENGTH] =
+                depth_histo[REPEAT_ZERO_CODE_LENGTH].saturating_add(1);
+            // The three extra bits the 17 code carries.
+            bits += 3.0;
+            reps >>= 3;
         }
     }
     // The estimated cost of storing the code-length code histogram, then its
     // own entropy.
-    bits += usize_to_f64(18 + 2 * max_depth);
+    bits += usize_to_f64(max_depth.saturating_mul(2).saturating_add(18));
     bits += bits_entropy(&depth_histo);
     bits
 }

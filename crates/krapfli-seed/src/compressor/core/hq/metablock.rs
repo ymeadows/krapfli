@@ -17,8 +17,9 @@ use alloc::vec::Vec;
 
 use super::block_splitter::BlockSplitter;
 use super::cast::usize_from_u32;
-use super::cluster::{ClusterArena, cluster_histograms};
+use super::cluster::{ClusterArena, ClusterLimits, cluster_histograms};
 use super::params::HqParams;
+use crate::ix;
 use crate::shared::bit_cost::population_cost;
 use crate::shared::block_split::BlockSplit;
 use crate::shared::command::{Command, prefix_encode_copy_distance};
@@ -54,10 +55,10 @@ impl<'a> BlockSplitIterator<'a> {
 
     /// Advances one symbol, returning the block type it belongs to.
     fn next(&mut self) -> usize {
-        if self.length == 0 && self.idx + 1 < self.split.num_blocks {
-            self.idx += 1;
-            self.type_ = usize::from(self.split.types[self.idx]);
-            self.length = self.split.lengths[self.idx];
+        if self.length == 0 && self.idx.saturating_add(1) < self.split.num_blocks {
+            self.idx = self.idx.saturating_add(1);
+            self.type_ = usize::from(ix::at(&self.split.types, self.idx));
+            self.length = ix::at(&self.split.lengths, self.idx);
         }
         self.length = self.length.saturating_sub(1);
         self.type_
@@ -154,7 +155,7 @@ fn choose_distance_params(
             }
             best_dist_cost = dist_cost;
             best = candidate;
-            ndirect_msb += 1;
+            ndirect_msb = ndirect_msb.saturating_add(1);
         }
         ndirect_msb = ndirect_msb.saturating_sub(1);
         ndirect_msb /= 2;
@@ -169,67 +170,104 @@ fn choose_distance_params(
     best
 }
 
+/// The ring-buffer window and surroundings one meta-block is built from.
+#[derive(Clone, Copy)]
+pub(crate) struct MetaBlockInput<'a> {
+    /// The SIMD backend the splitter runs on.
+    pub(crate) backend: crate::backend::Backend,
+    /// The encoder's resolved parameters.
+    pub(crate) params: &'a HqParams,
+    /// The ring buffer holding the meta-block's bytes.
+    pub(crate) data: &'a [u8],
+    /// Wrapped position of the meta-block's first byte.
+    pub(crate) pos: usize,
+    /// Ring-buffer mask: every position is read as `data[position & mask]`.
+    pub(crate) mask: usize,
+    /// The byte before the meta-block.
+    pub(crate) prev_byte: u8,
+    /// The byte before [`MetaBlockInput::prev_byte`].
+    pub(crate) prev_byte2: u8,
+    /// How literal contexts are derived from the two previous bytes.
+    pub(crate) context_mode: ContextMode,
+}
+
+impl MetaBlockInput<'_> {
+    /// The byte at ring position `position`, or zero past the buffer.
+    #[inline]
+    fn byte_at(&self, position: usize) -> u8 {
+        ix::at(self.data, position & self.mask)
+    }
+}
+
+/// The three partitions of a meta-block's symbol streams.
+#[derive(Clone, Copy)]
+struct Splits<'a> {
+    literal: &'a BlockSplit,
+    command: &'a BlockSplit,
+    distance: &'a BlockSplit,
+}
+
+/// The per-context histograms [`build_histograms_with_context`] fills in.
+struct ContextHistograms<'a> {
+    literal: &'a mut [HistogramLiteral],
+    command: &'a mut [HistogramCommand],
+    distance: &'a mut [HistogramDistance],
+}
+
 /// Gathers the per-context histograms of a meta-block.
 ///
 /// Mirrors `BrotliBuildHistogramsWithContext`. A literal's histogram is chosen
 /// by its block type and, unless context modelling is off, by the two bytes
 /// before it; a distance's by its block type and the command's distance
 /// context.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors BrotliBuildHistogramsWithContext, whose parameters are all needed"
-)]
 fn build_histograms_with_context(
     commands: &[Command],
-    literal_split: &BlockSplit,
-    command_split: &BlockSplit,
-    distance_split: &BlockSplit,
-    data: &[u8],
-    start_pos: usize,
-    mask: usize,
-    mut prev_byte: u8,
-    mut prev_byte2: u8,
+    splits: Splits<'_>,
+    input: &MetaBlockInput<'_>,
     context_mode: Option<ContextMode>,
-    literal_histograms: &mut [HistogramLiteral],
-    command_histograms: &mut [HistogramCommand],
-    distance_histograms: &mut [HistogramDistance],
+    histograms: &mut ContextHistograms<'_>,
 ) {
-    let mut pos = start_pos;
-    let mut literal_it = BlockSplitIterator::new(literal_split);
-    let mut command_it = BlockSplitIterator::new(command_split);
-    let mut distance_it = BlockSplitIterator::new(distance_split);
+    // Positions are only ever read through the ring-buffer mask, so they
+    // advance in the reference's modular `size_t` arithmetic.
+    let mut pos = input.pos;
+    let mut prev_byte = input.prev_byte;
+    let mut prev_byte2 = input.prev_byte2;
+    let mut literal_it = BlockSplitIterator::new(splits.literal);
+    let mut command_it = BlockSplitIterator::new(splits.command);
+    let mut distance_it = BlockSplitIterator::new(splits.distance);
 
     for command in commands {
         let block_type = command_it.next();
-        if let Some(histogram) = command_histograms.get_mut(block_type) {
+        if let Some(histogram) = histograms.command.get_mut(block_type) {
             histogram.add(usize::from(command.cmd_prefix));
         }
         for _ in 0..command.insert_len {
             let block_type = literal_it.next();
             let context = match context_mode {
-                Some(mode) => {
-                    (block_type << LITERAL_CONTEXT_BITS) + mode.context(prev_byte, prev_byte2)
-                }
+                Some(mode) => (block_type << LITERAL_CONTEXT_BITS)
+                    .saturating_add(mode.context(prev_byte, prev_byte2)),
                 None => block_type,
             };
-            let literal = data.get(pos & mask).copied().unwrap_or(0);
-            if let Some(histogram) = literal_histograms.get_mut(context) {
+            let literal = input.byte_at(pos);
+            if let Some(histogram) = histograms.literal.get_mut(context) {
                 histogram.add(usize::from(literal));
             }
             prev_byte2 = prev_byte;
             prev_byte = literal;
-            pos += 1;
+            pos = pos.wrapping_add(1);
         }
-        pos += usize_from_u32(command.copy_len());
-        if command.copy_len() != 0 {
-            prev_byte2 = data.get((pos - 2) & mask).copied().unwrap_or(0);
-            prev_byte = data.get((pos - 1) & mask).copied().unwrap_or(0);
-            if command.cmd_prefix >= 128 {
-                let block_type = distance_it.next();
-                let context = (block_type << DISTANCE_CONTEXT_BITS) + command.distance_context();
-                if let Some(histogram) = distance_histograms.get_mut(context) {
-                    histogram.add(usize::from(command.distance_code()));
-                }
+        pos = pos.wrapping_add(usize_from_u32(command.copy_len()));
+        if command.copy_len() == 0 {
+            continue;
+        }
+        prev_byte2 = input.byte_at(pos.wrapping_sub(2));
+        prev_byte = input.byte_at(pos.wrapping_sub(1));
+        if command.cmd_prefix >= 128 {
+            let block_type = distance_it.next();
+            let context =
+                (block_type << DISTANCE_CONTEXT_BITS).saturating_add(command.distance_context());
+            if let Some(histogram) = histograms.distance.get_mut(context) {
+                histogram.add(usize::from(command.distance_code()));
             }
         }
     }
@@ -251,24 +289,14 @@ impl MetaBlockBuilder {
     ///
     /// `commands` is rewritten in place when the distance alphabet changes, and
     /// `dist` is updated to what the block will actually be written with.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors BrotliBuildMetaBlock, whose parameters are all needed"
-    )]
     pub(crate) fn build(
         &mut self,
-        backend: crate::backend::Backend,
-        data: &[u8],
-        pos: usize,
-        mask: usize,
-        params: &HqParams,
-        prev_byte: u8,
-        prev_byte2: u8,
+        input: &MetaBlockInput<'_>,
         commands: &mut [Command],
-        context_mode: ContextMode,
         dist: &mut DistanceParams,
         mb: &mut MetaBlockSplit,
     ) {
+        let params = input.params;
         let original = *dist;
         *dist = choose_distance_params(
             commands,
@@ -278,28 +306,21 @@ impl MetaBlockBuilder {
         );
         recompute_distance_prefixes(commands, &original, dist);
 
-        self.splitter.split(
-            backend,
-            commands,
-            data,
-            pos,
-            mask,
-            params,
-            &mut mb.literal_split,
-            &mut mb.command_split,
-            &mut mb.distance_split,
-        );
+        self.splitter.split(input, commands, mb);
 
         // With context modelling on, every block type owns sixty-four literal
         // histograms; with it off, one.
-        let context_mode = (!params.disable_literal_context_modeling).then_some(context_mode);
+        let context_mode = (!params.disable_literal_context_modeling).then_some(input.context_mode);
         let literal_context_multiplier = if context_mode.is_some() {
             1usize << LITERAL_CONTEXT_BITS
         } else {
             1
         };
 
-        let literal_histograms_size = mb.literal_split.num_types * literal_context_multiplier;
+        let literal_histograms_size = mb
+            .literal_split
+            .num_types
+            .saturating_mul(literal_context_multiplier);
         self.literal_histograms.clear();
         self.literal_histograms
             .resize(literal_histograms_size, HistogramLiteral::default());
@@ -315,26 +336,34 @@ impl MetaBlockBuilder {
 
         build_histograms_with_context(
             commands,
-            &mb.literal_split,
-            &mb.command_split,
-            &mb.distance_split,
-            data,
-            pos,
-            mask,
-            prev_byte,
-            prev_byte2,
+            Splits {
+                literal: &mb.literal_split,
+                command: &mb.command_split,
+                distance: &mb.distance_split,
+            },
+            input,
             context_mode,
-            &mut self.literal_histograms,
-            &mut mb.command_histograms,
-            &mut self.distance_histograms,
+            &mut ContextHistograms {
+                literal: &mut self.literal_histograms,
+                command: &mut mb.command_histograms,
+                distance: &mut self.distance_histograms,
+            },
         );
 
-        // Literal contexts: cluster, then spread the result over every context
-        // when modelling is off. Clustering rebuilds the map from scratch.
+        self.cluster_literals(params.disable_literal_context_modeling, mb);
+        self.cluster_distances(mb);
+    }
+
+    /// Clusters the literal context histograms into `mb`, then spreads the
+    /// result over every context when modelling is off. Clustering rebuilds
+    /// the map from scratch.
+    fn cluster_literals(&mut self, context_modeling_disabled: bool, mb: &mut MetaBlockSplit) {
         cluster_histograms(
             &self.literal_histograms,
-            NUM_LITERAL_SYMBOLS,
-            MAX_NUMBER_OF_HISTOGRAMS,
+            ClusterLimits {
+                data_size: NUM_LITERAL_SYMBOLS,
+                max_histograms: MAX_NUMBER_OF_HISTOGRAMS,
+            },
             &mut self.literal_cluster,
             &mut mb.literal_histograms,
             &mut mb.literal_context_map,
@@ -344,27 +373,43 @@ impl MetaBlockBuilder {
         // allocation of the build while the meta-block is written.
         self.literal_histograms = Vec::new();
         self.literal_cluster = ClusterArena::default();
-        if params.disable_literal_context_modeling {
-            mb.literal_context_map
-                .resize(mb.literal_split.num_types << LITERAL_CONTEXT_BITS, 0);
-            for block_type in (0..mb.literal_split.num_types).rev() {
-                let assigned = mb.literal_context_map[block_type];
-                mb.literal_context_map[block_type << LITERAL_CONTEXT_BITS..]
-                    [..1 << LITERAL_CONTEXT_BITS]
-                    .fill(assigned);
-            }
+        if context_modeling_disabled {
+            spread_context_map(&mut mb.literal_context_map, mb.literal_split.num_types);
         }
+    }
 
+    /// Clusters the distance context histograms into `mb`.
+    fn cluster_distances(&mut self, mb: &mut MetaBlockSplit) {
         cluster_histograms(
             &self.distance_histograms,
-            NUM_HISTOGRAM_DISTANCE_SYMBOLS,
-            MAX_NUMBER_OF_HISTOGRAMS,
+            ClusterLimits {
+                data_size: NUM_HISTOGRAM_DISTANCE_SYMBOLS,
+                max_histograms: MAX_NUMBER_OF_HISTOGRAMS,
+            },
             &mut self.distance_cluster,
             &mut mb.distance_histograms,
             &mut mb.distance_context_map,
         );
         self.distance_histograms = Vec::new();
         self.distance_cluster = ClusterArena::default();
+    }
+}
+
+/// Widens a map with one entry per block type to one entry per literal
+/// context of each block type, every context taking its block type's entry.
+fn spread_context_map(context_map: &mut Vec<u32>, num_types: usize) {
+    const CONTEXTS: usize = 1 << LITERAL_CONTEXT_BITS;
+    context_map.resize(num_types << LITERAL_CONTEXT_BITS, 0);
+    // Back to front, so each block type's entry is read before the contexts
+    // of an earlier block type overwrite it.
+    for block_type in (0..num_types).rev() {
+        let assigned = ix::at(context_map, block_type);
+        ix::sub_mut(
+            context_map,
+            block_type << LITERAL_CONTEXT_BITS
+                ..(block_type << LITERAL_CONTEXT_BITS).saturating_add(CONTEXTS),
+        )
+        .fill(assigned);
     }
 }
 
