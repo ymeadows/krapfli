@@ -24,12 +24,12 @@ use self::path::{
 };
 use self::pricing::update_nodes;
 use self::search::{MatchSearch, collect_all_matches};
-use super::cast::usize_from_u32;
 use super::cost::ZopfliCostModel;
 use super::h10::{BackwardMatch, BinaryTreeMatcher, HASH_TYPE_LENGTH};
 use super::literal_cost::RingSpan;
 use super::nodes::{StartPosQueue, ZopfliNode};
 use super::params::HqParams;
+use crate::cast::u32_to_usize;
 use crate::compressor::core::rfc9841::context::SharedContextInner;
 use crate::ix::{at, sub, tail};
 use crate::shared::command::Command;
@@ -227,7 +227,7 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
     let mut cur_match_pos = 0usize;
     let mut i = 0usize;
     while i.saturating_add(3) < num_bytes {
-        let count = usize_from_u32(at(num_matches, i));
+        let count = u32_to_usize(at(num_matches, i));
         let matches = sub(arena, cur_match_pos..cur_match_pos.saturating_add(count));
         let mut skip =
             update_nodes::<_, ENABLE_PREFIX, INDEPENDENT, true>(simd, ctx, i, matches, &mut dp);
@@ -242,7 +242,7 @@ fn zopfli_iterate<S: Simd, const ENABLE_PREFIX: bool, const INDEPENDENT: bool>(
         }
         // The positions a long copy covers are only evaluated, not expanded.
         i = evaluate_covered(ctx, &mut dp, i, skip, |covered| {
-            cur_match_pos = cur_match_pos.saturating_add(usize_from_u32(at(num_matches, covered)));
+            cur_match_pos = cur_match_pos.saturating_add(u32_to_usize(at(num_matches, covered)));
         });
         i = i.saturating_add(1);
     }
@@ -278,7 +278,7 @@ fn zopfli_compute_shortest_path<S: Simd, const ENABLE_PREFIX: bool, const INDEPE
         num_bytes,
         max_backward_limit,
         gap,
-        max_distance: usize_from_u32(params.dist.max_distance),
+        max_distance: u32_to_usize(params.dist.max_distance),
         short_scan: params.short_scan(),
         attached,
     };
@@ -370,7 +370,7 @@ pub(crate) fn create_zopfli_backward_references<
         attached,
     } = block;
     let ZopfliOutput { state, commands } = out;
-    workspace.prepare(num_bytes, usize_from_u32(params.dist.alphabet_size_limit));
+    workspace.prepare(num_bytes, u32_to_usize(params.dist.alphabet_size_limit));
     let starting_dist_cache = state.dist_cache;
     // Without `ENABLE_PREFIX` the attachment is a compile-time `None`, so
     // every prefix test below folds away and `gap` is a constant zero.
@@ -423,7 +423,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
         len: num_bytes,
     } = span;
     let ZopfliOutput { state, commands } = out;
-    let alphabet_size = usize_from_u32(params.dist.alphabet_size_limit);
+    let alphabet_size = u32_to_usize(params.dist.alphabet_size_limit);
     workspace.prepare(num_bytes, alphabet_size);
     // Without `ENABLE_PREFIX` the attachment is a compile-time `None`, so
     // every prefix test below folds away and `gap` is a constant zero.
@@ -436,7 +436,7 @@ pub(crate) fn create_hq_zopfli_backward_references<
         num_bytes,
         max_backward_limit: params.max_backward_limit(),
         gap,
-        max_distance: usize_from_u32(params.dist.max_distance),
+        max_distance: u32_to_usize(params.dist.max_distance),
         short_scan: params.short_scan(),
         attached,
     };

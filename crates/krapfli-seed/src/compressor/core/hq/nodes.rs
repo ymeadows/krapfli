@@ -17,7 +17,7 @@
 //! and written through the bit pattern, so the three phases keep the reference's
 //! exact aliasing without any `unsafe`.
 
-use super::cast::u32_low_bits;
+use crate::cast::usize_low_u32;
 
 /// The reference's stand-in for infinity (`kInfinity`), about `2^127`.
 pub(crate) const INFINITY: f32 = 1.7e38;
@@ -165,13 +165,13 @@ impl ZopfliNode {
         } = command;
         // Bit packing: the reference computes this in modular arithmetic and
         // keeps the low bits.
-        let modifier = u32_low_bits(len.wrapping_add(9).wrapping_sub(len_code));
+        let modifier = usize_low_u32(len.wrapping_add(9).wrapping_sub(len_code));
         // The built-in dictionary never reaches 96. These upper tags
         // encode an absolute base length for long custom transforms.
-        self.length = u32_low_bits(len) | (modifier << LEN_CODE_SHIFT);
-        self.distance = u32_low_bits(dist);
+        self.length = usize_low_u32(len) | (modifier << LEN_CODE_SHIFT);
+        self.distance = usize_low_u32(dist);
         self.dcode_insert_length =
-            (u32_low_bits(short_code) << DCODE_SHIFT) | u32_low_bits(pos.wrapping_sub(start_pos));
+            (usize_low_u32(short_code) << DCODE_SHIFT) | usize_low_u32(pos.wrapping_sub(start_pos));
         self.set_cost(cost);
     }
 }

@@ -18,9 +18,6 @@ use alloc::vec::Vec;
 use crate::backend::Backend;
 
 use self::compressibility::should_compress;
-use super::cast::{
-    u32_low_bits, u32_low_bits_of_u64, u64_from_usize, usize_from_u32, usize_low_bits_of_u64,
-};
 use super::h10::BinaryTreeMatcher;
 use super::literal_cost::RingSpan;
 use super::metablock::{MetaBlockBuilder, MetaBlockInput};
@@ -29,6 +26,7 @@ use super::zopfli::{
     ZopfliBlock, ZopfliOutput, ZopfliState, ZopfliWorkspace, create_hq_zopfli_backward_references,
     create_zopfli_backward_references,
 };
+use crate::cast::{low_u32, u32_to_usize, u64_low_usize, usize_low_u32, usize_to_u64};
 use crate::compressor::core::rfc9841::context::SharedContextInner;
 use crate::compressor::{BrotliCompressError, BrotliResult, CompressParams};
 use crate::shared::bits::BitWriter;
@@ -97,7 +95,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             last_processed_pos: 0,
             last_flush_pos: 0,
             commands: Vec::new(),
-            workspace: ZopfliWorkspace::new(usize_from_u32(resolved.dist.alphabet_size_limit)),
+            workspace: ZopfliWorkspace::new(u32_to_usize(resolved.dist.alphabet_size_limit)),
             builder: MetaBlockBuilder::default(),
             metablock: MetaBlockSplit::default(),
             saved_dist_cache: references.dist_cache,
@@ -152,7 +150,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             return;
         }
         self.ringbuffer.write(input);
-        self.input_pos = self.input_pos.saturating_add(u64_from_usize(input.len()));
+        self.input_pos = self.input_pos.saturating_add(usize_to_u64(input.len()));
         self.ringbuffer.clear_margin();
     }
 
@@ -202,7 +200,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         self.last_bytes |= 3u16 << self.last_bytes_bits;
         self.last_bytes_bits = self.last_bytes_bits.saturating_add(2);
         self.seed_storage_with_the_partial_byte();
-        self.output_len = usize_from_u32(self.last_bytes_bits.saturating_add(7) >> 3);
+        self.output_len = u32_to_usize(self.last_bytes_bits.saturating_add(7) >> 3);
         self.finished = true;
         Ok(())
     }
@@ -226,9 +224,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let block = ZopfliBlock {
             span: RingSpan {
                 data: ringbuffer.buffer(),
-                pos: usize_from_u32(span.position),
+                pos: u32_to_usize(span.position),
                 mask: ringbuffer.mask(),
-                len: usize_from_u32(span.bytes),
+                len: u32_to_usize(span.bytes),
             },
             params,
             attached,
@@ -267,7 +265,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let delta = self.input_pos.saturating_sub(self.last_processed_pos);
         let mut span = BlockSpan {
             position: wrap_position(self.last_processed_pos),
-            bytes: u32_low_bits_of_u64(delta),
+            bytes: low_u32(delta),
         };
 
         if delta == 0
@@ -282,10 +280,10 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             self.is_last_block_emitted = true;
         }
 
-        self.reserve_commands(usize_from_u32(span.bytes));
+        self.reserve_commands(u32_to_usize(span.bytes));
         self.prepare_matcher(
-            usize_from_u32(span.position),
-            usize_from_u32(span.bytes),
+            u32_to_usize(span.position),
+            u32_to_usize(span.bytes),
             is_last,
         );
 
@@ -293,9 +291,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         // just this input block, and before any command is created.
         let context_mode = HqParams::choose_context_mode(
             self.ringbuffer.buffer(),
-            usize_from_u32(wrap_position(self.last_flush_pos)),
+            u32_to_usize(wrap_position(self.last_flush_pos)),
             self.ringbuffer.mask(),
-            usize_low_bits_of_u64(self.input_pos.saturating_sub(self.last_flush_pos)),
+            u64_low_usize(self.input_pos.saturating_sub(self.last_flush_pos)),
         );
 
         self.extend_last_command(&mut span);
@@ -323,8 +321,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             return Ok(());
         }
 
-        let metablock_size =
-            usize_low_bits_of_u64(self.input_pos.saturating_sub(self.last_flush_pos));
+        let metablock_size = u64_low_usize(self.input_pos.saturating_sub(self.last_flush_pos));
         self.reserve_storage(metablock_size)?;
         self.seed_storage_with_the_partial_byte();
 
@@ -408,8 +405,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let max_length = self.params.max_metablock_size();
         let max_literals = max_length / 8;
         let max_commands = max_length / 8;
-        let processed_bytes =
-            usize_low_bits_of_u64(self.input_pos.saturating_sub(self.last_flush_pos));
+        let processed_bytes = u64_low_usize(self.input_pos.saturating_sub(self.last_flush_pos));
         processed_bytes.saturating_add(self.params.input_block_size()) <= max_length
             && self.references.num_literals < max_literals
             && self.commands.len() < max_commands
@@ -420,15 +416,15 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
     fn finish_meta_block(&mut self, position: usize, is_last: bool) {
         let complete = position >> 3;
         self.last_bytes = u16::from(self.storage.get(complete).copied().unwrap_or(0));
-        self.last_bytes_bits = u32_low_bits(position & 7);
+        self.last_bytes_bits = usize_low_u32(position & 7);
         self.last_flush_pos = self.input_pos;
         if self.update_last_processed_pos() {
             self.is_prepared = false;
         }
         let mask = self.ringbuffer.mask();
-        let flushed = u32_low_bits_of_u64(self.last_flush_pos);
+        let flushed = low_u32(self.last_flush_pos);
         let byte_before = |back: u32| {
-            let position = usize_from_u32(flushed.wrapping_sub(back)) & mask;
+            let position = u32_to_usize(flushed.wrapping_sub(back)) & mask;
             self.ringbuffer.buffer().get(position).copied().unwrap_or(0)
         };
         if self.last_flush_pos > 0 {
@@ -478,7 +474,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         context_mode: ContextMode,
     ) -> BrotliResult<usize> {
         if bytes == 0 {
-            let mut w = BitWriter::new(&mut self.storage, usize_from_u32(self.last_bytes_bits));
+            let mut w = BitWriter::new(&mut self.storage, u32_to_usize(self.last_bytes_bits));
             // Write the ISLAST and ISEMPTY bits and stop.
             w.write(2, 3);
             w.align();
@@ -497,8 +493,8 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             self.commands.len(),
         ) {
             self.references.dist_cache = self.saved_dist_cache;
-            let wrapped_last_flush_pos = usize_from_u32(wrap_position(self.last_flush_pos));
-            let mut w = BitWriter::new(&mut self.storage, usize_from_u32(self.last_bytes_bits));
+            let wrapped_last_flush_pos = u32_to_usize(wrap_position(self.last_flush_pos));
+            let mut w = BitWriter::new(&mut self.storage, u32_to_usize(self.last_bytes_bits));
             store_uncompressed_meta_block(is_last, window, wrapped_last_flush_pos, bytes, &mut w);
             return writer_position(&w);
         }
@@ -515,7 +511,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         is_last: bool,
         context_mode: ContextMode,
     ) -> BrotliResult<usize> {
-        let wrapped_last_flush_pos = usize_from_u32(wrap_position(self.last_flush_pos));
+        let wrapped_last_flush_pos = u32_to_usize(wrap_position(self.last_flush_pos));
         let Self {
             params,
             ringbuffer,
@@ -533,9 +529,9 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
         let data = ringbuffer.buffer();
         let mask = ringbuffer.mask();
 
-        let mut w = BitWriter::new(storage, usize_from_u32(*last_bytes_bits));
+        let mut w = BitWriter::new(storage, u32_to_usize(*last_bytes_bits));
         let saved_last_bytes = u16::from(w.byte(1)) << 8 | u16::from(w.byte(0));
-        let saved_last_bytes_bits = usize_from_u32(*last_bytes_bits);
+        let saved_last_bytes_bits = u32_to_usize(*last_bytes_bits);
 
         // The builder re-tunes the distance alphabet for this block and
         // rewrites the commands' prefixes to match, so the writer has to be
@@ -558,7 +554,7 @@ impl<const INDEPENDENT: bool> HqEncoder<INDEPENDENT> {
             &mut block_dist,
             mb,
         );
-        optimize_histograms(usize_from_u32(block_dist.alphabet_size_limit), mb);
+        optimize_histograms(u32_to_usize(block_dist.alphabet_size_limit), mb);
         let block = MetaBlockToStore {
             source: LiteralSource {
                 input: data,

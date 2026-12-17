@@ -2,11 +2,10 @@
 //! Audited numeric conversions for the adopted encoder.
 //!
 //! The crate relaxes `clippy::as_conversions` and the `cast_*` lints because
-//! the C reference relies on implicit conversions. Code outside
-//! `compressor/core/hq/` calls these helpers instead, so each conversion kind
-//! has exactly one `as`, with its reason next to it. Every helper returns the
-//! same value the bare `as` would, so the output stays byte-identical to the
-//! C encoder.
+//! the C reference relies on implicit conversions. The whole crate calls
+//! these helpers instead, so each conversion kind has exactly one `as`, with
+//! its reason next to it. Every helper returns the same value the bare `as`
+//! would, so the output stays byte-identical to the C encoder.
 
 // The crate allows these lints; this module re-enables them so that each
 // `#[expect]` below is checked.
@@ -200,6 +199,74 @@ pub(crate) const fn f64_to_u8_saturating(value: f64) -> u8 {
     )]
     let byte = value as u8;
     byte
+}
+
+/// The low 32 bits of a `usize`, reinterpreted as `i32` (C's `(int32_t)`).
+#[inline]
+pub(crate) const fn usize_low_i32(value: usize) -> i32 {
+    u32_bits_i32(usize_low_u32(value))
+}
+
+/// The bits of a `u32` as an `i32` (C's `(int32_t)` of an unsigned value).
+#[inline]
+pub(crate) const fn u32_bits_i32(value: u32) -> i32 {
+    i32::from_le_bytes(value.to_le_bytes())
+}
+
+/// Converts a `u32` to `f32` with round-to-nearest, exactly as `as` does,
+/// which matches the C encoder's `(float)`.
+#[inline]
+pub(crate) const fn u32_to_f32(value: u32) -> f32 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "same rounding as C's (float) conversion, which the output must match"
+    )]
+    let float = value as f32;
+    float
+}
+
+/// Converts an `f64` to `f32` with round-to-nearest, exactly as `as` does,
+/// which matches the C encoder's `(float)`.
+#[inline]
+pub(crate) const fn f64_to_f32(value: f64) -> f32 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "same rounding as C's (float) conversion, which the output must match"
+    )]
+    let float = value as f32;
+    float
+}
+
+/// Converts an `f64` to `usize` with the saturating semantics of `as`: NaN
+/// becomes 0 and values are truncated toward zero. The encoder only converts
+/// finite, non-negative values that fit, where this equals C's `(size_t)`.
+#[inline]
+pub(crate) const fn f64_to_usize(value: f64) -> usize {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "saturating truncation toward zero; inputs are finite, non-negative and in range"
+    )]
+    let index = value as usize;
+    index
+}
+
+/// Converts an `f64` to `u64` with the saturating semantics of `as`: NaN
+/// becomes 0 and infinity `u64::MAX`, which one caller relies on for its
+/// infinite sentinel.
+#[inline]
+pub(crate) const fn f64_to_u64(value: f64) -> u64 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "saturating truncation toward zero, which the caller relies on"
+    )]
+    let wide = value as u64;
+    wide
 }
 
 #[cfg(test)]
