@@ -3,6 +3,7 @@
 
 use super::context_map::*;
 use super::*;
+use crate::shared::ringbuffer::Window;
 
 #[test]
 fn block_length_codes_cover_their_ranges() {
@@ -113,7 +114,16 @@ fn an_uncompressed_meta_block_carries_its_bytes_verbatim() {
     let payload: Vec<u8> = (0..300u32).map(|i| (i % 251) as u8).collect();
     let mut storage = vec![0u8; 4096];
     let mut w = BitWriter::new(&mut storage, 0);
-    store_uncompressed_meta_block(false, &payload, 0, usize::MAX, payload.len(), &mut w);
+    store_uncompressed_meta_block(
+        false,
+        Window {
+            data: &payload,
+            mask: usize::MAX,
+        },
+        0,
+        payload.len(),
+        &mut w,
+    );
     assert!(!w.overflowed());
     let bytes = w.position() >> 3;
     assert!(bytes >= payload.len());
@@ -131,7 +141,16 @@ fn a_final_uncompressed_meta_block_is_followed_by_an_empty_one() {
     let payload = vec![7u8; 16];
     let mut storage = vec![0u8; 256];
     let mut w = BitWriter::new(&mut storage, 0);
-    store_uncompressed_meta_block(true, &payload, 0, usize::MAX, payload.len(), &mut w);
+    store_uncompressed_meta_block(
+        true,
+        Window {
+            data: &payload,
+            mask: usize::MAX,
+        },
+        0,
+        payload.len(),
+        &mut w,
+    );
     assert_eq!(w.position() % 8, 0);
     assert!(!w.overflowed());
 }
@@ -145,7 +164,16 @@ fn an_uncompressed_meta_block_wraps_around_the_ring_buffer() {
     let mut storage = vec![0u8; 256];
     let mut w = BitWriter::new(&mut storage, 0);
     // Start near the end of the window, so the copy has to split.
-    store_uncompressed_meta_block(false, &ring, 12, 15, 8, &mut w);
+    store_uncompressed_meta_block(
+        false,
+        Window {
+            data: &ring,
+            mask: 15,
+        },
+        12,
+        8,
+        &mut w,
+    );
     assert!(!w.overflowed());
     let bytes = w.position() >> 3;
     let window = &storage[..bytes];
