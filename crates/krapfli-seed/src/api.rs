@@ -273,7 +273,7 @@ pub fn compress(input: &[u8], params: &Params) -> Result<Vec<u8>, Error> {
         block: session.block_limit().max(1),
         session,
         out: Vec::new(),
-        buffer: [0u8; OUTPUT_CHUNK],
+        buffer: crate::checked::filled(0u8, OUTPUT_CHUNK),
         filled: 0,
         full: false,
         pending: false,
@@ -308,7 +308,7 @@ struct Driver<'c, 'd> {
     session: crate::compressor::EncoderSession<'c, 'd>,
     block: usize,
     out: Vec<u8>,
-    buffer: [u8; OUTPUT_CHUNK],
+    buffer: Vec<u8>,
     /// Bytes of the current block copied so far.
     filled: usize,
     /// The current block is full and not yet encoded.
@@ -325,19 +325,10 @@ impl Driver<'_, '_> {
             let room = if self.full {
                 0
             } else {
-                self.block - self.filled
+                self.block.saturating_sub(self.filled)
             };
             if room != 0 && !input.is_empty() {
-                let (copy, rest) = input
-                    .split_at_checked(room.min(input.len()))
-                    .ok_or(Error::Stalled)?;
-                self.feed(copy)?;
-                input = rest;
-                self.filled += copy.len();
-                if self.filled == self.block {
-                    self.full = true;
-                    self.filled = 0;
-                }
+                input = self.copy_block_part(input, room)?;
                 continue;
             }
             if self.pending || !self.full {
@@ -351,17 +342,32 @@ impl Driver<'_, '_> {
         }
     }
 
+    /// Copies up to `room` bytes of `input` into the current block; returns
+    /// the rest of `input`.
+    fn copy_block_part<'a>(&mut self, input: &'a [u8], room: usize) -> Result<&'a [u8], Error> {
+        let (copy, rest) = input
+            .split_at_checked(room.min(input.len()))
+            .ok_or(Error::Stalled)?;
+        self.feed(copy)?;
+        self.filled = self.filled.saturating_add(copy.len());
+        if self.filled == self.block {
+            self.full = true;
+            self.filled = 0;
+        }
+        Ok(rest)
+    }
+
     /// Passes `input` to the session with Process and collects all output;
     /// returns the number of bytes produced.
     fn feed(&mut self, mut input: &[u8]) -> Result<usize, Error> {
-        let mut total = 0;
+        let mut total = 0usize;
         loop {
             let progress = self
                 .session
                 .process(input, &mut self.buffer, Operation::Process)
                 .map_err(encoder_error)?;
             self.out.extend(self.buffer.iter().take(progress.produced));
-            total += progress.produced;
+            total = total.saturating_add(progress.produced);
             input = input.get(progress.consumed..).ok_or(Error::Stalled)?;
             if input.is_empty() && progress.status != EncoderStatus::NeedsOutput {
                 return Ok(total);

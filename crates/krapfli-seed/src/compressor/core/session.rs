@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Public-session ownership and error boundary over the shared block state machine.
 
-use super::stream::{Buffers, Destination, Output, Phase, StreamState};
+use super::stream::{Buffers, Call, Coder, Destination, Output, Phase, StreamState};
 use crate::compressor::dictionary::PreparedDictionary;
 use crate::compressor::encoder::Compressor;
 use crate::compressor::error::EncodeError;
@@ -44,52 +44,22 @@ impl<'c, 'd> SessionCore<'c, 'd> {
             operation: OperationState::new(limit),
         }
     }
+
+    /// Validates session state and logical positions, then runs the shared
+    /// scheduler.
     pub(crate) fn process(
         &mut self,
         input: &[u8],
         output: &mut [u8],
         operation: Operation,
     ) -> Result<Progress, EncodeError> {
-        self.operation
-            .process(self.compressor, self.dictionary, input, output, operation)
-    }
-}
-
-impl OperationState {
-    pub(crate) const fn new(limit: usize) -> Self {
-        Self {
-            state: StreamState::new(limit),
-        }
-    }
-
-    /// Runs one call into an initialized slice.
-    pub(crate) fn process(
-        &mut self,
-        compressor: &mut Compressor,
-        dictionary: Option<&PreparedDictionary>,
-        input: &[u8],
-        output: &mut [u8],
-        operation: Operation,
-    ) -> Result<Progress, EncodeError> {
-        self.run(
+        let output = Destination::Slice(output);
+        let Self {
             compressor,
             dictionary,
-            input,
-            Destination::Slice(output),
-            operation,
-        )
-    }
-
-    /// Validates session state and logical positions, then runs the shared scheduler.
-    fn run(
-        &mut self,
-        compressor: &mut Compressor,
-        dictionary: Option<&PreparedDictionary>,
-        input: &[u8],
-        output: Destination<'_>,
-        operation: Operation,
-    ) -> Result<Progress, EncodeError> {
-        if self.state.phase == Phase::Failed {
+            operation: OperationState { state },
+        } = self;
+        if state.phase == Phase::Failed {
             return Err(EncodeError::InvalidState {
                 attempted: "process a stream that has already failed",
             });
@@ -102,16 +72,18 @@ impl OperationState {
             pending_end,
             served,
             ..
-        } = &mut *compressor;
+        } = &mut **compressor;
         let Some(encoder) = workspace.encoder() else {
-            self.state.phase = Phase::Failed;
+            state.phase = Phase::Failed;
             return Err(EncodeError::InternalInvariant {
                 detail: "a session outlived the encoder it was started with",
             });
         };
-        let outcome = self.state.process(
-            encoder,
-            dictionary.map(PreparedDictionary::inner),
+        let outcome = state.process(
+            Coder {
+                encoder,
+                attached: dictionary.map(PreparedDictionary::inner),
+            },
             Buffers {
                 staging,
                 pending,
@@ -119,9 +91,8 @@ impl OperationState {
                 served,
                 allow_pending: true,
             },
-            input,
+            Call { input, operation },
             Output::new(output),
-            operation,
         );
         let progress = match outcome {
             Ok(progress) => progress,
@@ -132,6 +103,12 @@ impl OperationState {
 }
 
 impl OperationState {
+    pub(crate) const fn new(limit: usize) -> Self {
+        Self {
+            state: StreamState::new(limit),
+        }
+    }
+
     pub(crate) fn release(&self, compressor: &mut Compressor) {
         if self.state.phase != Phase::Finished {
             compressor.workspace.invalidate();
