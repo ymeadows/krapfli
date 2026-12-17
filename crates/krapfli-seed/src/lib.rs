@@ -4,17 +4,26 @@
 //! Derived from mbrotli 0.5.23 (itself a port of the Google Brotli reference
 //! encoder); see `PROVENANCE.md`.
 #![forbid(unsafe_code)]
-// Library code reaches integer and float conversions only through the audited helpers in
-// `cast.rs`. Test modules keep plain casts.
+// Library code is held to the full workspace lint table. Unit test modules may use plain
+// arithmetic, casts, indexing, and the panicking std APIs on values they control.
 #![cfg_attr(
     test,
     allow(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
         clippy::as_conversions,
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         clippy::cast_precision_loss,
         clippy::cast_possible_wrap,
-        reason = "test code may use plain casts on values it controls"
+        clippy::disallowed_methods,
+        clippy::disallowed_macros,
+        clippy::excessive_nesting,
+        clippy::too_many_lines,
+        clippy::too_many_arguments,
+        clippy::cognitive_complexity,
+        clippy::float_cmp,
+        reason = "test code may use plain arithmetic, casts, indexing, and panicking std APIs"
     )
 )]
 

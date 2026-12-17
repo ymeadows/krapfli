@@ -3,6 +3,13 @@
 //! parameters, literal context modeling) still match the C encoder, and
 //! invalid parameters are rejected the same way as by `krapfli_cref`.
 #![allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::disallowed_macros,
+    clippy::excessive_nesting,
+    reason = "test code may use plain arithmetic, indexing, and panicking std APIs"
+)]
+#![allow(
     clippy::disallowed_methods,
     reason = "test code may use panicking and unbounded-allocation std APIs"
 )]

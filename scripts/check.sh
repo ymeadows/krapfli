@@ -13,9 +13,7 @@
 #   audit        cargo audit
 #   typos        typos (spell check, config in _typos.toml)
 #   machete      cargo machete (unused dependencies)
-#   file-length  no .rs file over MAX_RS_LINES (default 600) under crates/*/src, except
-#                crates/krapfli-seed (adopted code, kept in its upstream file layout so that
-#                upstream changes stay easy to compare) with MAX_SEED_RS_LINES (default 1150)
+#   file-length  no .rs file over MAX_RS_LINES (default 600) under crates/*/src
 #   allows       #[allow]/#[expect] outside test code must carry a reason
 #   vet          every dependency has an audit or exemption in supply-chain/
 #   spdx         every tracked source file carries an SPDX license line
@@ -27,7 +25,6 @@
 #
 # Other environment variables:
 #   MAX_RS_LINES=600         file-length limit
-#   MAX_SEED_RS_LINES=1150   file-length limit for crates/krapfli-seed
 #   CARGO_BUILD_JOBS=N       parallelism for cargo (also used for test threads via cargo)
 #   FETCH_UPSTREAM=1         run scripts/fetch_upstream.sh first (builds the reference brotli binary
 #                            that the krapfli-cref and differential tests need)
@@ -41,7 +38,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 MAX_RS_LINES="${MAX_RS_LINES:-600}"
-MAX_SEED_RS_LINES="${MAX_SEED_RS_LINES:-1150}"
 KEEP_GOING="${KEEP_GOING:-1}"
 ALLOW_MISSING_TOOLS="${ALLOW_MISSING_TOOLS:-0}"
 ONLY="${ONLY:-}"
@@ -134,13 +130,11 @@ step_typos() { typos; }
 step_machete() { cargo machete crates; }
 
 step_file_length() {
-  local over=0 f n limit
+  local over=0 f n
   while IFS= read -r f; do
     n="$(wc -l <"$f" | tr -d ' ')"
-    limit="$MAX_RS_LINES"
-    if [[ "$f" == crates/krapfli-seed/* ]]; then limit="$MAX_SEED_RS_LINES"; fi
-    if ((n > limit)); then
-      echo "$f: $n lines (limit $limit)"
+    if ((n > MAX_RS_LINES)); then
+      echo "$f: $n lines (limit $MAX_RS_LINES)"
       over=$((over + 1))
     fi
   done < <(find crates -path '*/src/*' -name '*.rs' -type f | sort)
@@ -148,8 +142,7 @@ step_file_length() {
     echo "$over file(s) over the line limit"
     return 1
   fi
-  echo "all .rs files under crates/*/src are at most $MAX_RS_LINES lines" \
-    "($MAX_SEED_RS_LINES in crates/krapfli-seed)"
+  echo "all .rs files under crates/*/src are at most $MAX_RS_LINES lines"
 }
 
 step_allows() { python3 scripts/check_allows.py "$ROOT"; }

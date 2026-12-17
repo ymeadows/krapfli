@@ -3,6 +3,13 @@
 //! example: the seed configurations krapfli uses, and a byte-for-byte check
 //! against the C reference encoder (`krapfli-cref`, google/brotli v1.2.1).
 #![allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::disallowed_macros,
+    clippy::excessive_nesting,
+    reason = "test code may use plain arithmetic, indexing, and panicking std APIs"
+)]
+#![allow(
     missing_docs,
     dead_code,
     reason = "each test binary or example uses a subset of these helpers"

@@ -16,64 +16,6 @@ categories.workspace = true
 krapfli-cref = { path = "../krapfli-cref", version = "0.1.0" }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
-# This crate is adopted code (see PROVENANCE.md, "Lints"). It replicates the
-# workspace lint table instead of inheriting it, so that the lints the adopted
-# encoder does not yet pass can be relaxed here, each with a reason. Site counts
-# are in PROVENANCE.md. Everything not listed under "Relaxed" is denied exactly
-# as in the root Cargo.toml.
-[lints.rust]
-unsafe_code = "forbid"
-missing_docs = "deny"
-unreachable_pub = "deny"
-unused_must_use = "deny"
-rust_2018_idioms = { level = "deny", priority = -1 }
-warnings = "warn"
-
-[lints.clippy]
-all = { level = "deny", priority = -1 }
-pedantic = { level = "deny", priority = -1 }
-cargo = { level = "deny", priority = -1 }
-cargo_common_metadata = "allow"
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
-todo = "deny"
-unimplemented = "deny"
-let_underscore_must_use = "deny"
-string_slice = "deny"
-get_unwrap = "deny"
-exit = "deny"
-mem_forget = "deny"
-dbg_macro = "deny"
-# Relaxed: the encoder is a line-by-line port of the C reference and keeps its
-# integer arithmetic, `as` casts, and indexing. Overflow checks stay on in
-# release, so overflow is a panic, never a silent wrap (intentional wrapping is
-# written `wrapping_*`). Panic freedom rests on the invariants in
-# docs/development/SEED_ENCODER_AUDIT.md plus the seed_diff fuzz target.
-arithmetic_side_effects = "allow"
-indexing_slicing = "allow"
-# Enforced since December 13, 2026: library casts go through the audited helpers in
-# src/cast.rs and src/compressor/core/hq/cast.rs.
-as_conversions = "deny"
-cast_possible_truncation = "deny"
-cast_sign_loss = "deny"
-cast_precision_loss = "deny"
-cast_possible_wrap = "deny"
-# Relaxed: the port keeps the reference's function boundaries and inlining
-# hints, so that it stays comparable with google/brotli and mbrotli.
-inline_always = "allow"
-excessive_nesting = "allow"
-too_many_arguments = "allow"
-too_many_lines = "allow"
-cognitive_complexity = "allow"
-# Relaxed: debug_assert, which documents the C encoder's invariants and fires
-# in tests and fuzzing (see PROVENANCE.md). The disallowed std methods and
-# `vec!` are reached only through src/checked.rs.
-disallowed_macros = "allow"
-# Relaxed: exact float comparisons the C source makes, and the 64 KiB output
-# buffer in api.rs.
-float_cmp = "allow"
-large_stack_arrays = "allow"
-# Relaxed: one `unreachable!` in shared/fixed.rs, on a branch that cannot be
-# taken (a Vec of exactly N entries always converts to [T; N]).
-unreachable = "allow"
+# Adopted code (see PROVENANCE.md), held to the full workspace lint table.
+[lints]
+workspace = true
