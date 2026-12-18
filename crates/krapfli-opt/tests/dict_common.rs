@@ -34,6 +34,21 @@ pub(crate) fn read(rel: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }
 
+/// Reads a file from the downloaded corpus (`corpus/data`, which is not in the repository).
+/// Returns `None` with a printed note when the corpus has not been fetched, so the test that
+/// asked is skipped instead of failing.
+pub(crate) fn read_corpus(rel: &str) -> Option<Vec<u8>> {
+    let path = workspace_root().join(rel);
+    let data = std::fs::read(&path).ok();
+    if data.is_none() {
+        println!(
+            "note: {} is not present (corpus not fetched); skipping",
+            path.display()
+        );
+    }
+    data
+}
+
 pub(crate) const ALICE: &str = "tests/conformance/google-brotli/alice29.txt";
 pub(crate) const ASYOULIK: &str = "tests/conformance/google-brotli/asyoulik.txt";
 pub(crate) const HTML: &str = "corpus/data/web/html/rfc7932-brotli.html";
