@@ -138,7 +138,8 @@ macro_rules! vector {
 
         #[allow(
             dead_code,
-            reason = "generated for every vector type; each type uses a subset"
+            reason = "one macro generates the same methods for all three vector types, and each \
+                      type calls a different subset; no method is unused by every type"
         )]
         impl<S: Simd> $name<S> {
             /// Every lane set to `value`.
@@ -204,13 +205,15 @@ macro_rules! vector {
                 self.compare(other, |a, b| a < b)
             }
 
-            /// Lane-wise `<=`.
+            /// Lane-wise `<=`. Only tests use it.
+            #[cfg(test)]
             #[inline(always)]
             pub(crate) fn simd_le(self, other: Self) -> Mask<$n> {
                 self.compare(other, |a, b| a <= b)
             }
 
-            /// Lane-wise `>=`.
+            /// Lane-wise `>=`. Only tests use it.
+            #[cfg(test)]
             #[inline(always)]
             pub(crate) fn simd_ge(self, other: Self) -> Mask<$n> {
                 self.compare(other, |a, b| a >= b)
