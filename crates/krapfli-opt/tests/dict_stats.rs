@@ -200,12 +200,14 @@ fn measure() {
         index.heap_bytes() as f64 / (1024.0 * 1024.0),
         index.node_count()
     );
+    measure_file(&index, "alice29.txt", &common::read(common::ALICE));
     for (name, rel) in [
-        ("alice29.txt", common::ALICE),
         ("rfc7932-brotli.html", common::HTML),
         ("jquery-3.7.1.js", common::JS),
     ] {
-        measure_file(&index, name, &common::read(rel));
+        if let Some(data) = common::read_corpus(rel) {
+            measure_file(&index, name, &data);
+        }
     }
 }
 

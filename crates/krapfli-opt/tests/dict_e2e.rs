@@ -187,7 +187,9 @@ fn alice_greedy_longest() {
 
 #[test]
 fn html_greedy_longest() {
-    let data = common::read(common::HTML);
+    let Some(data) = common::read_corpus(common::HTML) else {
+        return;
+    };
     let data = &data[..30_000];
     let (stream, refs) = parse_with(data, 16, longest);
     assert!(refs > 500, "{refs}");

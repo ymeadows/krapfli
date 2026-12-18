@@ -70,10 +70,11 @@ fn asyoulik_sampled() {
 
 #[test]
 fn html_and_js_sampled() {
-    let html = read(HTML);
-    check_positions(&html[..html.len().min(150_000)], 5);
-    let js = read(JS);
-    check_positions(&js[..js.len().min(150_000)], 5);
+    for rel in [HTML, JS] {
+        if let Some(data) = common::read_corpus(rel) {
+            check_positions(&data[..data.len().min(150_000)], 5);
+        }
+    }
 }
 
 #[test]

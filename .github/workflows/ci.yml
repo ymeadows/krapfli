@@ -63,6 +63,9 @@ jobs:
       - name: Build the reference brotli binary (pinned upstream)
         run: scripts/fetch_upstream.sh
       - name: Quality gate
+        # cargo vet runs in its own job below, so the gate skips that step here.
+        env:
+          SKIP_VET: "1"
         run: scripts/check.sh
 
   msrv:
