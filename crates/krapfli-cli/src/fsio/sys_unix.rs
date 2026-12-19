@@ -55,7 +55,8 @@ fn info_of_stat(st: &Stat) -> Info {
             key: Some((wide(st.st_dev), wide(st.st_ino))),
         },
         len: u64::try_from(st.st_size).unwrap_or(0),
-        mode: Some(u32::from(st.st_mode)),
+        // `st_mode` is u16 on macOS and u32 on Linux; `wide` accepts both.
+        mode: u32::try_from(wide(st.st_mode)).ok(),
         gid: Some(st.st_gid),
     }
 }
@@ -160,11 +161,15 @@ impl Dir {
     /// file system can do that.
     pub fn rename_noreplace(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
         rustix::fs::renameat_with(&self.fd, from, &self.fd, to, RenameFlags::NOREPLACE).map_err(
-            |e| match e {
-                Errno::INVAL | Errno::NOSYS | Errno::NOTSUP | Errno::OPNOTSUPP => {
+            |e| {
+                // Compared one by one because NOTSUP and OPNOTSUPP are the same value on Linux
+                // and different values on macOS, which a match pattern cannot express for both.
+                let unsupported = [Errno::INVAL, Errno::NOSYS, Errno::NOTSUP, Errno::OPNOTSUPP];
+                if unsupported.contains(&e) {
                     io::Error::from(io::ErrorKind::Unsupported)
+                } else {
+                    io::Error::from(e)
                 }
-                other => io::Error::from(other),
             },
         )
     }
