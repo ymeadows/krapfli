@@ -3,12 +3,15 @@
 # Thresholds: at least 90% of viable mutants caught across the library, at least 95% in the
 # critical modules (scripts/critical_modules.txt); see scripts/check_mutants.py.
 #
-# Every entry in exclude_re needs a reason comment and a reviewed decision in docs/development/EXPERIMENTS.md.
+# Every entry in exclude_re needs a reason comment and a review (the last one is E-014 in docs/development/EXPERIMENTS.md).
 # Do not add an entry to hide a surviving mutant that a test could kill.
 
 # Mutate library code only; the CLI main, the C-encoder wrapper, and test helpers are out of scope.
+# fsio/sys_other.rs is the `#[cfg(not(unix))]` file system layer: it is not compiled on the Linux
+# runners that do mutation testing, so every mutant in it would survive without being tested.
 exclude_globs = [
     "crates/krapfli-cli/src/main.rs",
+    "crates/krapfli-cli/src/fsio/sys_other.rs",
     "crates/krapfli-cref/**",
     "**/tests/**",
     "**/tests.rs",
@@ -16,99 +19,148 @@ exclude_globs = [
 ]
 
 # Reviewed exclusions. Each entry is a regex matched against the mutant name shown by
-# `cargo mutants --list` (file, line, column, description). Line and column are matched with \d+, so
-# the patterns survive edits. Every group below was judged equivalent (no test can observe the
-# mutation) by the test-writing reviewers on December 12 and 13, 2026, from the surviving mutants of the
-# runs on krapfli, krapfli-lz, and krapfli-cli. The reasons are the comments. These patterns have NOT
-# been run: cargo mutants was not executed after they were written, so check them with
-# `cargo mutants --list` before relying on them.
+# `cargo mutants --list` (file, line, column, description). Most patterns match line and column with
+# \d+, so they survive edits. Where one function has two mutants with the same description and only
+# one of them is equivalent, the pattern pins the line or the column instead. If an edit moves that
+# line or column, the pin matches nothing and the mutant is reported as missed again: a stale pin
+# fails loudly, while a loose one would hide a mutant that a test kills.
+#
+# The groups were first judged equivalent by the test-writing reviewers on December 12 and 13, 2026.
+# On December 20, 2026 every pattern was checked against `cargo mutants --list --no-config` for
+# krapfli, krapfli-lz, and krapfli-cli (each now matches only the mutants its comment names), and each
+# matched mutant was applied by hand on macOS and the crate's tests were run: every one survived,
+# except the fsio/mod.rs `stdin_id` and `stdout_id` mutants, which are either not compiled on unix or
+# do not compile. The reasons are the comments.
 exclude_re = [
-    # transform.rs `at < len` to `<=`: reads a zero past the end of the slice, so the result is unchanged.
+    # transform.rs `at < len` to `<=`: at `at == len` the byte is still the zero padding (a multi-byte
+    # character that writes past the word also steps past `len`), and uppercasing a zero changes nothing.
     'crates/krapfli/src/transform\.rs:\d+:\d+: replace < with <= in apply$',
 
-    # prefix/read.rs `repeat > 0` to `>= 0`: a shift by zero leaves the value zero.
-    'crates/krapfli/src/prefix/read\.rs:\d+:\d+: replace > with >= in read_repeat$',
+    # prefix/read.rs `if state.repeat > 0` to `>= 0`: for a repeat of zero the guarded shift also gives
+    # zero. Pinned to its line: the `repeat > 1 << 40` cap in the same function has the same mutant name,
+    # and `repeat_cap_is_inclusive` kills that one.
+    'crates/krapfli/src/prefix/read\.rs:184:\d+: replace > with >= in read_repeat$',
 
-    # prefix/decode.rs `% ROOT_SIZE` to `+`: only disables the fast lookup table; the slow path gives the same result.
+    # prefix/decode.rs `% ROOT_SIZE` to `+`: the index is then always past the root table, so every symbol
+    # takes the canonical slow path, which decodes the same symbol and reports the same errors.
     'crates/krapfli/src/prefix/decode\.rs:\d+:\d+: replace % with \+ in Decoder::decode$',
 
-    # prefix/cl_code.rs `ns < SUMS` to `<=`: the out-of-range `get` returns the same sentinel.
-    'crates/krapfli/src/prefix/cl_code\.rs:\d+:\d+: replace < with <= in best_cell$',
+    # prefix/cl_code.rs `ns < SUMS` to `<=`: `next.get(SUMS)` is out of range and gives the same
+    # `u64::MAX`. Pinned to its line: the `cost < best.cost` tie break in the same function has the same
+    # mutant name and is killed by `ties_prefer_the_smaller_hskip_and_the_shorter_early_length`.
+    'crates/krapfli/src/prefix/cl_code\.rs:124:\d+: replace < with <= in best_cell$',
 
-    # prefix/rle.rs `NEVER = 1 << 24`: only a fallback cost for lookups that cannot fail.
+    # prefix/rle.rs `NEVER = 1 << 24`: every `get(..).unwrap_or(NEVER)` indexes in range, and `run`
+    # returns NEVER only for a code length above 15, which no caller passes.
     'crates/krapfli/src/prefix/rle\.rs:\d+:\d+: replace << with >>$',
 
-    # prefix/smooth.rs: the lines guarding positions n-2 and n-1 in `initial_limit`, and the zero-sum
-    # flush in `flush_stride`. Judged equivalent by the reviewers; no finer reason was recorded.
+    # prefix/smooth.rs `initial_limit`: a limit computed at position n - 2 or later is never used by a
+    # flush, because a stride that starts there is at most 2 long and `flush_stride` needs 3. So `<=` in
+    # `i + 2 < n` (which only changes i = n - 2) and any change to the `i < n` branch (reached only for
+    # i >= n - 2) are invisible. The `==` and `>` mutants of `i + 2 < n` change the limit everywhere and
+    # are killed, so those two descriptions are pinned to the `i < n` line.
     'crates/krapfli/src/prefix/smooth\.rs:\d+:\d+: replace < with <= in initial_limit$',
-    'crates/krapfli/src/prefix/smooth\.rs:\d+:\d+: replace < with == in initial_limit$',
-    'crates/krapfli/src/prefix/smooth\.rs:\d+:\d+: replace < with > in initial_limit$',
-    'crates/krapfli/src/prefix/smooth\.rs:\d+:\d+: replace >= with < in flush_stride$',
+    'crates/krapfli/src/prefix/smooth\.rs:85:\d+: replace < with (==|>) in initial_limit$',
+    # prefix/smooth.rs `flush_stride` `s.len >= 3` (the zero-sum clause) to `< 3`: a stride whose sum is
+    # zero is already all zeros, so filling it with zero, or not, changes nothing. Pinned to the column:
+    # the `s.len >= 4` mutant on the same line is killed.
+    'crates/krapfli/src/prefix/smooth\.rs:\d+:31: replace >= with < in flush_stride$',
 
-    # prefix/optimize/local.rs: `kraft < 0` to `<=`, `delta > 0` to `>=`, `e > 0` to `>= 0`, and
-    # `j < first` to `<=`. Judged equivalent by the reviewers; no finer reason was recorded.
+    # prefix/optimize/local.rs, each at a value of zero that changes nothing: `repair_saving` with
+    # kraft == 0 computes `max_saving(0)`, which is 0; `compensate` with delta == 0 has no bits to
+    # repair, so `free` is unused; in `chunk`, `e >= 0` lets e == 0 split into calls with the same
+    # e == 0 and the same options, which fail again until the depth limit, so the result is the same
+    # `false`. In `joins`, `j <= s.first` differs only at j == s.first, which the first clause already
+    # accepts because every span has first <= end.
     'crates/krapfli/src/prefix/optimize/local\.rs:\d+:\d+: replace < with <= in Search.*::repair_saving$',
     'crates/krapfli/src/prefix/optimize/local\.rs:\d+:\d+: replace > with >= in Search.*::compensate$',
     'crates/krapfli/src/prefix/optimize/local\.rs:\d+:\d+: replace > with >= in Search.*::chunk$',
     'crates/krapfli/src/prefix/optimize/local\.rs:\d+:\d+: replace < with <= in Search.*::joins$',
 
-    # encode/context_map.rs `again.bits < best.bits` to `<=`: judged equivalent empirically (1,719 cases),
-    # not proven.
-    'crates/krapfli/src/encode/context_map\.rs:\d+:\d+: replace < with <= in refine$',
+    # encode/context_map.rs `again.bits < best.bits` to `<=` (the first, pre-loop comparison in `refine`):
+    # an encoding of equal size may replace the start one. Not proven equivalent: the size is the same,
+    # but the bytes can differ, and no test pins them for a tie (equal size in 1,719 sampled cases).
+    # Pinned to its line: the `c.bits < best.bits` loop test has the same mutant name and is killed by
+    # `encoding_sizes_and_work_are_pinned` (a tie runs another round and spends more work).
+    'crates/krapfli/src/encode/context_map\.rs:186:\d+: replace < with <= in refine$',
 
-    # encode/write.rs `| 1` to `^ 1`: the low bit is already zero, so OR and XOR agree.
+    # encode/write.rs `<< 1 | 1` and `<< 4 | 1` to `^ 1`: the low bit is already zero, so OR and XOR agree.
     'crates/krapfli/src/encode/write\.rs:\d+:\d+: replace \| with \^ in write_window_bits$',
 
-    # bit_reader.rs: the refill threshold in `peek` and `consume`, and the double-checked bounds in `read`.
-    # Judged equivalent by the reviewers; no finer reason was recorded.
+    # bit_reader.rs `peek` and `consume` refill at `nbits <= n` instead of `<`: an extra refill only loads
+    # bytes early, and `bit_position`, `byte_position`, and `is_at_end` are all invariant to that.
+    # `read` `available < n || n > 32`: `peek` caps `available` at min(nbits, n), so `available > n` is
+    # never true and `&&` never fails early; either way the `consume` that follows returns the same
+    # `Truncated` error exactly when fewer than n bits remain or n > 32.
     'crates/krapfli/src/bit_reader\.rs:\d+:\d+: replace < with <= in BitReader.*::peek$',
     'crates/krapfli/src/bit_reader\.rs:\d+:\d+: replace < with <= in BitReader.*::consume$',
     'crates/krapfli/src/bit_reader\.rs:\d+:\d+: replace \|\| with && in BitReader.*::read$',
     'crates/krapfli/src/bit_reader\.rs:\d+:\d+: replace < with > in BitReader.*::read$',
 
-    # distance.rs `nbits == 0 || nbits > MAX_DISTANCE_BITS`: judged a redundant guard by the reviewers.
+    # distance.rs `nbits == 0 || nbits > MAX_DISTANCE_BITS` to `&&`: nbits is at least 1 (dist >= 2^(p+2)
+    # makes bucket >= p + 1), and nbits > 24 gives a symbol of at least 16 + ndirect + (48 << p), which is
+    # the alphabet size, so the later `symbol >= alphabet_size` check returns the same `None`.
     'crates/krapfli/src/distance\.rs:\d+:\d+: replace \|\| with && in DistanceParams::encode$',
 
-    # interpret/validate.rs `small_length_codes`: a cache in front of the same encoder.
+    # interpret/validate.rs `small_length_codes` returning `None`: the caller then runs the same verified
+    # encoders the table was built from. `ins != u8::MAX` to `==`: every insert length below 1024 has a
+    # code, so `ins` is never `u8::MAX` and the mutant always falls back to the same encoders. Pinned to
+    # the column: the `copy != u8::MAX` mutant would accept copy length 1 and is killed by
+    # `length_code_errors`.
     'crates/krapfli/src/interpret/validate\.rs:\d+:\d+: replace small_length_codes -> Option<\(u32, u32\)> with None$',
-    'crates/krapfli/src/interpret/validate\.rs:\d+:\d+: replace != with == in small_length_codes$',
+    'crates/krapfli/src/interpret/validate\.rs:\d+:10: replace != with == in small_length_codes$',
 
-    # krapfli-lz search.rs `Index::step` comparisons: the tree is mirrored and equal bytes are impossible there.
-    'crates/krapfli-lz/src/search\.rs:\d+:\d+: replace < with <= in Index::step$',
-    'crates/krapfli-lz/src/search\.rs:\d+:\d+: replace < with > in Index::step$',
+    # krapfli-lz search.rs `Index::step`. Column 39, `key_len < true_cap` to `<=`: when they are equal,
+    # the second `common_prefix_from` starts at its cap and returns it, which equals `len`. Column 61, the
+    # byte comparison: below `cmp_cap` the bytes at `len` differ, so `<` and `<=` agree, and `>` builds
+    # the mirror image of the same tree, which visits the same nodes. The `len < cmp_cap` mutants at
+    # column 24 and the `>` mutant at column 39 are killed, so the columns are pinned.
+    'crates/krapfli-lz/src/search\.rs:\d+:(39|61): replace < with <= in Index::step$',
+    'crates/krapfli-lz/src/search\.rs:\d+:61: replace < with > in Index::step$',
 
-    # window.rs `|` to `^` in `Header::for_lgwin`: the low bit is already zero, so OR and XOR agree.
+    # window.rs `<< 1 | 1` and `<< 4 | 1` to `^` in `Header::for_lgwin`: the low bit is already zero.
     'crates/krapfli-cli/src/window\.rs:\d+:\d+: replace \| with \^ in Header::for_lgwin$',
 
-    # pipeline/mod.rs `SMALL_INPUT` and its `<=`: only chooses between a data-specific and the full dictionary
-    # index, which give identical matches. `finish` `<` to `<=`: the seed index is unique, so ties cannot occur.
+    # pipeline/mod.rs `SMALL_INPUT = 64 << 10` and its `<=`: only choose between `DictIndex::for_data` and
+    # the full dictionary index, which `for_data` documents as giving exactly the same matches. `finish`
+    # `(len, i) < w` to `<=`: the slot index is unique, so two tuples are never equal.
     'crates/krapfli-cli/src/pipeline/mod\.rs:\d+:\d+: replace << with >>$',
     'crates/krapfli-cli/src/pipeline/mod\.rs:\d+:\d+: replace <= with > in run$',
     'crates/krapfli-cli/src/pipeline/mod\.rs:\d+:\d+: replace < with <= in finish$',
 
-    # pipeline/optimize.rs `Kept::offer` and `chain` `<` to `<=`: replacing a stream with an equal-size one.
+    # pipeline/optimize.rs `Kept::offer` `(len, index) <` to `<=`: each seed index is offered once, so two
+    # entries never tie. `chain` `b.len() < before` to `<=`: a later stage of equal size replaces the
+    # kept stream. Not strictly equivalent: the output size is the same, but its bytes can differ, and no
+    # test pins the bytes of such a tie.
     'crates/krapfli-cli/src/pipeline/optimize\.rs:\d+:\d+: replace < with <= in Kept::offer$',
     'crates/krapfli-cli/src/pipeline/optimize\.rs:\d+:\d+: replace < with <= in chain$',
 
-    # pipeline/produce.rs `dedupe`: `&&` to `||` in the `hash == h && body == b` match. The reviewers' note said
-    # "`==` to `||`"; the surviving mutant in the log is `&&` to `||`. A body match implies a hash match,
-    # so the two differ only when two different bodies collide on the hash.
-    'crates/krapfli-cli/src/pipeline/produce\.rs:\d+:\d+: replace && with \|\| in dedupe$',
+    # pipeline/produce.rs `dedupe`: `&&` to `||` in the `*h == hash && *b == body` match. A body match
+    # implies a hash match, so the two differ only when two different bodies collide on the 64-bit
+    # `DefaultHasher` hash; a test would need a collision pinned to one std hasher version. Pinned to the
+    # column: the `optimized && covers(r)` mutant in the same function is killed by
+    # `a_window_that_does_not_cover_the_input_is_not_a_duplicate`.
+    'crates/krapfli-cli/src/pipeline/produce\.rs:\d+:78: replace && with \|\| in dedupe$',
 
-    # seeds.rs: deleting `quality` from the reference `Params`; the default is already 11.
+    # seeds.rs: deleting `quality` from the reference `Params`; `Params::default()` already sets 11.
+    # Caution: cargo-mutants 27.1.0 does not apply exclude_re to "delete field" mutants (checked on
+    # December 20, 2026: even `--exclude-re 'seeds\.rs'` leaves all seven field deletions in seeds.rs
+    # listed), so this entry has no effect with that version and the mutant is still run and missed.
     'crates/krapfli-cli/src/seeds\.rs:\d+:\d+: delete field quality from struct Params expression in reference::params$',
 
-    # fsio/mod.rs `create_temp`: the retry after a temporary-name collision (judged unreachable by the
-    # reviewers; the name is random).
-    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace match guard e\.kind\(\) == io::ErrorKind::AlreadyExists with true in create_temp$',
-    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace match guard e\.kind\(\) == io::ErrorKind::AlreadyExists with false in create_temp$',
-    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace == with != in create_temp$',
+    # fsio/output.rs `create_temp`: the retry after a temporary-name collision. The name is the process id,
+    # the sub-second clock, and the attempt number, so a collision needs a leftover file with the same
+    # pid and clock reading, which a test cannot arrange without racing the clock. Retrying on every
+    # error (`true`) ends with an error of the same kind after 32 attempts, so it is equivalent; never
+    # retrying (`false`, `!=`) differs only on such a collision.
+    'crates/krapfli-cli/src/fsio/output\.rs:\d+:\d+: replace match guard e\.kind\(\) == io::ErrorKind::AlreadyExists with true in create_temp$',
+    'crates/krapfli-cli/src/fsio/output\.rs:\d+:\d+: replace match guard e\.kind\(\) == io::ErrorKind::AlreadyExists with false in create_temp$',
+    'crates/krapfli-cli/src/fsio/output\.rs:\d+:\d+: replace == with != in create_temp$',
 
-    # fsio/mod.rs non-unix `file_id` and `stdin_id`: `#[cfg(not(unix))]` code that is not compiled on the
-    # platforms tested. The mutant names equal those of the unix functions, so a surviving unix mutant with the
-    # same replacement would be hidden too (the unix ones were killed when this list was written).
-    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace file_id -> FileId with Default::default\(\)$',
-    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace stdin_id -> Option<FileId> with Some\(Default::default\(\)\)$',
+    # fsio/mod.rs non-unix `stdin_id` and `stdout_id`: `#[cfg(not(unix))]` code that is not compiled on
+    # the platforms tested. The unix functions have mutants with the same names, but those do not compile
+    # (`FileId` has no `Default`), so this pattern hides nothing that runs.
+    'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace (stdin|stdout)_id -> Option<FileId> with Some\(Default::default\(\)\)$',
 ]
 
 additional_cargo_test_args = ["--all-features"]

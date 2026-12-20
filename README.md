@@ -290,7 +290,6 @@ and `docs/QUALITY_BASELINE.md`.
   planned future item.
 - The 3% median saving that the project first aimed for is not met. See decision D-002 in
   `docs/development/EXPERIMENTS.md`.
-- The workflows in `.github/workflows/` have been linted but have not yet run on a hosted runner.
 
 ## Contributing
 

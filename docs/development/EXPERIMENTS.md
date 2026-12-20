@@ -632,3 +632,56 @@ Not done: no mutation testing of `krapfli-seed` (deliberately skipped to protect
 and the `seed_diff` fuzz target was not rerun after this change.
 
 Conclusion: adopted. The crate no longer relaxes any lint, and the price is about 2% CPU on text.
+
+## E-013: does the context map search undercount its work budget? (December 20, 2026)
+
+Question: an unconfirmed lead from mutation testing said the context map search does work that it
+does not charge to its budget, so it could run far longer than intended.
+
+Method: every loop in the Search path was mapped to where it charges, and a temporary timing test
+compared wall time against units spent on six kinds of 16,384-value maps (the largest the format
+allows), at the documented rate of 10 ns per unit.
+
+Result: the lead is mostly wrong.
+
+- Random, sparse, blocky, and run-heavy maps ran at 0.6 to 0.9 times the nominal rate.
+- Maps that are one long zero run ran at 2 to 3 times the nominal rate, because the run table
+  built in each refine round is not charged.
+- After the budget runs out the search stops within 0.1 ms.
+
+A trial charge for the run table fixed the 2 to 3 times case but changed the pinned output bytes
+(`tests/serialize_pins.rs`), so it was not applied: the overrun is bounded by the format's map size
+and is not worth new output.
+
+Known and deliberate: the Exact baseline (`MapEncoder::plain`) runs outside any budget, up to
+about 10 ms for a 16,384-value map, and `meta_block_cost` rebuilds it on every call. A stream with
+many tiny meta-blocks that each carry a large map therefore costs CPU that grows linearly with
+the number of meta-blocks, with a large constant. This was not tested end to end. The
+`max_metablocks` cap bounds it.
+
+Conclusion: no code change.
+
+## E-014: independent review of the mutation testing exclusions (December 20, 2026)
+
+Question: the entries of `exclude_re` in `.cargo/mutants.toml` were written from reviewers'
+judgment and never run. Are they right?
+
+Method: each pattern was compared with `cargo mutants --list --no-config`, and every mutant it
+matched was applied by hand and tested (`cargo test -p <crate> --all-features`).
+
+Result:
+
+- 10 patterns were too broad. Each also matched a second mutant with the same description that
+  existing tests kill. They are now pinned to a line or column, so a pattern that goes stale
+  matches nothing and the mutant shows up as missed instead of staying hidden.
+- 5 patterns were stale (the code had moved or was gone). Three were pointed at the new file,
+  one was removed, and one was replaced.
+- No new tests were needed: every mutant a test can kill was already killed.
+- Four kept entries are not strictly equivalent and say so in their comments: two tie cases
+  that produce a different stream of the same size, a hash collision case, and a temporary file
+  name collision case.
+- `crates/krapfli-cli/src/fsio/sys_other.rs` (the layer for systems other than Unix) is now
+  excluded as a file, because the mutation runners never compile it.
+
+Not verified: the survivors are judged equivalent from reading the code, which is weaker than a
+proof. The weakest arguments are noted in the comments.

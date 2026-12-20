@@ -142,6 +142,7 @@ Any panic reachable from untrusted input within the configured limits is at leas
 - GitHub Actions are pinned by commit hash and run with minimal permissions. Release archives are published with SHA-256 checksum files (`.github/workflows/release.yml`).
 - `cargo vet` runs on every pull request against the records in `supply-chain/`. As of December 13, 2026, 9 of the 26 third-party crates are covered by audits imported from Mozilla, Google, the Bytecode Alliance, Embark Studios, ISRG, and Zcash, and 17 are exempted without an audit of our own (they are listed in `supply-chain/config.toml`).
 - A gitleaks scan of the full git history runs on every pull request, and every source file carries an SPDX license line that the gate checks.
+- The CI workflows are audited by zizmor on every pull request. Actions are pinned by commit, the workflow token is read-only, pull request workflows have no access to secrets, and a workflow from an outside contributor runs only after a maintainer approves it.
 - Not yet done: release provenance attestations, a software bill of materials, and an OSS-Fuzz integration. These are planned, not in place.
 - We watch advisories for `google/brotli`, `dropbox/rust-brotli`, `dropbox/rust-brotli-decompressor`, `andybalholm/brotli`, and RustSec, and review upstream correctness commits that touch the pinned C encoder, because security fixes can land under neutral commit messages.
 
