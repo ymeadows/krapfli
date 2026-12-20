@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: MIT
 # Keeps pinned dependencies current. Every update arrives as a pull request and has to pass ci.yml.
+# The cooldown skips releases younger than a week, so a hijacked release has time to be caught.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -13,6 +16,8 @@ updates:
     directories: ["/", "/fuzz"]
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       cargo:
         patterns: ["*"]
@@ -20,6 +25,8 @@ updates:
     directory: /integrations
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       npm:
         patterns: ["*"]

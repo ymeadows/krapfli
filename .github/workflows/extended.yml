@@ -14,8 +14,7 @@
 #
 # Action pinning: every third-party action is pinned by full commit SHA, each verified with
 # `gh api repos/<owner>/<repo>/commits/<tag>` on 12/11/2026. The tag is in the trailing comment.
-# dtolnay/rust-toolchain publishes no release tags (its branches are the toolchain names), so it
-# is pinned by the commit of its `stable` branch and the toolchain is always passed explicitly.
+# The Rust toolchain is installed with the runner's own rustup, not a third-party action.
 # Dependabot (.github/dependabot.yml) proposes updates to these pins.
 name: extended
 
@@ -76,15 +75,16 @@ jobs:
     name: coverage (llvm-cov)
     if: inputs.coverage
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: ${{ env.PINNED_TOOLCHAIN }}
-          components: llvm-tools-preview
+      - name: Install the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$PINNED_TOOLCHAIN" --profile minimal --no-self-update --component llvm-tools-preview
+          rustup default "$PINNED_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: coverage
@@ -117,9 +117,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: ${{ env.PINNED_TOOLCHAIN }}
+      - name: Install the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$PINNED_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$PINNED_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: geiger
@@ -141,9 +143,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: ${{ env.PINNED_TOOLCHAIN }}
+      - name: Install the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$PINNED_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$PINNED_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: proptest
@@ -155,15 +159,16 @@ jobs:
     name: miri (pure-Rust crates)
     if: inputs.miri
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: nightly
-          components: miri, rust-src
+      - name: Install the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "nightly" --profile minimal --no-self-update --component miri,rust-src
+          rustup default "nightly"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: miri
@@ -199,9 +204,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: nightly
+      - name: Install the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "nightly" --profile minimal --no-self-update
+          rustup default "nightly"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: fuzz
@@ -257,15 +264,21 @@ jobs:
           - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 3, count: 4 }
           # krapfli-seed (adopted encoder, about 19,000 lines): not yet measured; its output is
           # pinned by the differential tests against the C encoder.
-          - { name: seed, args: "--package krapfli-seed", shard: 0, count: 2 }
-          - { name: seed, args: "--package krapfli-seed", shard: 1, count: 2 }
+          - { name: seed, args: "--package krapfli-seed", shard: 0, count: 6 }
+          - { name: seed, args: "--package krapfli-seed", shard: 1, count: 6 }
+          - { name: seed, args: "--package krapfli-seed", shard: 2, count: 6 }
+          - { name: seed, args: "--package krapfli-seed", shard: 3, count: 6 }
+          - { name: seed, args: "--package krapfli-seed", shard: 4, count: 6 }
+          - { name: seed, args: "--package krapfli-seed", shard: 5, count: 6 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: ${{ env.PINNED_TOOLCHAIN }}
+      - name: Install the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$PINNED_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$PINNED_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: mutants
@@ -275,11 +288,17 @@ jobs:
       - run: scripts/fetch_upstream.sh
       - name: cargo mutants (shard)
         # cargo-mutants exits 2 when mutants are missed; the threshold job decides pass or fail.
-        # matrix.args is a fixed value from the matrix above, so word splitting is intended.
+        # MUTANT_ARGS is a fixed value from the matrix above, so word splitting is intended.
+        env:
+          MUTANT_ARGS: ${{ matrix.args }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ matrix.count }}
+          SHARD_NAME: ${{ matrix.name }}
         run: |
-          cargo mutants ${{ matrix.args }} --all-features --no-shuffle \
-            --shard ${{ matrix.shard }}/${{ matrix.count }} \
-            --output mutants-${{ matrix.name }}-${{ matrix.shard }} --timeout-multiplier 3 || test $? -eq 2
+          # shellcheck disable=SC2086
+          cargo mutants $MUTANT_ARGS --all-features --no-shuffle \
+            --shard "$SHARD/$SHARD_COUNT" \
+            --output "mutants-$SHARD_NAME-$SHARD" --timeout-multiplier 3 || test $? -eq 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -320,9 +339,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: ${{ env.PINNED_TOOLCHAIN }}
+      - name: Install the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$PINNED_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$PINNED_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: anneal

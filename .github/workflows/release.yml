@@ -49,28 +49,37 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ env.TAG }}
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
-        with:
-          toolchain: ${{ env.PINNED_TOOLCHAIN }}
-          targets: ${{ matrix.target }}
+      - name: Install the Rust toolchain
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install "$PINNED_TOOLCHAIN" --profile minimal --no-self-update --target "$TARGET"
+          rustup default "$PINNED_TOOLCHAIN"
       - name: Tag matches the workspace version
         run: |
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           [ "v$version" = "$TAG" ] || { echo "Cargo.toml has $version but the tag is $TAG"; exit 1; }
       - name: Build
-        run: cargo build --release --locked -p krapfli-cli --target "${{ matrix.target }}"
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo build --release --locked -p krapfli-cli --target "$TARGET"
       - name: Smoke test (round trip through the built binary)
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          bin="target/${{ matrix.target }}/release/krapfli"
+          bin="target/$TARGET/release/krapfli"
           "$bin" --version
           "$bin" --effort 1 -o smoke.br README.md
           test -s smoke.br
           test "$(wc -c < smoke.br)" -lt "$(wc -c < README.md)"
       - name: Package
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          name="krapfli-$TAG-${{ matrix.target }}"
+          name="krapfli-$TAG-$TARGET"
           mkdir "$name"
-          cp "target/${{ matrix.target }}/release/krapfli" LICENSE README.md THIRD_PARTY_NOTICES.md "$name/"
+          cp "target/$TARGET/release/krapfli" LICENSE README.md THIRD_PARTY_NOTICES.md "$name/"
           tar -czf "$name.tar.gz" "$name"
           if command -v sha256sum >/dev/null; then
             sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
