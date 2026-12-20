@@ -54,8 +54,10 @@ on:
         type: boolean
         default: false
 
+# Runs are started by hand with different checks selected, so they may overlap: a mutation run
+# must not wait hours behind a coverage run.
 concurrency:
-  group: extended-${{ github.ref }}
+  group: extended-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 permissions:
