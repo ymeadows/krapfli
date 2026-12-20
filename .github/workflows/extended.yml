@@ -288,6 +288,7 @@ jobs:
       - run: scripts/fetch_upstream.sh
       - name: cargo mutants (shard)
         # cargo-mutants exits 2 when mutants are missed; the threshold job decides pass or fail.
+        # --all-features comes from .cargo/mutants.toml; passing it here too makes cargo reject it.
         # MUTANT_ARGS is a fixed value from the matrix above, so word splitting is intended.
         env:
           MUTANT_ARGS: ${{ matrix.args }}
@@ -296,7 +297,7 @@ jobs:
           SHARD_NAME: ${{ matrix.name }}
         run: |
           # shellcheck disable=SC2086
-          cargo mutants $MUTANT_ARGS --all-features --no-shuffle \
+          cargo mutants $MUTANT_ARGS --no-shuffle \
             --shard "$SHARD/$SHARD_COUNT" \
             --output "mutants-$SHARD_NAME-$SHARD" --timeout-multiplier 3 || test $? -eq 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
