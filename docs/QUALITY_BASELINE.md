@@ -64,6 +64,24 @@ machete, file-length, allows, spdx, and canary all PASS.
 
 ## 2. Coverage (`cargo llvm-cov`)
 
+**Latest run: December 20, 2026** (`scripts/coverage.sh` on a hosted Linux x86-64 runner, full
+reference matrix, all thresholds met). It is the first run that includes `krapfli-seed`.
+
+| Scope | Lines | Regions | Functions |
+| --- | --- | --- | --- |
+| Workspace total | 97.51% | 95.46% | 98.33% |
+| `krapfli` | 99.10% | 95.97% | 99.75% |
+| `krapfli-lz` | 98.85% | 95.75% | 100% |
+| `krapfli-opt` | 97.66% | 94.12% | 97.68% |
+| `krapfli-seed` | 96.78% | 96.67% | 99.39% |
+| `krapfli-cli` | 95.53% | 94.41% | 95.55% |
+| `krapfli-cref` | 97.83% | 92.78% | 95.83% |
+| `krapfli-verified` | 100% | 100% | 100% |
+
+The largest gap is `crates/krapfli-seed/src/shared/bitstream/context_map.rs` (69.7% of lines).
+
+Earlier run, kept for history:
+
 **Latest run: December 13, 2026** (`WARN_ONLY=1 KRAPFLI_REF_FILTER=alice scripts/coverage.sh`,
 after the security fixes and SPDX headers; it supersedes the December 11 figures below).
 

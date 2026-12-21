@@ -254,7 +254,7 @@ and `docs/QUALITY_BASELINE.md`.
 ## Limitations
 
 - The 3% median target is not met. See Results.
-- Test coverage is 97.8% of lines and 98.0% of functions. The original goals of 100% of
+- Test coverage is 97.5% of lines and 98.3% of functions (hosted run, December 20, 2026). The original goals of 100% of
   functions and of lines in critical modules are not met, mostly because of defensive branches
   that cannot be reached; the enforced floors are 97% and 96%.
 - Effort 1 guarantees "never larger than stock `brotli -q 11`" only. It can be a few bytes
