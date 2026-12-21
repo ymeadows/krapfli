@@ -101,6 +101,44 @@ fn zero_runs_are_replaced_by_prefix_codes() {
 }
 
 #[test]
+fn a_zero_run_longer_than_one_symbol_is_split() {
+    // With a prefix of 2 one symbol covers at most 7 zeros (prefix 2 with
+    // extra bits 3). Eight zeros take that symbol and then a run of one.
+    let mut v = vec![u32::MAX; 4];
+    assert_eq!(store_zero_run(&mut v, 0, 8, 2), 2);
+    assert_eq!(v[..2], [2 + (3 << 9), 0]);
+    // Seven fit one symbol.
+    let mut v = vec![u32::MAX; 4];
+    assert_eq!(store_zero_run(&mut v, 1, 7, 2), 2);
+    assert_eq!(v[1], 2 + (3 << 9));
+    // Twenty: two full symbols and a run of six (prefix 2, extra 2).
+    let mut v = vec![u32::MAX; 4];
+    assert_eq!(store_zero_run(&mut v, 0, 20, 2), 3);
+    assert_eq!(v[..3], [2 + (3 << 9), 2 + (3 << 9), 2 + (2 << 9)]);
+}
+
+#[test]
+fn a_trivial_context_map_has_the_reference_bits() {
+    let store = |num_types: usize, context_bits: usize| {
+        let mut arena = ContextMapArena::new();
+        let mut tree = Vec::new();
+        written(|w| store_trivial_context_map(&mut arena, num_types, context_bits, &mut tree, w))
+    };
+    // One type: only `num_types - 1` as a zero bit.
+    let (bytes, position) = store(1, 6);
+    assert_eq!(position, 1);
+    assert_eq!(bytes[0], 0);
+    // Several types: each block type maps its 2^bits contexts to its own
+    // histogram through a run-length code.
+    let (bytes, position) = store(3, 6);
+    assert_eq!(
+        position,
+        PINNED_TRIVIAL_3_6.len() * 8 - PINNED_TRIVIAL_3_6_SPARE
+    );
+    assert_eq!(bytes[..PINNED_TRIVIAL_3_6.len()], PINNED_TRIVIAL_3_6);
+}
+
+#[test]
 fn a_map_without_zeros_is_left_alone() {
     let mut v = vec![1u32, 2, 3];
     let (size, prefix) = run_length_code_zeros(&mut v, 6);
@@ -196,3 +234,12 @@ fn a_compressed_header_marks_the_last_block() {
     assert_eq!(position, 1 + 2 + 16 + 1);
     assert_eq!(storage[0] & 1, 0);
 }
+
+/// `StoreTrivialContextMap(3, 6)`, decoded by hand against RFC 7932: NTREES-1
+/// = 2 (5 bits), RLEMAX present with value 5 (5 bits), a simple prefix code
+/// over symbols 5, 0, 6, 7 with depths 1, 2, 3, 3 (17 bits), then for each
+/// type its histogram symbol, the run-length symbol 5 and the five extra
+/// bits 11111 (26 bits), and the inverse move-to-front bit.
+const PINNED_TRIVIAL_3_6: [u8; 7] = [35, 117, 225, 207, 159, 127, 63];
+/// Bits of the last byte of [`PINNED_TRIVIAL_3_6`] the map leaves unused.
+const PINNED_TRIVIAL_3_6_SPARE: usize = 2;

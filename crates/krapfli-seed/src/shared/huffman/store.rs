@@ -380,6 +380,23 @@ mod tests {
     use crate::shared::huffman::tree_capacity;
 
     #[test]
+    fn fifty_code_lengths_are_written_without_run_length_codes() {
+        // Run-length coding is considered only past fifty lengths.
+        let runs = write_huffman_tree(&[7u8; 50], 50);
+        assert_eq!(runs.len, 50);
+        assert!(runs.symbols[..50].iter().all(|&symbol| symbol == 7));
+        let runs = write_huffman_tree(&[7u8; 51], 51);
+        assert!(runs.len < 51);
+    }
+
+    #[test]
+    fn counting_used_symbols_stops_at_five() {
+        let histogram = [1u32; 10];
+        assert_eq!(first_used_symbols(&histogram, 10), (5, [0, 1, 2, 3]));
+        assert_eq!(first_used_symbols(&histogram, 3), (3, [0, 1, 2, 0]));
+    }
+
+    #[test]
     fn code_length_runs_collapse_long_stretches() {
         let mut depth = vec![0u8; 256];
         depth[0] = 1;

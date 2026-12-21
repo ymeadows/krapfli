@@ -169,4 +169,26 @@ mod tests {
         assert_eq!(pushed([1, 2, 3, 4], 9), [9, 1, 2, 3]);
         assert_eq!(resolve([4, 11, 15, 16], 4), Some(3));
     }
+
+    #[test]
+    fn distance_contexts_by_copy_length() {
+        assert_eq!(distance_context(2), 0);
+        assert_eq!(distance_context(3), 1);
+        assert_eq!(distance_context(4), 2);
+        assert_eq!(distance_context(5), 3);
+        assert_eq!(distance_context(300), 3);
+    }
+
+    /// The hash tells apart the labels of distinct distance caches at a
+    /// position (equal hashes share a slot), so it shapes the parse: pinned.
+    #[test]
+    fn cache_hash_values() {
+        assert_eq!(cache_hash([0, 0, 0, 0]), 0x6892_f07c);
+        assert_eq!(cache_hash([4, 11, 15, 16]), 0x46a9_201c);
+        assert_eq!(cache_hash([1, 2, 3, 4]), 0x02ec_9701);
+        assert_eq!(
+            cache_hash([0xffff_ffff, 0x8000_0000, 7, 0x1234_5678]),
+            0x50ae_ab98
+        );
+    }
 }

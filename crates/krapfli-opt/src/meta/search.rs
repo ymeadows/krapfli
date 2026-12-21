@@ -365,3 +365,7 @@ mod tests {
         assert!(p1.split_depth <= p10.split_depth);
     }
 }
+
+#[cfg(test)]
+#[path = "search_tests.rs"]
+mod pass_tests;

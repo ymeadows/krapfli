@@ -299,3 +299,51 @@ fn rle_optimization_matches_the_reference_on_random_histograms() {
         assert_eq!(counts, expected, "case {case}, length {length}");
     }
 }
+
+#[test]
+fn an_isolated_zero_stays_when_every_count_is_at_least_four() {
+    // Sixteen to 27 non-zero counts: only the isolated-zero filling runs,
+    // and only when the smallest count is below four.
+    for smallest in [3u32, 4] {
+        let mut counts = vec![9u32; 20];
+        counts[3] = smallest;
+        counts[10] = 0;
+        let mut expected = counts.clone();
+        let mut scratch = vec![0u8; 20];
+        let mut expected_scratch = scratch.clone();
+        reference_optimize(20, &mut expected, &mut expected_scratch);
+        optimize_huffman_counts_for_rle(20, &mut counts, &mut scratch);
+        assert_eq!(counts, expected, "smallest {smallest}");
+        assert_eq!(counts[10], u32::from(smallest < 4));
+    }
+}
+
+#[test]
+fn rle_optimization_matches_the_reference_on_nearly_flat_histograms() {
+    // Counts in a narrow band keep the stride limit near its threshold, so
+    // the rounding of the running mean decides where strides end.
+    let mut state = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = move |bound: u32| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % u64::from(bound)) as u32
+    };
+    for case in 0..4000 {
+        let length = [32usize, 48, 64][case % 3];
+        let base = [1u32, 2, 5, 20, 100][case % 5];
+        let spread = 1 + next(base.max(2));
+        let mut counts: Vec<u32> = (0..length)
+            .map(|_| match next(10) {
+                0 => 0,
+                _ => base + next(spread),
+            })
+            .collect();
+        let mut expected = counts.clone();
+        let mut scratch = vec![0u8; length];
+        let mut expected_scratch = scratch.clone();
+        reference_optimize(length, &mut expected, &mut expected_scratch);
+        optimize_huffman_counts_for_rle(length, &mut counts, &mut scratch);
+        assert_eq!(counts, expected, "case {case}");
+    }
+}

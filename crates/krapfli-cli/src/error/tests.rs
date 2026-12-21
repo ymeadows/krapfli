@@ -247,3 +247,24 @@ fn race_and_alias_messages() {
         assert_eq!(error.code(), code);
     }
 }
+
+#[test]
+fn common_io_errors_have_plain_words_and_hints() {
+    let text = |kind| io_text(&io_err(kind));
+    assert_eq!(text(io::ErrorKind::AlreadyExists), "it already exists");
+    assert_eq!(
+        text(io::ErrorKind::StorageFull),
+        "no space left on the device"
+    );
+    assert_eq!(
+        text(io::ErrorKind::ReadOnlyFilesystem),
+        "the file system is read-only"
+    );
+    let full = RunError::io("write", None, io_err(io::ErrorKind::StorageFull));
+    assert_eq!(
+        full.to_string(),
+        "cannot write: no space left on the device; free some space and retry"
+    );
+    let exists = RunError::io("create", None, io_err(io::ErrorKind::AlreadyExists));
+    assert_eq!(exists.to_string(), "cannot create: it already exists");
+}

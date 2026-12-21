@@ -207,6 +207,27 @@ impl<B: ByteBuffer + ?Sized> BitWriter<'_, B> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn copied_bytes_that_do_not_fit_still_advance_the_position() {
+        let mut storage = vec![0u8; 4];
+        let mut writer = BitWriter::new(&mut storage, 0);
+        writer.write_bytes(b"too long to fit");
+        assert!(writer.overflowed());
+        assert_eq!(writer.position(), 15 * 8);
+    }
+
+    #[test]
+    fn copied_bytes_advance_the_position_by_eight_bits_each() {
+        let mut storage = vec![0xAAu8; 16];
+        let mut writer = BitWriter::new(&mut storage, 0);
+        writer.write_bytes(b"abc");
+        assert_eq!(writer.position(), 24);
+        writer.write(8, u64::from(b'd'));
+        assert_eq!(writer.position(), 32);
+        assert!(!writer.overflowed());
+        assert_eq!(&storage[..4], b"abcd");
+    }
+
     /// Largest number of bits a single [`BitWriter::write`] call accepts.
     const MAX_BITS_PER_WRITE: u32 = 56;
 

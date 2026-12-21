@@ -100,3 +100,7 @@ pub fn rebase_start_cache(
     }
     Ok(changed)
 }
+
+#[cfg(test)]
+#[path = "rebase_tests.rs"]
+mod tests;

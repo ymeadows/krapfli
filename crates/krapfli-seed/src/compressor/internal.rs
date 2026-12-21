@@ -225,3 +225,18 @@ pub(crate) enum BrotliCompressError {
 
 /// Result alias used throughout the compressor API.
 pub(crate) type BrotliResult<T> = Result<T, BrotliCompressError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_standard_window_is_ten_to_twenty_four_bits() {
+        for bits in [0u8, 9, 25, 30] {
+            assert_eq!(WindowBits::standard(bits), Err(WindowOutOfRange));
+        }
+        for bits in [10u8, 24] {
+            assert_eq!(WindowBits::standard(bits).map(WindowBits::bits), Ok(bits));
+        }
+    }
+}

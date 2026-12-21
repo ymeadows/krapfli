@@ -189,3 +189,30 @@ impl Planner<'_> {
         Ok(best)
     }
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
+mod tests {
+    use super::*;
+    use crate::encode::code_table::CodeTable;
+    use crate::ir::PrefixCode;
+
+    #[test]
+    fn tree_codes_counts_every_tree() {
+        let table = || CodeTable::new(PrefixCode::Single(0), 256);
+        let plan = Plan {
+            switches: [None, None, None],
+            literal: vec![table(), table()],
+            command: vec![table()],
+            distance: vec![table(), table(), table()],
+            literal_map: None,
+            distance_map: None,
+            final_symbol: 0,
+        };
+        assert_eq!(tree_codes(&plan), 6);
+    }
+}

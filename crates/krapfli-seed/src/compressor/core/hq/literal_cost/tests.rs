@@ -315,3 +315,39 @@ fn the_arena_can_be_reused_without_changing_the_result() {
     );
     assert_eq!(once, twice);
 }
+
+#[test]
+fn the_log2_tail_reaches_the_largest_count_a_window_holds() {
+    // A binary window full of one byte value counts `2 * half` of it; that
+    // logarithm must come from the table, not be computed per byte.
+    let largest = 2 * BINARY_WINDOW_HALF;
+    assert_eq!(LOG2_TABLE.len() + LOG2_TAIL_LEN, largest + 1);
+}
+
+#[test]
+fn the_byte_0x80_is_a_continuation_byte() {
+    // 0x80 is the lowest continuation byte: after a three-byte lead it
+    // promises another continuation, after a two-byte lead it ends the
+    // sequence.
+    assert_eq!(utf8_position(0xE2, 0x80, 2), 2);
+    assert_eq!(utf8_position(0xC3, 0x80, 2), 0);
+    assert_eq!(utf8_position(0, 0x7F, 2), 0);
+}
+
+#[test]
+fn a_wrapping_block_is_read_through_the_mask() {
+    // Masked positions 8..16 then 0..8 hold the text; the bytes past the
+    // mask, which a plain slice would return, do not.
+    let data: Vec<u8> = (0..32u8).collect();
+    let mut scratch = Vec::new();
+    let block = contiguous_block(&data, 8, 15, 16, &mut scratch);
+    let expected: Vec<u8> = (8..16u8).chain(0..8).collect();
+    assert_eq!(block, &expected[..]);
+    // A block that does not wrap is borrowed as it is.
+    let mut scratch = Vec::new();
+    assert_eq!(
+        contiguous_block(&data, 2, 15, 8, &mut scratch),
+        &data[2..10]
+    );
+    assert_eq!(scratch, [0u8; 0]);
+}

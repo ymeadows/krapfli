@@ -415,6 +415,45 @@ mod tests {
     }
 
     #[test]
+    fn the_prefix_reserves_exactly_what_it_holds() {
+        // Before the window fills, each write reserves the head room, the
+        // prefix and the margin, and no more: 2 + 5 + 7 bytes.
+        let mut rb = ring(16, 16);
+        rb.write(b"hello");
+        assert_eq!(rb.data.capacity(), 14);
+        // An empty write needs no more room than there is.
+        rb.write(b"");
+        assert_eq!(rb.data.capacity(), 14);
+        // The next growth doubles.
+        rb.write(b"world");
+        assert_eq!(rb.data.capacity(), 28);
+    }
+
+    #[test]
+    fn the_full_layout_is_materialized_eight_bytes_before_the_end() {
+        let mut rb = RingBuffer::new(6, 4);
+        rb.write(&[1; 55]);
+        assert_eq!(rb.cur_size, 55);
+        let mut rb = RingBuffer::new(6, 4);
+        rb.write(&[1; 56]);
+        assert_eq!(rb.cur_size, rb.total_size);
+    }
+
+    #[test]
+    fn the_position_keeps_its_lap_bit() {
+        let mut rb = RingBuffer::new(6, 4);
+        rb.write(&[1; 60]);
+        assert_eq!(rb.pos, 60);
+        // A position just short of 2^31, as after two gibibytes of input:
+        // the add carries into bit 31, which every later write keeps.
+        rb.pos = (1 << 31) - 4;
+        rb.write(&[2; 8]);
+        assert_eq!(rb.pos, (1 << 31) + 4);
+        rb.write(&[3; 8]);
+        assert_eq!(rb.pos, (1 << 31) + 12);
+    }
+
+    #[test]
     fn position_wrapping_keeps_the_lap_parity() {
         assert_eq!(wrap_position(0), 0);
         assert_eq!(wrap_position(1234), 1234);

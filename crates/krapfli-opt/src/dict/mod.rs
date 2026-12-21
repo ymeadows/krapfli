@@ -373,4 +373,13 @@ mod tests {
         assert!(index.heap_bytes() > 0 && index.node_count() > 0);
         assert!(DictIndex::shared().is_ok());
     }
+
+    #[test]
+    fn trigram_is_the_big_endian_value_of_three_bytes() {
+        assert_eq!(trigram(0, 0, 0), 0);
+        assert_eq!(trigram(1, 2, 3), 0x01_0203);
+        assert_eq!(trigram(0x80, 0, 1), 0x80_0001);
+        assert_eq!(trigram(0xff, 0xff, 0xff), 0xff_ffff);
+        assert!(trigram(0xff, 0xff, 0xff) < TRIGRAM_WORDS * 64);
+    }
 }

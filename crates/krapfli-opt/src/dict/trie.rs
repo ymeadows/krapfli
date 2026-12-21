@@ -383,7 +383,15 @@ mod tests {
         assert!(trie.entries(ime).iter().any(|e| e.op == 3));
         assert!(lookup(&trie, b"qqq").is_none());
         assert!(trie.node_count() > 100_000);
-        assert!(trie.heap_bytes() > 0);
+        // Every node has an edge start of 4 bytes.
+        assert!(trie.heap_bytes() >= 4 * trie.node_count());
+    }
+
+    #[test]
+    fn sort_key_is_the_big_endian_prefix() {
+        assert_eq!(sort_key(b""), 0);
+        assert_eq!(sort_key(b"ab"), 0x6162_0000_0000_0000);
+        assert_eq!(sort_key(b"abcdefghij"), 0x6162_6364_6566_6768);
     }
 
     #[test]

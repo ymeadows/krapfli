@@ -302,4 +302,48 @@ mod tests {
         assert_eq!(split_pieces(&s, &data, &effort, &[4], &ctx).unwrap(), out);
         assert!(size(&out).is_ok());
     }
+
+    fn best_starts(len: usize, counts: &[usize]) -> Option<Vec<usize>> {
+        let data = mixed(len);
+        let s = stream(&data);
+        let budget = Budget::unlimited();
+        let ctx = Ctx {
+            dict: DictIndex::shared().unwrap(),
+            budget: &budget,
+        };
+        let mb = first_block(&s);
+        let env = MetaBlockEnv {
+            data: &data,
+            start: 0,
+            window_bits: s.window_bits,
+        };
+        let effort = Effort { level: 1, seed: 0 };
+        let cache = krapfli::distance::DistanceCache::default().0;
+        let (pieces, end) = best_pieces(mb, &env, (&effort, counts), cache, &ctx).unwrap()?;
+        // The pieces are smaller than the block, and `end` is their cache.
+        let mut total = 0;
+        let mut after = cache;
+        for (piece, start) in &pieces {
+            let here = MetaBlockEnv {
+                start: *start,
+                ..env
+            };
+            total += exact_bits(piece, &here).unwrap();
+            after = end_cache(piece, &here, after).unwrap();
+        }
+        assert!(total < exact_bits(mb, &env).unwrap());
+        assert_eq!(end, after);
+        Some(pieces.iter().map(|p| p.1).collect())
+    }
+
+    #[test]
+    fn best_pieces_cuts_long_mixed_blocks_at_the_cheapest_screened_set() {
+        // The halves differ at byte 65536; of the 4 and 8 piece cut sets, the
+        // cheapest screened one cuts near there.
+        assert_eq!(best_starts(1 << 17, &[4, 8]), Some(vec![0, 63_477, 81_137]));
+        assert_eq!(best_starts(1 << 16, &[4]).map(|s| s.len() > 1), Some(true));
+        // Shorter blocks are not cut, even with mixed statistics.
+        assert_eq!(best_starts(40_000, &[4]), None);
+        assert_eq!(best_starts(1 << 17, &[]), None);
+    }
 }

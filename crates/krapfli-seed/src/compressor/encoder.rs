@@ -157,6 +157,27 @@ mod tests {
     }
 
     #[test]
+    fn an_unreleased_session_blocks_the_next_one() {
+        let mut encoder = compressor(Quality::try_from(11).expect("legal"));
+        // What a session leaked without its drop running leaves behind.
+        encoder.active = true;
+        assert!(matches!(
+            encoder.start(crate::compressor::StreamConfig::default()),
+            Err(EncodeError::AbandonedSession)
+        ));
+    }
+
+    #[test]
+    fn starting_reserves_a_whole_input_block_of_staging() {
+        let mut encoder = compressor(Quality::try_from(11).expect("legal"));
+        let limit = encoder
+            .begin(None, crate::compressor::StreamConfig::default())
+            .expect("a fresh compressor starts");
+        assert!(limit > 0);
+        assert!(encoder.staging.capacity() >= limit);
+    }
+
+    #[test]
     fn a_dictionary_is_refused_below_the_quality_that_can_read_one() {
         for quality in 0u8..=11 {
             let encoder = compressor(Quality::try_from(quality).expect("legal"));

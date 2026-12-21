@@ -89,3 +89,37 @@ pub(crate) fn optimize_histograms(num_distance_codes: usize, mb: &mut MetaBlockS
         optimize_huffman_counts_for_rle(num_distance_codes, &mut histogram.data, &mut good_for_rle);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clearing_empties_every_part_of_the_split() {
+        let mut mb = MetaBlockSplit::default();
+        for split in [
+            &mut mb.literal_split,
+            &mut mb.command_split,
+            &mut mb.distance_split,
+        ] {
+            split.num_types = 2;
+            split.num_blocks = 2;
+            split.types.extend([0, 1]);
+            split.lengths.extend([5, 6]);
+        }
+        mb.literal_context_map.extend([0, 1]);
+        mb.distance_context_map.extend([1, 0]);
+        mb.literal_histograms.push(HistogramLiteral::default());
+        mb.command_histograms.push(HistogramCommand::default());
+        mb.distance_histograms.push(HistogramDistance::default());
+        mb.clear();
+        for split in [&mb.literal_split, &mb.command_split, &mb.distance_split] {
+            assert_eq!((split.num_types, split.num_blocks), (0, 0));
+            assert!(split.types.is_empty() && split.lengths.is_empty());
+        }
+        assert!(mb.literal_context_map.is_empty() && mb.distance_context_map.is_empty());
+        assert!(mb.literal_histograms.is_empty());
+        assert!(mb.command_histograms.is_empty());
+        assert!(mb.distance_histograms.is_empty());
+    }
+}

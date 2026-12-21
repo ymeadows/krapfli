@@ -91,3 +91,7 @@ fn copy(
     };
     Ok((len, next))
 }
+
+#[cfg(test)]
+#[path = "verify_tests.rs"]
+mod tests;

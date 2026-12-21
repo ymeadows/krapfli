@@ -120,3 +120,64 @@ pub(crate) fn encoding(
     let key: (u32, Box<[u8]>) = (alphabet, lengths.into());
     memoized(&ENCODINGS, &key, Clone::clone, |k| compute(&k.1))
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "test code may use panicking and unbounded-allocation std APIs"
+)]
+mod tests {
+    use super::*;
+
+    fn hash_words(words: &[u32]) -> u64 {
+        let mut h = WordHasher::default();
+        for &w in words {
+            h.write_u32(w);
+        }
+        h.finish()
+    }
+
+    #[test]
+    fn different_words_hash_apart() {
+        assert_ne!(hash_words(&[1]), hash_words(&[2]));
+        assert_ne!(hash_words(&[1, 2]), hash_words(&[2, 1]));
+        assert_ne!(hash_words(&[7]), 0);
+    }
+
+    #[test]
+    fn mixing_a_word_is_a_bijection_of_the_word() {
+        // From any state, the word is xored in and the result multiplied by an
+        // odd constant, so two different words never lead to the same state.
+        // Take a word that only sets a bit the rotated state already has.
+        let mut state = WordHasher::default();
+        state.write_u32(1);
+        let rotated = state.0.rotate_left(5);
+        let bit = rotated & rotated.wrapping_neg();
+        assert_ne!(bit, 0);
+        let (mut a, mut b) = (state, state);
+        a.mix(0);
+        b.mix(bit);
+        assert_ne!(a.finish(), b.finish());
+    }
+
+    #[test]
+    fn a_memo_holds_many_entries() {
+        // A fresh thread starts with empty memos.
+        std::thread::spawn(|| {
+            let first = [1u32; NUM_CODE_LENGTH_SYMBOLS];
+            let second = [2u32; NUM_CODE_LENGTH_SYMBOLS];
+            assert!(cl_code(&first, |_| None).is_none());
+            assert!(cl_code(&second, |_| None).is_none());
+            let mut computed = false;
+            cl_code(&first, |_| {
+                computed = true;
+                None
+            });
+            assert!(!computed, "the first entry was dropped");
+            assert_eq!(CL_CODES.with(|m| m.borrow().len()), 2);
+        })
+        .join()
+        .unwrap();
+    }
+}

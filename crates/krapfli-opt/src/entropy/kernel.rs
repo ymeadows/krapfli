@@ -463,4 +463,35 @@ mod tests {
             assert_eq!(Tables::get().zero_run(run), zero_run_bits(run), "run {run}");
         }
     }
+
+    #[test]
+    fn logs_match_the_float_functions_inside_and_beyond_the_tables() {
+        for x in [0u32, 1, 2, 3, 4, 1000, 65_535, 65_536, u32::MAX] {
+            let f = f64::from(x);
+            let want = f.log2();
+            assert_eq!(log2(u64::from(x)).to_bits(), want.to_bits(), "{x}");
+            let xlog_want = if x == 0 { 0.0 } else { f * want };
+            assert_eq!(xlog32(x).to_bits(), xlog_want.to_bits(), "{x}");
+        }
+    }
+
+    #[test]
+    fn best_below_needs_a_margin_of_gain() {
+        // One symbol with count 1: each candidate costs its table entry.
+        let costs = [9.8, 9.4, 9.2, 8.8, 8.5];
+        let tables: Vec<[f64; 1]> = costs.iter().map(|&c| [c]).collect();
+        let candidates = || tables.iter().map(|t| &t[..]).enumerate();
+        let run = |n: usize, best: (usize, f64), margin: f64| {
+            best_below(&[0], &[1], candidates().take(n), best, margin)
+        };
+        // A group of four, then one more: each must beat the best so far by
+        // more than the margin (9.8 does not beat 10 by 0.5, 9.2 and 8.5 do
+        // not beat 9.4 and 8.8 by 0.5).
+        assert_eq!(run(5, (99, 10.0), 0.5), (3, 8.8));
+        // One at a time (fewer than four candidates).
+        assert_eq!(run(3, (99, 10.0), 0.5), (1, 9.4));
+        // A margin above 1.
+        assert_eq!(run(5, (99, 11.0), 1.5), (1, 9.4));
+        assert_eq!(run(2, (99, 11.0), 1.5), (1, 9.4));
+    }
 }

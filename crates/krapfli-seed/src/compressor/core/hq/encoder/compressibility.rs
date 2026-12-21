@@ -58,6 +58,53 @@ pub(super) fn should_compress(
 mod tests {
     use super::*;
 
+    /// The noise of `random_literals_are_stored_uncompressed`, which the
+    /// entropy sample refuses to compress.
+    fn noise() -> alloc::vec::Vec<u8> {
+        let mut rng = 0x1234_5678u64;
+        (0..200_000)
+            .map(|_| {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                (rng >> 24) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "a scalar heuristic over 200 KB, too slow for Miri; it reaches no SIMD kernel"
+    )]
+    fn enough_commands_compress_even_noise() {
+        // One command per 256 bytes, plus two, is enough.
+        let data = noise();
+        let window = Window {
+            data: &data,
+            mask: usize::MAX,
+        };
+        let bytes = data.len();
+        assert!(should_compress(window, 0, bytes, bytes, bytes / 256 + 2));
+        assert!(!should_compress(window, 0, bytes, bytes, bytes / 256 + 1));
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "a scalar heuristic over 200 KB, too slow for Miri; it reaches no SIMD kernel"
+    )]
+    fn few_enough_literals_compress_even_noise() {
+        // At most 99% of the bytes as literals is enough.
+        let data = noise();
+        let window = Window {
+            data: &data,
+            mask: usize::MAX,
+        };
+        assert!(should_compress(window, 0, 200_000, 198_000, 1));
+        assert!(!should_compress(window, 0, 200_000, 198_001, 1));
+    }
+
     #[test]
     fn a_tiny_block_is_never_compressed() {
         let window = Window {

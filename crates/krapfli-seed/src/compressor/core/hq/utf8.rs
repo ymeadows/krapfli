@@ -219,6 +219,66 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_overlong_value_of_each_width_is_rejected() {
+        // U+007F in two bytes, U+07FF in three, U+FFFF in four: each is one
+        // past the strict lower bound, so only `>` rejects them.
+        for overlong in [
+            &[0xC1, 0xBF][..],
+            &[0xE0, 0x9F, 0xBF],
+            &[0xF0, 0x8F, 0xBF, 0xBF],
+        ] {
+            let lead = u32::from(overlong[0]);
+            assert_eq!(
+                parse_as_utf8(overlong),
+                (1, NOT_UTF8 | lead),
+                "{overlong:?}"
+            );
+        }
+        // The smallest value each width may carry is accepted.
+        assert_eq!(parse_as_utf8(&[0xC2, 0x80]), (2, 0x80));
+        assert_eq!(parse_as_utf8(&[0xE0, 0xA0, 0x80]), (3, 0x800));
+        assert_eq!(parse_as_utf8(&[0xF0, 0x90, 0x80, 0x80]), (4, 0x0001_0000));
+    }
+
+    #[test]
+    fn an_ascii_word_is_exactly_eight_ascii_bytes_without_nul() {
+        assert!(is_ascii_word(*b"abcdefgh"));
+        assert!(is_ascii_word([
+            0x7F, 0x01, b' ', b'~', b'0', b'Z', 0x7F, 0x01
+        ]));
+        assert!(!is_ascii_word(*b"abc\0efgh"));
+        assert!(!is_ascii_word(*b"abcdefg\0"));
+        assert!(!is_ascii_word([
+            0x80, b'b', b'c', b'd', b'e', b'f', b'g', b'h'
+        ]));
+        assert!(!is_ascii_word([
+            b'a', b'b', b'c', b'd', b'e', b'f', b'g', 0xFF
+        ]));
+    }
+
+    #[test]
+    fn a_run_past_the_mask_is_read_through_the_mask() {
+        // The bytes at masked positions are text; the bytes past the mask,
+        // which a contiguous read would see instead, are not. The answer must
+        // come from the masked positions.
+        let mut ring = vec![b'a'; 16];
+        ring.extend_from_slice(&[0xFF; 16]);
+        assert!(is_mostly_utf8(&ring, 8, 15, 16));
+        // And the other way round: text past the mask must not count.
+        let mut ring = vec![0xFF; 16];
+        ring.extend_from_slice(&[b'a'; 16]);
+        assert!(!is_mostly_utf8(&ring, 8, 15, 16));
+    }
+
+    #[test]
+    fn an_empty_wrapping_run_is_not_text() {
+        // A start past the data sends even an empty run down the wrapping
+        // path, which must give the reference's `0 > 0` answer.
+        assert!(!is_mostly_utf8(&[], 4, 3, 0));
+        assert!(!reaches_wrapping(b"abcd", 0, 3, 0, utf8_bytes_needed(0)));
+    }
+
+    #[test]
     fn a_value_past_the_unicode_range_is_rejected() {
         // U+110000, one past the last code point.
         let (width, symbol) = parse_as_utf8(&[0xF4, 0x90, 0x80, 0x80]);

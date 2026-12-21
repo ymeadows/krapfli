@@ -124,3 +124,69 @@ fn basin_parse_drops_short_matches_and_decodes() {
         assert!(explicit.clone().all(|c| c.copy_len >= min_len));
     }
 }
+
+#[test]
+fn several_parses_counts_every_source_of_a_second_parse() {
+    let config = ParseConfig {
+        iterations: 1,
+        ..ParseConfig::from_effort(&Effort { level: 1, seed: 0 })
+    };
+    let once = Tier {
+        rounds: 1,
+        restarts: 0,
+        basins: &[],
+        ..tier::of(1)
+    };
+    assert!(!several_parses(&once, &config));
+    // Each source alone, at the smallest count that parses twice.
+    assert!(several_parses(&Tier { rounds: 2, ..once }, &config));
+    assert!(several_parses(
+        &Tier {
+            restarts: 1,
+            ..once
+        },
+        &config
+    ));
+    assert!(several_parses(
+        &Tier {
+            basins: &[8],
+            ..once
+        },
+        &config
+    ));
+    let twice = ParseConfig {
+        iterations: 2,
+        ..config
+    };
+    assert!(several_parses(&once, &twice));
+    // A tier without rounds parses no more than once.
+    assert!(!several_parses(&Tier { rounds: 0, ..once }, &config));
+}
+
+#[test]
+fn match_finder_is_exact_from_effort_100() {
+    let config = |level| match_config(&Effort { level, seed: 0 });
+    assert_eq!(config(1), Config::practical());
+    assert_eq!(config(99), Config::practical());
+    assert_eq!(config(100), Config::exact());
+    assert_eq!(config(1000), Config::exact());
+}
+
+#[test]
+fn restart_seeds_mix_seed_position_and_index() {
+    let effort = Effort {
+        level: 1000,
+        seed: 0x0123_4567_89ab_cdef,
+    };
+    let config = ParseConfig::from_effort(&effort);
+    let start = 0x0003_0005_usize;
+    let seeds: Vec<u64> = restarts(&effort, &tier::of(effort.level), &config, start)
+        .iter()
+        .map(|c| c.perturb.unwrap().0)
+        .collect();
+    let position = 0x0003_0005_u64.rotate_left(17);
+    let expected: Vec<u64> = (1..=4u64)
+        .map(|k| effort.seed ^ position ^ k.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+        .collect();
+    assert_eq!(seeds, expected);
+}

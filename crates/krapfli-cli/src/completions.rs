@@ -156,4 +156,13 @@ mod tests {
         assert!(script(Shell::Fish).contains("-l completions -x -a 'bash zsh fish'"));
         assert!(script(Shell::Zsh).starts_with("#compdef krapfli\n"));
     }
+
+    #[test]
+    fn zsh_descriptions_escape_quotes_brackets_and_colons() {
+        assert_eq!(zsh_text("plain words"), "plain words");
+        assert_eq!(zsh_text("it's [a]: b"), "it'\\''s \\[a\\]\\: b");
+        // Descriptions in the option table contain colons.
+        let zsh = script(Shell::Zsh);
+        assert!(zsh.contains("(default\\: see below)"), "{zsh}");
+    }
 }

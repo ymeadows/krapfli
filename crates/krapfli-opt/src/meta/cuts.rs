@@ -126,6 +126,41 @@ mod tests {
     }
 
     #[test]
+    fn cuts_count_only_the_symbols_before_each_command() {
+        let mut mb = block();
+        // Every other command reuses the last distance (no distance symbol).
+        for (i, cmd) in mb.commands.iter_mut().enumerate() {
+            if i % 2 == 1 {
+                cmd.dist_symbol = DistSymbol::Implicit;
+            }
+        }
+        // Literal block ends after literal 8 (command 4 starts there) and
+        // after literal 19 (inside the last command: no cut). The distance
+        // block ends after 3 symbols, those of commands 0, 2, and 4.
+        mb.literal_split.lengths = vec![8, 11, 1];
+        mb.literal_split.types = vec![0, 1, 0];
+        mb.distance_split.lengths = vec![3, 2];
+        mb.command_split.lengths = vec![10];
+        mb.command_split.types = vec![0];
+        assert_eq!(boundary_cuts(&mb, 10), vec![4, 5]);
+    }
+
+    #[test]
+    fn only_copies_with_a_distance_symbol_read_one() {
+        let cmd = |copy_len, dist_symbol| Command {
+            insert_len: 1,
+            copy_len,
+            distance: 1,
+            dist_symbol,
+        };
+        assert!(reads_distance(&cmd(3, DistSymbol::Explicit)));
+        assert!(reads_distance(&cmd(3, DistSymbol::Cache(0))));
+        assert!(!reads_distance(&cmd(3, DistSymbol::Implicit)));
+        assert!(!reads_distance(&cmd(0, DistSymbol::Implicit)));
+        assert!(!reads_distance(&cmd(0, DistSymbol::Explicit)));
+    }
+
+    #[test]
     fn thinning_spreads_evenly() {
         let all: Vec<usize> = (1..=100).collect();
         assert_eq!(thin(&all, 4), vec![13, 38, 63, 88]);

@@ -252,3 +252,33 @@ fn unused_symbols_keep_a_zero_bit_pattern() {
     assert_eq!(bits[1], 0);
     assert_eq!(bits[3], 1);
 }
+
+#[test]
+fn the_sentinel_is_the_references_empty_node() {
+    // `InitHuffmanTree(&sentinel, BROTLI_UINT32_MAX, -1, -1)`.
+    let sentinel = HuffmanNode::default();
+    assert_eq!(sentinel.total_count, u32::MAX);
+    assert_eq!(sentinel.index_left, -1);
+    assert_eq!(sentinel.index_right_or_value, -1);
+}
+
+#[test]
+fn more_used_symbols_than_an_alphabet_still_get_canonical_codes() {
+    // 1024 symbols of depth ten fill the code exactly, so symbol `i` gets
+    // code `i`, stored bit-reversed. Past 704 used symbols the conversion
+    // falls back to walking every depth.
+    let depth = vec![10u8; 1024];
+    let mut bits = vec![0u16; 1024];
+    convert_bit_depths_to_symbols(&depth, 1024, &mut bits);
+    for (i, &code) in bits.iter().enumerate() {
+        let i = u16::try_from(i).unwrap();
+        assert_eq!(code, i.reverse_bits() >> 6, "symbol {i}");
+    }
+    // An unused symbol among them is skipped and keeps its pattern.
+    let mut depth = vec![10u8; 1024];
+    depth[3] = 0;
+    let mut bits = vec![0xFFFFu16; 1024];
+    convert_bit_depths_to_symbols(&depth, 1024, &mut bits);
+    assert_eq!(bits[3], 0xFFFF);
+    assert_eq!(bits[4], 3u16.reverse_bits() >> 6);
+}

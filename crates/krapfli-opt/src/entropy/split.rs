@@ -274,4 +274,52 @@ mod tests {
         assert_eq!(from_split(&s, 5), t);
         assert_eq!(runs(&[]), vec![]);
     }
+
+    #[test]
+    fn first_min_takes_the_first_of_equal_minima() {
+        assert_eq!(first_min(&[]), (0, f64::INFINITY));
+        assert_eq!(first_min(&[f64::INFINITY; 5]), (0, f64::INFINITY));
+        // Ties within a lane, across lanes, between the lanes and the tail,
+        // and within the tail.
+        assert_eq!(
+            first_min(&[1.0, 5.0, 5.0, 5.0, 1.0, 5.0, 5.0, 5.0]),
+            (0, 1.0)
+        );
+        assert_eq!(first_min(&[5.0, 1.0, 1.0, 5.0]), (1, 1.0));
+        assert_eq!(first_min(&[1.0, 1.0, 5.0, 5.0]), (0, 1.0));
+        assert_eq!(first_min(&[1.0, 5.0, 5.0, 5.0, 1.0]), (0, 1.0));
+        assert_eq!(first_min(&[5.0, 5.0, 5.0, 5.0, 2.0, 2.0]), (4, 2.0));
+        assert_eq!(first_min(&[5.0, 5.0, 3.0, 5.0, 2.0, 1.0, 1.0]), (5, 1.0));
+    }
+
+    #[test]
+    fn dp_rejects_empty_and_oversized_type_counts() {
+        let fill = |_: usize, row: &mut [f64]| row.fill(1.0);
+        assert_eq!(viterbi(3, 0, 1.0, fill).unwrap(), None);
+        assert_eq!(viterbi(0, 3, 1.0, fill).unwrap(), None);
+        assert_eq!(viterbi(3, 257, 1.0, fill).unwrap(), None);
+        assert_eq!(viterbi(3, 256, 1.0, fill).unwrap(), Some(vec![0; 3]));
+    }
+
+    #[test]
+    fn dp_continues_a_type_on_a_tie_with_switching() {
+        // Symbol 1 costs as much in type 1 continued from symbol 0 as when
+        // switching from the cheaper type 0: the type is kept (one block).
+        let fill = |i: usize, row: &mut [f64]| {
+            row.fill(10.0);
+            // Symbol 0: type 0 costs 0, type 1 costs 1. Symbol 1: type 1 costs 0.
+            let cheap: &[(usize, f64)] = if i == 0 {
+                &[(0, 0.0), (1, 1.0)]
+            } else {
+                &[(1, 0.0)]
+            };
+            for &(t, c) in cheap {
+                row[t] = c;
+            }
+        };
+        for num_types in [3, 16, 70] {
+            let out = viterbi(2, num_types, 1.0, fill).unwrap().unwrap();
+            assert_eq!(out, vec![1, 1], "{num_types} types");
+        }
+    }
 }

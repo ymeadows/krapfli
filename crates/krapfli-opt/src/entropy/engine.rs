@@ -481,4 +481,44 @@ mod tests {
         assert_eq!(l.num_types, 1);
         assert_eq!(l.map, vec![0]);
     }
+
+    #[test]
+    fn same_start_ignores_only_the_switch_cost() {
+        let a = Config {
+            rounds: 3,
+            refine_iters: 4,
+            move_passes: 2,
+            switch: 14.0,
+            map_aware: true,
+            passes: Passes::all(),
+            batch: 64,
+            global: 512,
+        };
+        assert!(same_start(&a, &a));
+        assert!(same_start(&a, &Config { switch: 3.0, ..a }));
+        let differ = [
+            Config { rounds: 2, ..a },
+            Config {
+                refine_iters: 5,
+                ..a
+            },
+            Config {
+                move_passes: 1,
+                ..a
+            },
+            Config {
+                map_aware: false,
+                ..a
+            },
+            Config {
+                passes: Passes::none(),
+                ..a
+            },
+            Config { batch: 32, ..a },
+            Config { global: 256, ..a },
+        ];
+        for b in &differ {
+            assert!(!same_start(&a, b), "{b:?}");
+        }
+    }
 }

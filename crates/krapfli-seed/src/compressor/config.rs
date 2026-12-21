@@ -421,6 +421,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_block_size_outside_sixteen_to_twenty_four_is_refused() {
+        for value in [0u8, 15, 25, 255] {
+            assert_eq!(
+                BlockBits::try_from(value),
+                Err(ConfigError::BlockBits { requested: value })
+            );
+        }
+        for value in [16u8, 24] {
+            assert!(BlockBits::try_from(value).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_size_overflow_explains_itself() {
+        assert_eq!(
+            alloc::string::ToString::to_string(&SizeOverflow),
+            "the compressed-size bound overflows the address space"
+        );
+    }
+
+    #[test]
     fn every_quality_the_format_defines_round_trips() {
         for value in 0u8..=11 {
             let quality = Quality::try_from(value).expect("a legal quality");

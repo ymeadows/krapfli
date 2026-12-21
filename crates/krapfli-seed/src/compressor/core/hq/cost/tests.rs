@@ -304,3 +304,48 @@ fn reserving_grows_the_model_without_changing_its_prices() {
 
     assert_eq!(small.literal_costs(0, 8192), large.literal_costs(0, 8192));
 }
+
+#[test]
+fn reserving_a_wider_distance_alphabet_grows_its_prices() {
+    let mut model = ZopfliCostModel::new(16);
+    model.reserve(64, alphabet());
+    assert_eq!(model.cost_dist.len(), alphabet());
+    // A narrower one keeps the storage.
+    model.reserve(64, 16);
+    assert_eq!(model.cost_dist.len(), alphabet());
+}
+
+#[test]
+fn blocks_from_the_cache_threshold_up_serve_length_prices_from_the_cache() {
+    let data: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8).collect();
+    for length in [COMMAND_PRICE_CACHE_MIN_BYTES, 4096] {
+        let mut model = ZopfliCostModel::new(alphabet());
+        model.reserve(length, alphabet());
+        model.set_from_literal_costs(0, &data, usize::MAX, length);
+        // One row of 64 prices per insert code the block can reach.
+        let rows = usize::from(insert_length_code(length)) + 1;
+        assert_eq!(model.cost_cmd.len(), NUM_COMMAND_SYMBOLS + rows * 64);
+        for insert in [0, insert_length_code(length)] {
+            for use_last in [false, true] {
+                let mut scratch = [INFINITY; 32];
+                let scratch_ptr: *const [f32; 32] = &raw const scratch;
+                let prices = model.command_costs(insert, use_last, &mut scratch);
+                assert!(
+                    !core::ptr::eq(prices, scratch_ptr),
+                    "length {length}, insert {insert}: priced in scratch"
+                );
+            }
+        }
+    }
+    // Below the threshold the scratch is used.
+    let mut model = ZopfliCostModel::new(alphabet());
+    model.reserve(64, alphabet());
+    model.set_from_literal_costs(0, &data, usize::MAX, COMMAND_PRICE_CACHE_MIN_BYTES - 1);
+    assert_eq!(model.cost_cmd.len(), NUM_COMMAND_SYMBOLS);
+    let mut scratch = [INFINITY; 32];
+    let scratch_ptr: *const [f32; 32] = &raw const scratch;
+    assert!(core::ptr::eq(
+        model.command_costs(0, false, &mut scratch),
+        scratch_ptr
+    ));
+}

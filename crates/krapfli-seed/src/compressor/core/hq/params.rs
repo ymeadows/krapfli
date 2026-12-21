@@ -245,6 +245,16 @@ mod tests {
     use crate::compressor::DistanceCodes;
 
     #[test]
+    fn too_many_postfix_bits_fall_back_to_the_plain_alphabet() {
+        // Sixteen direct codes are a valid multiple of 1 << 4, so only the
+        // postfix limit rules this layout out.
+        let params = choose_distance_params(CompressMode::Generic, DistanceCodes::from_raw(4, 16));
+        assert_eq!((params.postfix_bits, params.num_direct), (0, 0));
+        let params = choose_distance_params(CompressMode::Generic, DistanceCodes::from_raw(2, 16));
+        assert_eq!((params.postfix_bits, params.num_direct), (2, 16));
+    }
+
+    #[test]
     fn quality_routing_accepts_only_the_high_quality_range() {
         assert_eq!(
             HqQuality::try_from(QualityLevel::Q10).ok(),
