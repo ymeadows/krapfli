@@ -280,8 +280,8 @@ and `docs/QUALITY_BASELINE.md`.
   better trade for most uses.
 - Mutation testing is complete for three crates, with scores in `docs/QUALITY_BASELINE.md` section 3. There is no complete run for `krapfli-opt`.
 - The lint work on `krapfli-seed` cost about 2% of CPU on English text at quality 11 (none
-  measurable on random or binary input); see its `PROVENANCE.md`. Its fuzz target and mutation
-  testing were not rerun after that work.
+  measurable on random or binary input); see its `PROVENANCE.md`. Its fuzz target was rerun
+  after that work with no findings; its mutation testing is in progress and has no score yet.
 - The seed bytes equal the C encoder built with strict floating point (`-ffp-contract=off`,
   which is also what x86-64 builds do). A C build that contracts multiply-adds (the clang and
   GCC default on arm64) rounds some cost estimates differently and, on rare inputs, produces

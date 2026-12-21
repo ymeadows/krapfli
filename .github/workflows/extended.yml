@@ -8,7 +8,7 @@
 #   miri       up to 3 hours
 #   fuzz       7 targets in parallel, fuzz_seconds each (default 10 minutes)
 #   proptest   workspace tests in release mode with PROPTEST_CASES=10000
-#   mutants    krapfli-opt in 8 shards, krapfli-seed in 2, the other crates in 4 shards (each
+#   mutants    krapfli-opt in 8 shards, krapfli-seed in 30 (mutants_seed), the other crates in 4 shards (each
 #              shard has a 6 hour limit; hosted runners stop a job at 6 hours)
 #   anneal     about 1 hour (Lean proofs through Anneal, x86-64 Linux only)
 #
@@ -46,7 +46,11 @@ on:
         type: boolean
         default: false
       mutants:
-        description: Mutation testing (most expensive)
+        description: Mutation testing of every crate except krapfli-seed (expensive)
+        type: boolean
+        default: false
+      mutants_seed:
+        description: Mutation testing of krapfli-seed (30 shards, most expensive)
         type: boolean
         default: false
       anneal:
@@ -264,14 +268,6 @@ jobs:
           - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 1, count: 4 }
           - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 2, count: 4 }
           - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 3, count: 4 }
-          # krapfli-seed (adopted encoder, about 19,000 lines): not yet measured; its output is
-          # pinned by the differential tests against the C encoder.
-          - { name: seed, args: "--package krapfli-seed", shard: 0, count: 6 }
-          - { name: seed, args: "--package krapfli-seed", shard: 1, count: 6 }
-          - { name: seed, args: "--package krapfli-seed", shard: 2, count: 6 }
-          - { name: seed, args: "--package krapfli-seed", shard: 3, count: 6 }
-          - { name: seed, args: "--package krapfli-seed", shard: 4, count: 6 }
-          - { name: seed, args: "--package krapfli-seed", shard: 5, count: 6 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -308,10 +304,57 @@ jobs:
           name: mutants-shard-${{ matrix.name }}-${{ matrix.shard }}
           path: mutants-${{ matrix.name }}-${{ matrix.shard }}/mutants.out/outcomes.json
 
+  # krapfli-seed (adopted encoder, 2,854 mutants) has its own switch because its tests take over a
+  # minute per mutant: 30 shards keep each one inside the 6 hour limit of a hosted job.
+  mutants-seed:
+    name: mutation testing (seed, shard ${{ matrix.shard }}/30)
+    if: inputs.mutants_seed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$PINNED_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$PINNED_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mutants
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: cargo-mutants
+      - run: scripts/fetch_upstream.sh
+      - name: cargo mutants (shard)
+        # cargo-mutants exits 2 when mutants are missed; the threshold job decides pass or fail.
+        # --all-features comes from .cargo/mutants.toml; passing it here too makes cargo reject it.
+        # MUTANT_ARGS is a fixed value from the matrix above, so word splitting is intended.
+        env:
+          MUTANT_ARGS: --package krapfli-seed
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: "30"
+          SHARD_NAME: seed
+        run: |
+          # shellcheck disable=SC2086
+          cargo mutants $MUTANT_ARGS --no-shuffle \
+            --shard "$SHARD/$SHARD_COUNT" \
+            --output "mutants-$SHARD_NAME-$SHARD" --timeout-multiplier 3 || test $? -eq 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-shard-seed-${{ matrix.shard }}
+          path: mutants-seed-${{ matrix.shard }}/mutants.out/outcomes.json
+
   mutants-threshold:
     name: mutation score thresholds
-    needs: mutants
-    if: always() && needs.mutants.result != 'skipped'
+    needs: [mutants, mutants-seed]
+    if: always() && (needs.mutants.result != 'skipped' || needs.mutants-seed.result != 'skipped')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
