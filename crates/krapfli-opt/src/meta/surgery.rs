@@ -208,17 +208,19 @@ pub fn head_len(mb: &CompressedMetaBlock, at: usize, env: &MetaBlockEnv<'_>) -> 
         .checked_shl(u32::from(env.window_bits.min(24)))
         .map_or(0, |w| w.saturating_sub(16));
     let mut pos = env.start;
-    let mut last = 0usize;
+    let mut produced = false;
     for cmd in mb.commands.get(..at)? {
         pos = pos.checked_add(usize::try_from(cmd.insert_len).ok()?)?;
-        last = if cmd.copy_len == 0 {
-            usize::from(cmd.insert_len > 0)
+        if cmd.copy_len == 0 {
+            // Insert-only: the insert is already counted and there is no copy to add.
+            produced = cmd.insert_len > 0;
         } else {
-            copy_output(cmd, pos, window)?
-        };
-        pos = pos.checked_add(last)?;
+            let copied = copy_output(cmd, pos, window)?;
+            pos = pos.checked_add(copied)?;
+            produced = copied > 0;
+        }
     }
-    (last > 0).then(|| pos.saturating_sub(env.start))
+    produced.then(|| pos.saturating_sub(env.start))
 }
 
 /// Splits `mb` (which starts at `env.start`) before command `at`
@@ -344,5 +346,64 @@ mod tests {
         let (l, r, len) = split(&two, 1, &env).unwrap();
         assert_eq!((l.commands.len(), r.commands.len(), len), (1, 1, 6));
         assert_eq!(r.distance_split.types.len(), 0);
+    }
+
+    #[test]
+    fn merged_distance_params_encode_every_explicit_distance() {
+        // 2^27 needs more than 24 extra bits with fewer than 2 postfix bits.
+        let far = 1 << 27;
+        let wide = DistanceParams::new(3, 0).unwrap();
+        let near = DistanceParams::new(1, 0).unwrap();
+        let explicit = block(vec![cmd(2, 4, far, DistSymbol::Explicit)], 2);
+        let short = block(vec![cmd(2, 4, far, DistSymbol::Cache(0))], 2);
+        let small = block(vec![cmd(2, 4, 5, DistSymbol::Explicit)], 2);
+        let tail = block(vec![cmd(2, 0, far, DistSymbol::Explicit)], 2);
+        let default = DistanceParams::default();
+        assert!(!encodes_all(default, &[&small, &explicit]));
+        assert!(encodes_all(wide, &[&small, &explicit]));
+        assert!(!encodes_all(near, &[&explicit]));
+        // Short codes and insert-only commands code no explicit distance.
+        assert!(encodes_all(default, &[&short, &tail]));
+        // The first of `a`'s, `b`'s, and the default parameters that fit.
+        let with = |mut mb: CompressedMetaBlock, p| {
+            mb.distance_params = p;
+            mb
+        };
+        let a = with(small.clone(), near);
+        assert_eq!(unified_params(&a, &small), Some(near));
+        assert_eq!(
+            unified_params(&small, &with(explicit.clone(), wide)),
+            Some(wide)
+        );
+        assert_eq!(unified_params(&a, &explicit), None);
+    }
+
+    #[test]
+    fn head_len_counts_a_final_insert_only_command_once() {
+        let env = MetaBlockEnv {
+            data: &[],
+            start: 0,
+            window_bits: 16,
+        };
+        let mb = block(
+            vec![
+                cmd(2, 4, 2, DistSymbol::Explicit),
+                cmd(3, 0, 0, DistSymbol::Cache(0)),
+            ],
+            5,
+        );
+        assert_eq!(head_len(&mb, 1, &env), Some(6));
+        // 2 + 4 + 3 bytes: the insert of the last command is counted once.
+        assert_eq!(head_len(&mb, 2, &env), Some(9));
+        // A last command that produces nothing is refused.
+        let empty_tail = block(
+            vec![
+                cmd(2, 4, 2, DistSymbol::Explicit),
+                cmd(0, 0, 0, DistSymbol::Cache(0)),
+            ],
+            2,
+        );
+        assert_eq!(head_len(&empty_tail, 2, &env), None);
+        assert_eq!(head_len(&mb, 3, &env), None);
     }
 }
