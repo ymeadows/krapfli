@@ -12,6 +12,8 @@
 //! machine can reach a decision that shows up in the output.
 
 mod compressibility;
+#[cfg(test)]
+mod tests;
 
 use alloc::vec::Vec;
 

@@ -5,6 +5,8 @@ use super::context_map::*;
 use super::*;
 use crate::shared::ringbuffer::Window;
 
+mod context_map;
+
 #[test]
 fn block_length_codes_cover_their_ranges() {
     for &(offset, nbits) in &PREFIX_CODE_RANGES {

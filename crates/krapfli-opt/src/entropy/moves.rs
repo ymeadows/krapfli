@@ -238,4 +238,49 @@ mod tests {
         local_search(&u, &mut assign, 5).unwrap();
         assert_eq!(assign[0], assign[2]);
     }
+
+    #[test]
+    fn cost_scales_the_entropy_and_adds_the_header() {
+        assert_eq!(cost_of(0, 0.0, 9.0), 0.0);
+        // 8 * log2(8) = 24 bits of entropy, scaled by 1.003.
+        assert!((cost_of(8, 0.0, 2.0) - (2.0 + 24.0 * 1.003)).abs() < 1e-9);
+        assert!((cost_of(8, 8.0, 0.5) - (0.5 + 16.0 * 1.003)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn small_trees_reprice_their_header_by_symbol_count() {
+        let width = f64::from(alphabet_bits(8));
+        let tree = Tree::new(vec![10, 0, 0, 0, 0, 0, 0, 0]);
+        // A new symbol: 2 used symbols, no extra bit.
+        let two = tree.cost_with(&[3], &[5], true);
+        let slog = xlog(10) + xlog(5);
+        assert!((two - cost_of(15, slog, 4.0 + 2.0 * width)).abs() < 1e-9);
+        // The fourth used symbol costs one more bit.
+        let tree = Tree::new(vec![10, 4, 2, 0, 0, 0, 0, 0]);
+        let four = tree.cost_with(&[3], &[5], true);
+        let slog = xlog(10) + xlog(4) + xlog(2) + xlog(5);
+        assert!((four - cost_of(21, slog, 4.0 + 4.0 * width + 1.0)).abs() < 1e-9);
+        // Removing a symbol of three leaves two.
+        let used_three = Tree::new(vec![10, 4, 2, 0, 0, 0, 0, 0]);
+        let fewer = used_three.cost_with(&[2], &[2], false);
+        let slog = xlog(10) + xlog(4);
+        assert!((fewer - cost_of(14, slog, 4.0 + 2.0 * width)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_tie_between_target_trees_goes_to_the_first() {
+        // Unit 0 leaves the tree of unit 3 for one of two equal trees.
+        let u = Units {
+            counts: vec![
+                0, 0, 3, 0, 0, //
+                1000, 10, 5, 0, 0, //
+                1000, 10, 5, 0, 0, //
+                0, 0, 0, 500, 500,
+            ],
+            alphabet: 5,
+        };
+        let mut assign = vec![0, 1, 2, 0];
+        local_search(&u, &mut assign, 1).unwrap();
+        assert_eq!(assign, vec![0, 1, 1, 2]);
+    }
 }

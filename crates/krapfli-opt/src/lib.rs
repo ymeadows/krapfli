@@ -16,6 +16,9 @@ mod pipeline;
 mod tier;
 mod types;
 
+#[cfg(test)]
+mod golden_tests;
+
 pub use budget::{MEMORY_SLACK, memory_need};
 pub use pipeline::{optimize_stream, optimize_stream_with_options, tier_chain};
 pub use types::{Effort, Error, Optimized, Options, Outcome};

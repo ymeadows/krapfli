@@ -176,3 +176,20 @@ pub(super) fn dictionary_refs(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_exhausted_split_keeps_its_last_type() {
+        let split = BlockSplit {
+            num_types: 3,
+            types: Vec::from([1, 2]),
+            lengths: Vec::from([1, 2]),
+        };
+        let mut cursor = SplitCursor::new(&split);
+        let types: Vec<u8> = (0..5).map(|_| cursor.next_type()).collect();
+        assert_eq!(types, [1, 2, 2, 2, 2]);
+    }
+}

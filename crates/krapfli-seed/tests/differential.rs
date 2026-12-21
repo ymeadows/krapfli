@@ -220,3 +220,65 @@ proptest! {
         prop_assert!(result.is_ok(), "{}", result.unwrap_err());
     }
 }
+
+/// Small crafted inputs that sit on encoder thresholds, each pinned against
+/// the C encoder.
+#[test]
+fn threshold_inputs_match() {
+    let cases: Vec<(&str, Vec<u8>, Config)> = vec![
+        // Six equal bytes compress to exactly 4 bytes more than the input:
+        // the compressed meta-block is kept, not stored.
+        ("run of 6", vec![b'a'; 6], Config::q11(22)),
+        (
+            "run of 6, q10",
+            vec![b'a'; 6],
+            Config {
+                quality: 10,
+                ..Config::q11(22)
+            },
+        ),
+        // A final block of 4 bytes whose only match lies 124 bytes back,
+        // across the block boundary: it is found only through the positions
+        // stitched to the previous block.
+        (
+            "stitched tail",
+            stitched_tail(),
+            Config {
+                lgblock: 16,
+                ..Config::q11(22)
+            },
+        ),
+        // A literal split whose block assignment changes at the end of the
+        // 2000-symbol prologue of the switch cost.
+        (
+            "mapsdatazrh",
+            std::fs::read(
+                common::workspace_root().join("tests/conformance/google-brotli/mapsdatazrh"),
+            )
+            .unwrap(),
+            Config {
+                quality: 10,
+                mode: krapfli_seed::Mode::Text,
+                lgblock: 18,
+                ..Config::q11(24)
+            },
+        ),
+    ];
+    let failures = run_parallel(&cases, common::threads(), |(name, data, config)| {
+        compare(data, *config)
+            .map(drop)
+            .map_err(|e| format!("{name}: {e}"))
+    });
+    report("threshold inputs", cases.len(), &failures);
+}
+
+/// One 64 KiB block of 6-bit noise, then 4 bytes copied from 124 bytes back.
+fn stitched_tail() -> Vec<u8> {
+    let mut data: Vec<u8> = common::random_bytes(1 << 16, 129)
+        .into_iter()
+        .map(|b| b % 64)
+        .collect();
+    let from = data.len() - 124;
+    data.extend_from_within(from..from + 4);
+    data
+}

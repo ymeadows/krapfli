@@ -108,4 +108,13 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_length_is_reused_only_under_the_same_limit() {
+        let data = b"abcabcabcabcabcabcx";
+        let mut t = RunTable::default();
+        assert_eq!(t.len(data, 3, 3, 100), 15);
+        assert_eq!(t.len(data, 3, 3, 4), 4);
+        assert_eq!(t.len(data, 3, 3, 100), 15);
+    }
 }

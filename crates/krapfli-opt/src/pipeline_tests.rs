@@ -190,3 +190,146 @@ fn restart_seeds_mix_seed_position_and_index() {
         .collect();
     assert_eq!(seeds, expected);
 }
+
+#[test]
+fn level_zero_returns_the_input() {
+    let data = crate::golden_tests::sample(7, 3000);
+    let stream = reference(&data, 1);
+    let options = Options {
+        single_tier: true,
+        ..Options::default()
+    };
+    let zero =
+        optimize_stream_with_options(&stream, &data, &Effort { level: 0, seed: 0 }, &options)
+            .unwrap();
+    assert_eq!(zero.stream, stream);
+    let one = optimize_stream_with_options(&stream, &data, &Effort { level: 1, seed: 0 }, &options)
+        .unwrap();
+    assert!(bytes(&one.stream).unwrap() < bytes(&stream).unwrap());
+}
+
+fn reference_window(data: &[u8], lgwin: u8) -> Stream {
+    let params = krapfli_cref::Params::new(1, lgwin).unwrap();
+    let bytes = krapfli_cref::compress(data, &params).unwrap();
+    krapfli::parse(&bytes, &Limits::unlimited()).unwrap()
+}
+
+#[test]
+fn only_inputs_that_fit_a_16_bit_window_get_its_header() {
+    let lines = |n: usize| -> Vec<u8> {
+        (0..n)
+            .flat_map(|i| format!("line {:07}\n", i * 7 % 10_000_000).into_bytes())
+            .collect()
+    };
+    let effort = Effort { level: 1, seed: 0 };
+    // Without the structure stage (level 1), a small input gets the 16-bit
+    // window header...
+    let small = lines(420);
+    assert!(small.len() > 4096);
+    let stream = reference_window(&small, 17);
+    assert_eq!(
+        optimize_stream(&stream, &small, &effort)
+            .unwrap()
+            .window_bits,
+        16
+    );
+    // ...and a larger one does not, even when all its distances are short
+    // and the header would save a byte.
+    let large = lines(5109);
+    assert!(large.len() > SMALL_WINDOW_INPUT + 16);
+    let stream = reference_window(&large, 17);
+    let out = optimize_stream(&stream, &large, &effort).unwrap();
+    assert_eq!(out.window_bits, 18);
+    let lowered = crate::meta::lower_window(&out, &large).unwrap();
+    assert!(bytes(&lowered).unwrap() < bytes(&out).unwrap());
+    // One byte over the bound, too.
+    let mut just_over = lines(5100);
+    just_over.truncate(SMALL_WINDOW_INPUT.saturating_add(1));
+    let just_over = just_over.as_slice();
+    let stream = reference_window(just_over, 17);
+    let out = optimize_stream(&stream, just_over, &effort).unwrap();
+    assert_eq!(out.window_bits, 18);
+    let lowered = crate::meta::lower_window(&out, just_over).unwrap();
+    assert!(bytes(&lowered).unwrap() < bytes(&out).unwrap());
+}
+
+#[test]
+fn the_block_plan_caps_the_label_memory() {
+    let effort = Effort { level: 10, seed: 0 };
+    let plan = |label_memory| BlockPlan {
+        table: None,
+        label_memory,
+    };
+    let config = parse_config(&effort, &tier::of(10), &plan(1000));
+    assert_eq!(config.label_memory, 1000);
+    let free = parse_config(&effort, &tier::of(10), &plan(usize::MAX));
+    assert_eq!(
+        free.label_memory,
+        ParseConfig::from_effort(&effort).label_memory
+    );
+}
+
+/// The first meta-block of a quality 5 stream of a sample, with a match
+/// table, refined at level 1 settings with `rounds` rounds under `budget`:
+/// the exact bits of the best round and of the result, and the result.
+fn refined(rounds: u32, budget: &Budget) -> (u64, u64, CompressedMetaBlock) {
+    let data = crate::golden_tests::sample(8, 6000);
+    let stream = reference(&data, 5);
+    let mut mb = stream
+        .meta_blocks
+        .iter()
+        .find_map(|b| match b {
+            MetaBlock::Compressed(mb) => Some((**mb).clone()),
+            MetaBlock::Uncompressed(_) => None,
+        })
+        .unwrap();
+    let env = MetaBlockEnv {
+        data: &data,
+        start: 0,
+        window_bits: stream.window_bits,
+    };
+    let effort = Effort { level: 1, seed: 0 };
+    let len = meta_block_len(&mb, &env).unwrap();
+    let table = build_match_table(&env, len, match_config(&effort)).unwrap();
+    let inputs = SourcedInputs {
+        start_cache: krapfli::distance::DistanceCache::default().0,
+        matches: MatchSource::Table(&table),
+        dict: None,
+    };
+    let config = ParseConfig::from_effort(&effort);
+    let step = Step {
+        tier: Tier {
+            rounds,
+            ..tier::of(1)
+        },
+        entropy: effort,
+        budget,
+    };
+    let bits = exact_bits(&mb, &env).unwrap();
+    let (best, current) = refine(&mut mb, &env, &step, (&config, &inputs), bits).unwrap();
+    assert!(best < bits, "the first round gains");
+    (best, current, mb)
+}
+
+#[test]
+fn refinement_rounds_continue_while_they_gain() {
+    let free = Budget::unlimited();
+    let (one, _, _) = refined(1, &free);
+    let (three, current, _) = refined(3, &free);
+    assert!(three < one, "{three} {one}");
+    assert!(current >= three);
+}
+
+#[test]
+fn an_expired_budget_still_runs_the_first_round() {
+    let flag = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let stopped = Budget::new(&Options {
+        cancel: Some(flag),
+        ..Options::default()
+    });
+    assert!(stopped.expired());
+    let free = Budget::unlimited();
+    let (one, _, one_mb) = refined(1, &free);
+    let (late, _, late_mb) = refined(3, &stopped);
+    assert_eq!((late, late_mb), (one, one_mb));
+}

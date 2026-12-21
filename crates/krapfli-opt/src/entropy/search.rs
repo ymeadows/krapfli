@@ -158,3 +158,91 @@ pub(super) fn rank_distance_params(
     checked::sort_by_total(&mut scored, |a, b| a.0.total_cmp(&b.0));
     Ok(scored.into_iter().map(|(_, p)| p).collect())
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+    use crate::entropy::plan::Passes;
+    use crate::types::Effort;
+    use krapfli::ir::MetaBlock;
+    use krapfli::{Limits, MetaBlockEnv};
+
+    /// A digest of every field of the layouts.
+    fn digest(layouts: &[Layout]) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut eat = |b: u64| h = (h ^ b).wrapping_mul(0x0100_0000_01b3);
+        for l in layouts {
+            eat(u64::try_from(l.num_types).unwrap());
+            for &v in l.types.iter().chain(&l.modes).chain(&l.map) {
+                eat(u64::from(v));
+            }
+        }
+        h
+    }
+
+    /// The candidates of category `kind` of the first meta-block of a
+    /// quality 9 stream of a sample, at `level`.
+    fn candidates_of(kind: Kind, level: u32) -> Vec<Layout> {
+        let data = crate::golden_tests::sample(1, 6000);
+        let params = krapfli_cref::Params::new(9, 18).unwrap();
+        let bytes = krapfli_cref::compress(&data, &params).unwrap();
+        let stream = krapfli::parse(&bytes, &Limits::unlimited()).unwrap();
+        let mb = stream
+            .meta_blocks
+            .iter()
+            .find_map(|b| match b {
+                MetaBlock::Compressed(mb) => Some(&**mb),
+                MetaBlock::Uncompressed(_) => None,
+            })
+            .unwrap();
+        let env = MetaBlockEnv {
+            data: &data,
+            start: 0,
+            window_bits: stream.window_bits,
+        };
+        let streams = Streams::extract(mb, &env).unwrap();
+        let (dist, _) = streams.distance_symbols(mb.distance_params).unwrap();
+        let alphabet = usize::try_from(mb.distance_params.alphabet_size()).unwrap();
+        let src = category::source(kind, &streams, &dist, alphabet);
+        let incoming = category::layout_of(kind, mb, src.symbols.len()).unwrap();
+        let plan = Plan::new(&Effort { level, seed: 0 }, Passes::all(), 1);
+        candidates(kind, &src, &incoming, &plan, &mut Rng::new(0)).unwrap()
+    }
+
+    #[test]
+    fn candidates_are_pinned() {
+        // Equal layouts with equal estimates are dropped.
+        let c = candidates_of(Kind::Literal, 5);
+        assert_eq!(c.len(), EXACT_CHECKS);
+        assert!(c[0] != c[1] && c[1] != c[2] && c[0] != c[2]);
+        assert_eq!(digest(&c), 1_173_828_671_937_050_992);
+        // Restarts start at level 50.
+        let c = candidates_of(Kind::Literal, 50);
+        assert_eq!(c.len(), EXACT_CHECKS);
+        assert_eq!(digest(&c), 2_173_835_459_068_705_449);
+        // Other categories, and the research level (more restarts).
+        let digests: Vec<u64> = [
+            (Kind::Command, 50),
+            (Kind::Distance, 50),
+            (Kind::Command, 500),
+            (Kind::Literal, 500),
+        ]
+        .iter()
+        .map(|&(kind, level)| digest(&candidates_of(kind, level)))
+        .collect();
+        assert_eq!(
+            digests,
+            [
+                11_283_168_428_922_785_106,
+                2_698_801_263_398_012_408,
+                11_283_168_428_922_785_106,
+                17_134_273_993_536_313_687
+            ]
+        );
+    }
+}

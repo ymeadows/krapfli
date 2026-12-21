@@ -200,3 +200,85 @@ fn more_than_one_batch_still_clusters() {
     assert!(out.len() <= 5, "clustering kept {} histograms", out.len());
     assert!(symbols.iter().all(|&symbol| (symbol as usize) < out.len()));
 }
+
+#[test]
+fn a_full_queue_keeps_only_a_new_best_pair() {
+    let mut out = vec![histogram(b"ab"), histogram(b"cd"), histogram(b"ef")];
+    let mut tmp = HistogramLiteral::default();
+    let mut sizes = vec![1u32; 3];
+    let first = HistogramPair {
+        idx1: 0,
+        idx2: 1,
+        cost_combo: 0.0,
+        cost_diff: -5.0,
+    };
+    let mut pairs = vec![first];
+    let mut queue = PairQueue {
+        out: &mut out,
+        tmp: &mut tmp,
+        cluster_size: &mut sizes,
+        pairs: &mut pairs,
+        data_size: NUM_LITERAL_SYMBOLS,
+        max_num_pairs: 1,
+    };
+    // A worse pair does not fit.
+    queue.push(HistogramPair {
+        idx2: 2,
+        cost_diff: -1.0,
+        ..first
+    });
+    assert_eq!(queue.pairs.len(), 1);
+    // A better one takes the front, and the old front has no room either.
+    queue.push(HistogramPair {
+        idx2: 2,
+        cost_diff: -9.0,
+        ..first
+    });
+    assert_eq!(queue.pairs.len(), 1);
+    assert_eq!(queue.pairs[0].cost_diff, -9.0);
+}
+
+#[test]
+fn a_merge_that_only_ties_the_best_queued_pair_is_not_queued() {
+    let mut a = histogram(b"aaaabbbcc");
+    let mut b = histogram(b"abcdddde");
+    a.bit_cost = 0.0;
+    b.bit_cost = 0.0;
+    let mut sum = HistogramLiteral::default();
+    sum.set_sum(&a, &b);
+    let combo = population_cost(&sum, NUM_LITERAL_SYMBOLS);
+    // Two clusters of one each: the merge saves 0.5 * 2 bits of map, and
+    // neither histogram has a cost of its own here.
+    assert_eq!(0.5 * cluster_cost_diff(1, 1), -1.0);
+    assert!(combo > 1.0);
+    for (front_diff, queued) in [(combo - 1.0, false), (combo - 0.5, true)] {
+        assert_eq!(
+            front_diff + 1.0 == combo,
+            !queued,
+            "the threshold must tie exactly"
+        );
+        let mut out = vec![a.clone(), b.clone()];
+        let mut tmp = HistogramLiteral::default();
+        let mut sizes = vec![1u32; 2];
+        let mut pairs = vec![HistogramPair {
+            idx1: 0,
+            idx2: 1,
+            cost_combo: 0.0,
+            cost_diff: front_diff,
+        }];
+        let mut queue = PairQueue {
+            out: &mut out,
+            tmp: &mut tmp,
+            cluster_size: &mut sizes,
+            pairs: &mut pairs,
+            data_size: NUM_LITERAL_SYMBOLS,
+            max_num_pairs: 64,
+        };
+        queue.compare_and_push(1, 0);
+        assert_eq!(
+            queue.pairs.len(),
+            1 + usize::from(queued),
+            "front {front_diff}"
+        );
+    }
+}

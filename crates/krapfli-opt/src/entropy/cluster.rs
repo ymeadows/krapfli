@@ -281,4 +281,63 @@ mod tests {
         };
         assert_eq!(merge_trees(&u, &mut b, forced).unwrap(), 1);
     }
+
+    /// One unit per entry of `kinds`, coding symbol `kinds[u]` 1000 times:
+    /// units of different kinds never pay to merge, units of one kind do.
+    fn single_symbol_units(kinds: &[usize], alphabet: usize) -> Units {
+        let mut counts = vec![0u32; kinds.len() * alphabet];
+        for (u, &k) in kinds.iter().enumerate() {
+            counts[u * alphabet + k] = 1000;
+        }
+        Units { counts, alphabet }
+    }
+
+    fn tree_count(assign: &[u8]) -> usize {
+        let mut seen = [false; 256];
+        for &a in assign {
+            seen[usize::from(a)] = true;
+        }
+        seen.iter().filter(|&&s| s).count()
+    }
+
+    const KEEP_ALL: MergeRule = MergeRule {
+        max_clusters: 256,
+        map_aware: false,
+    };
+
+    #[test]
+    fn batching_starts_above_256_clusters() {
+        // Exactly 256 clusters merge globally only (and nothing pays).
+        let kinds: Vec<usize> = (0..256).collect();
+        let a = from_scratch(&single_symbol_units(&kinds, 256), 64, 0, KEEP_ALL).unwrap();
+        assert_eq!(tree_count(&a), 256);
+    }
+
+    #[test]
+    fn a_stalled_batch_round_halves_every_batch() {
+        // 300 distinct units: the first batch round merges nothing, so the
+        // second forces every batch of 64 (the last one has 44) down to 32.
+        let kinds: Vec<usize> = (0..300).collect();
+        let a = from_scratch(&single_symbol_units(&kinds, 300), 64, 0, KEEP_ALL).unwrap();
+        assert_eq!(tree_count(&a), 160);
+    }
+
+    #[test]
+    fn a_round_that_keeps_nine_tenths_is_not_stalled() {
+        // 30 pairs of equal units in the first batch take 300 clusters to
+        // exactly 270, which is progress: the next round merges only what
+        // pays (10 equal pairs that straddled two batches), and only then,
+        // with less than a tenth gone, are the batches forced to 32.
+        let mut kinds: Vec<usize> = (0..300)
+            .map(|u| if u < 60 { u / 2 } else { u - 30 })
+            .collect();
+        for k in 0..10 {
+            kinds[128 + k] = kinds[104 + k];
+        }
+        let a = from_scratch(&single_symbol_units(&kinds, 300), 64, 0, KEEP_ALL).unwrap();
+        assert_eq!(tree_count(&a), 132);
+        for k in 0..10 {
+            assert_eq!(a[128 + k], a[104 + k]);
+        }
+    }
 }

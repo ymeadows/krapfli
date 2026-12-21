@@ -295,3 +295,38 @@ pub(super) fn coarse_layout(
     engine::normalize(&mut out)?;
     Ok(out)
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!`"
+)]
+mod tests {
+    use super::*;
+
+    fn layout(types: Vec<u8>) -> Layout {
+        Layout {
+            types,
+            num_types: 2,
+            modes: vec![0, 0],
+            map: vec![0, 1],
+        }
+    }
+
+    #[test]
+    fn four_runs_are_enough_to_measure_the_switch_cost() {
+        let three = layout(vec![0, 0, 1, 1, 0, 0]);
+        assert_eq!(
+            base_switch(Kind::Literal, &three),
+            Kind::Literal.default_switch()
+        );
+        let four = layout(vec![0, 0, 1, 1, 0, 0, 1, 1]);
+        let measured = base_switch(Kind::Literal, &four);
+        assert!(measured.is_finite());
+        assert!(
+            (measured - Kind::Literal.default_switch()).abs() > 0.5,
+            "{measured}"
+        );
+    }
+}

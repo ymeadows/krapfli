@@ -300,3 +300,141 @@ fn dense_labels(of_item: &[usize]) -> Result<Vec<usize>, Error> {
         })
         .collect())
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "tests build small fixtures with `vec!`"
+)]
+#[allow(clippy::arithmetic_side_effects, clippy::cast_precision_loss)]
+mod tests {
+    use super::*;
+
+    /// A context map score that grows with the number of clusters.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "`merge_greedy` takes a fallible score"
+    )]
+    fn score(of_item: &[usize]) -> Result<f64, Error> {
+        let mut seen = vec![false; of_item.len()];
+        for &c in of_item {
+            seen[c] = true;
+        }
+        Ok(super::super::cost::f64_of_usize(seen.iter().filter(|&&s| s).count()) * 7.5)
+    }
+
+    /// The live pair of least delta, the first in row-major order on a tie.
+    fn cheapest_live_pair(pool: &Pool) -> Option<(usize, usize, f64)> {
+        let n = pool.hists.len();
+        let pairs = (0..n).filter(|&i| pool.is_alive(i)).flat_map(|i| {
+            (i + 1..n)
+                .filter(|&j| pool.is_alive(j))
+                .map(move |j| (i, j))
+        });
+        let mut pick: Option<(usize, usize, f64)> = None;
+        for (i, j) in pairs {
+            let d = pool.delta(i, j);
+            if pick.is_none_or(|p| d.total_cmp(&p.2) == Ordering::Less) {
+                pick = Some((i, j, d));
+            }
+        }
+        pick
+    }
+
+    /// A random histogram: about half its counts are zero.
+    fn random_hist(next: &mut impl FnMut(u64) -> u64, alphabet: u64, scale: u64) -> Vec<u32> {
+        (0..alphabet)
+            .map(|_| {
+                let c = next(40);
+                if c < 20 {
+                    0
+                } else {
+                    u32::try_from(c * next(scale)).unwrap()
+                }
+            })
+            .collect()
+    }
+
+    /// [`merge_greedy`] with the cheapest pair found by a full scan of every
+    /// live pair (first row, then first column, on a tie).
+    fn reference(hists: Vec<Vec<u32>>, rule: MergeRule) -> Vec<usize> {
+        let mut pool = Pool::new(hists).unwrap();
+        let mut best_total = f64::INFINITY;
+        let mut best = pool.of_item.clone();
+        loop {
+            let forced = pool.alive_count() > rule.max_clusters;
+            if !forced && let Some(t) = total_below(&pool, rule, &score, best_total).unwrap() {
+                best_total = t;
+                best.clone_from(&pool.of_item);
+            }
+            let Some((i, j, d)) = cheapest_live_pair(&pool) else {
+                break;
+            };
+            if !forced && d >= 0.0 && !rule.map_aware {
+                break;
+            }
+            pool.merge(i, j);
+        }
+        if best_total.is_infinite() {
+            best.clone_from(&pool.of_item);
+        }
+        dense_labels(&best).unwrap()
+    }
+
+    #[test]
+    fn pair_table_matches_a_full_scan() {
+        let mut seed = 7u64;
+        let mut next = |m: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) % m
+        };
+        for round in 0..1200 {
+            let n = 2 + usize::try_from(next(40)).unwrap();
+            let alphabet = 4 + next(12);
+            let scale = [1, 3, 9, 50][round % 4 / 2 + usize::try_from(next(3)).unwrap() % 2];
+            let hists: Vec<Vec<u32>> = (0..n)
+                .map(|_| random_hist(&mut next, alphabet, scale))
+                .collect();
+            let max_clusters = [1, 2, 3, n][round % 4];
+            for map_aware in [false, true] {
+                let rule = MergeRule {
+                    max_clusters,
+                    map_aware,
+                };
+                assert_eq!(
+                    merge_greedy(hists.clone(), rule, score).unwrap(),
+                    reference(hists.clone(), rule),
+                    "round {round}, rule {rule:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn merging_stops_at_the_cluster_limit_when_nothing_pays() {
+        // Single-symbol histograms of different symbols never pay to merge.
+        let single = |k: usize| {
+            let mut h = vec![0u32; 6];
+            h[k] = 500;
+            h
+        };
+        let hists: Vec<Vec<u32>> = (0..6).map(single).collect();
+        let rule = |max_clusters| MergeRule {
+            max_clusters,
+            map_aware: false,
+        };
+        let count = |labels: Vec<usize>| labels.iter().max().map_or(0, |&m| m + 1);
+        assert_eq!(
+            count(merge_greedy(hists.clone(), rule(6), score).unwrap()),
+            6
+        );
+        assert_eq!(
+            count(merge_greedy(hists.clone(), rule(4), score).unwrap()),
+            4
+        );
+        // Equal histograms always pay.
+        let same = vec![vec![3, 1, 0, 0, 0, 0]; 4];
+        assert_eq!(count(merge_greedy(same, rule(4), score).unwrap()), 1);
+    }
+}

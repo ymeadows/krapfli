@@ -424,4 +424,43 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn forced_lanes_pass_even_when_their_padding_matches() {
+        // Both runs leave the 40 bytes held, so their lanes are forced
+        // through; the padding they are read as is zero, the continuation.
+        let window = [5u8; 64];
+        let site = ProbeSite {
+            window: &window[..40],
+            cur_ix: 40,
+            mask: 63,
+            max_distance: 40,
+        };
+        let runs =
+            LANE_CODE_BITS[0][usize::from(RUN_LANES)] | LANE_CODE_BITS[1][usize::from(RUN_LANES)];
+        for level in levels() {
+            let found = dispatch!(level, simd => run_filter(simd, site, &[4, 5, 1, 2], 1, 0, true));
+            assert_eq!(found.agree, runs);
+        }
+    }
+
+    #[test]
+    fn a_single_probe_past_the_window_never_agrees() {
+        let window = [5u8; 64];
+        let site = ProbeSite {
+            window: &window[..40],
+            cur_ix: 40,
+            mask: 63,
+            max_distance: 40,
+        };
+        for level in levels() {
+            // Code 2 (distance 1) reads position 40, which is not held; the
+            // runs and code 3 read fives, never the continuation 9.
+            for continuation in [9u8, 0xFA] {
+                let found = dispatch!(level, simd => run_filter(
+                    simd, site, &[30, 30, 1, 20], 1, continuation, true));
+                assert_eq!(found.agree, 0, "continuation {continuation}");
+            }
+        }
+    }
 }

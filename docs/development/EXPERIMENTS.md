@@ -685,3 +685,45 @@ Result:
 
 Not verified: the survivors are judged equivalent from reading the code, which is weaker than a
 proof. The weakest arguments are noted in the comments.
+
+## E-015: surviving mutants after the first full hosted run (December 21, 2026)
+
+Question: the first hosted mutation runs that reached every crate left `krapfli-opt` at 86.6% and
+`krapfli-seed` at 88.4% of viable mutants caught (target: 90%). Which survivors are real gaps?
+
+Method: every surviving mutant was classified. A mutant counts as killed only when a targeted
+`cargo mutants` run reports it caught by a new test. A mutant counts as equivalent only when a
+targeted run still reports it missed with the new tests in place, a reason is written down, and an
+independent reviewer who did not write the tests accepts the reason after reading the code.
+
+Result:
+
+| Crate | Survivors | Killed by new tests | Excluded as equivalent | Left as missed |
+| --- | --- | --- | --- | --- |
+| `krapfli-opt` | 281 | 180 | 66 | 38 |
+| `krapfli-seed` | 265 | 120 | 128 | 17 |
+| `krapfli`, `krapfli-cli`, `krapfli-verified` | 44 | 32 | 0 | 12 |
+
+(The `krapfli-opt` row sums to 284 because one mutant moved to two lines after a fix.)
+
+- The review rejected 5 of 209 proposed exclusions (2 wrong, 3 doubtful). Six more were dropped
+  because they are equivalent only for the calls the encoder makes, not for the function's
+  contract. All of these stay counted as missed.
+- Four proposed exclusions were for "delete field" mutants, which `exclude_re` does not apply to
+  in cargo-mutants 27; they stay counted as missed.
+- The 12 small-crate survivors judged equivalent were not excluded: they were not part of the
+  independent review.
+- Two surviving `krapfli-cli` mutants were real behavior changes that no test could see. Each
+  decision became a small pure function with a direct test (`caller_runs_jobs`, `Info::is_still`).
+- One bug was found: `head_len` in `krapfli-opt` counted a final insert-only command twice. The
+  encoder never passes that range, so output was not affected. Fixed with a regression test.
+- The `krapfli-verified` survivors existed because the cross-check compared `krapfli` with code
+  that `krapfli` itself calls. The new tests pin known values.
+
+Limits: the excluded mutants are judged equivalent for output; several only change speed or
+memory use, and under a deadline a speed change can alter output. The mutants left as missed
+mostly need inputs that are impractical in a test (an exact cost tie, a 16 MiB block, a 256 MiB
+table, a copy of exactly 16,384 bytes).
+
+Conclusion: adopted. Scores from the hosted run on the resulting code are in
+`docs/QUALITY_BASELINE.md` section 3.

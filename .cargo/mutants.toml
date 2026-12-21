@@ -161,6 +161,398 @@ exclude_re = [
     # the platforms tested. The unix functions have mutants with the same names, but those do not compile
     # (`FileId` has no `Default`), so this pattern hides nothing that runs.
     'crates/krapfli-cli/src/fsio/mod\.rs:\d+:\d+: replace (stdin|stdout)_id -> Option<FileId> with Some\(Default::default\(\)\)$',
+
+    # ---- krapfli-opt: confirmed missed by targeted runs and independently reviewed (E-015) ----
+    # trigram packs three bytes into disjoint bit ranges, so | and ^ agree
+    'crates/krapfli-opt/src/dict/mod\.rs:59:28: replace \| with \^ in trigram$',
+    # trigram packs three bytes into disjoint bit ranges, so | and ^ agree
+    'crates/krapfli-opt/src/dict/mod\.rs:59:52: replace \| with \^ in trigram$',
+    # MAX_OMIT is 9, the RFC 7932 maximum, so the two conditions coincide
+    'crates/krapfli-opt/src/dict/shape\.rs:121:30: replace \|\| with \&\& in derive$',
+    # only adds slack to a buffer bound; the head is cut to its real length
+    'crates/krapfli-opt/src/dict/shape\.rs:351:38: replace \+ with \* in Tables::head$',
+    # out[n] is zero padding, so including it changes nothing
+    'crates/krapfli-opt/src/dict/shape\.rs:357:22: replace < with <= in Tables::head$',
+    # empty bodies are never reported by a trie walk and too-short bodies are dropped by the len >= MIN_MATCH_LEN query check
+    'crates/krapfli-opt/src/dict/trie\.rs:136:21: replace \|\| with \&\& in add_word_bodies$',
+    # labels are sorted, so the linear scan and the binary search find the same child
+    'crates/krapfli-opt/src/dict/trie\.rs:326:34: replace <= with > in BodyTrie::child$',
+    # dot_n_below uses the limit only as a prefilter; each sum is rechecked against best.1 - margin
+    'crates/krapfli-opt/src/entropy/kernel\.rs:236:62: replace \- with \+ in best_below$',
+    # the table is a cache; the fallback computes the same expression (xlog(0) is 0.0)
+    'crates/krapfli-opt/src/entropy/kernel\.rs:24:5: replace xlog_table \-> \&.static\[f64\] with Vec::leak\(vec!\[0\.0\]\)$',
+    # the table is a cache; the fallback computes the same expression (zero_run_bits(0) is 0.0)
+    'crates/krapfli-opt/src/entropy/kernel\.rs:36:5: replace run_table \-> \&.static\[f64\] with Vec::leak\(Vec::new\(\)\)$',
+    # the table is a cache; the fallback computes the same expression (zero_run_bits(0) is 0.0)
+    'crates/krapfli-opt/src/entropy/kernel\.rs:36:5: replace run_table \-> \&.static\[f64\] with Vec::leak\(vec!\[0\.0\]\)$',
+    # the table is a cache; the fallback computes the same expression
+    'crates/krapfli-opt/src/entropy/kernel\.rs:41:5: replace log2_table \-> \&.static\[f64\] with Vec::leak\(Vec::new\(\)\)$',
+    # pruning bound only; it stays at or below the true cost, so no candidate is wrongly pruned
+    'crates/krapfli-opt/src/entropy/map_cost\.rs:141:26: replace \+ with \- in Shape::variant_with$',
+    # pruning bound only; any value at or below the Shannon cost keeps the search exact
+    'crates/krapfli-opt/src/entropy/map_cost\.rs:156:5: replace shannon_floor \-> f64 with \-1\.0$',
+    # pruning bound only; any value at or below the Shannon cost keeps the search exact
+    'crates/krapfli-opt/src/entropy/map_cost\.rs:156:5: replace shannon_floor \-> f64 with 0\.0$',
+    # pruning bound only; any value at or below the Shannon cost keeps the search exact
+    'crates/krapfli-opt/src/entropy/map_cost\.rs:156:5: replace shannon_floor \-> f64 with 1\.0$',
+    # pruning bound only; a prefix code costs at least 4 bits more than the floor, so the bound stays valid
+    'crates/krapfli-opt/src/entropy/map_cost\.rs:163:22: replace \- with \+ in shannon_floor$',
+    # pruning bound only; a prefix code costs at least 4 bits more than the floor, so the bound stays valid
+    'crates/krapfli-opt/src/entropy/map_cost\.rs:163:30: delete \- in shannon_floor$',
+    # zero-length runs add nothing to the shape
+    'crates/krapfli-opt/src/entropy/map_cost\.rs:80:20: replace > with >= in Shape::of$',
+    # zero-length runs add nothing to the shape
+    'crates/krapfli-opt/src/entropy/map_cost\.rs:88:16: replace > with >= in Shape::of$',
+    # unmerged equal runs produce the same counts
+    'crates/krapfli-opt/src/entropy/map_cost\.rs:95:33: replace match guard \*l == len with false in Shape::of$',
+    # j == i is skipped by the continue just above
+    'crates/krapfli-opt/src/entropy/merge\.rs:213:18: replace < with <= in PairTable::update$',
+    # re-checking unchanged trees gives the same delta (at least -1e-6), which cannot beat the best
+    'crates/krapfli-opt/src/entropy/moves\.rs:174:71: replace > with >= in Search::changed_since$',
+    # re-checking unchanged trees gives the same delta (at least -1e-6), which cannot beat the best
+    'crates/krapfli-opt/src/entropy/moves\.rs:174:9: replace Search::changed_since \-> bool with true$',
+    # a == b names the same pair either way
+    'crates/krapfli-opt/src/entropy/naive\.rs:125:25: replace < with <= in set$',
+    # every coarse_types value is at least 2, so a 2-type layout adds no coarse job either way
+    'crates/krapfli-opt/src/entropy/search\.rs:41:27: replace > with >= in candidates$',
+    # lane indices are distinct; equal values only occur at INF, where the index is never used
+    'crates/krapfli-opt/src/entropy/split\.rs:154:44: replace < with <= in first_min$',
+    # wrapping_shr masks the shift to 6 bits, so % 64 and + 64 agree
+    'crates/krapfli-opt/src/entropy/split\.rs:167:57: replace % with \+ in get_bit$',
+    # the scalar and lane paths compute the same values and keep the first minimum
+    'crates/krapfli-opt/src/entropy/split\.rs:71:18: replace < with <= in step$',
+    # the scalar and lane paths compute the same values and keep the first minimum
+    'crates/krapfli-opt/src/entropy/split\.rs:71:18: replace < with == in step$',
+    # reserve only; it differs only on allocation failure
+    'crates/krapfli-opt/src/entropy/streams\.rs:111:5: replace reserve \-> Result<\(\), Error> with Ok\(\(\)\)$',
+    # block lengths are at least 1, so the cut position is at least 1
+    'crates/krapfli-opt/src/meta/cuts\.rs:58:25: replace > with >= in boundary_cuts$',
+    # the live list only prunes lengths that cannot improve; evaluating every length gives the same labels (relax is strict)
+    'crates/krapfli-opt/src/parse/cand/live\.rs:17:9: replace Evaluator<._>::build_live with \(\)$',
+    # the live list only prunes lengths that cannot improve; evaluating every length gives the same labels (relax is strict)
+    'crates/krapfli-opt/src/parse/cand/live\.rs:18:20: replace <= with > in Evaluator<._>::build_live$',
+    # a smaller lower bound only prunes less; pruned lengths cannot improve any label
+    'crates/krapfli-opt/src/parse/cand/live\.rs:31:42: replace \+ with \- in Evaluator<._>::build_live$',
+    # a smaller lower bound only prunes less; pruned lengths cannot improve any label
+    'crates/krapfli-opt/src/parse/cand/live\.rs:31:58: replace \+ with \- in Evaluator<._>::build_live$',
+    # equal bound and threshold cannot improve the label (relax is strict), so the extra length changes nothing
+    'crates/krapfli-opt/src/parse/cand/live\.rs:43:22: replace < with <= in Evaluator<._>::build_live$',
+    # evaluating the same length twice is idempotent: an equal-cost label is rejected
+    'crates/krapfli-opt/src/parse/cand/live\.rs:60:16: replace > with >= in Evaluator<._>::each_len$',
+    # evaluating the same length twice is idempotent: an equal-cost label is rejected
+    'crates/krapfli-opt/src/parse/cand/mod\.rs:63:21: replace > with >= in lengths$',
+    # slot choice of a cache keyed by (dist, abs, limit); an out-of-range slot only disables caching
+    'crates/krapfli-opt/src/parse/cand/runs\.rs:43:55: replace % with \+ in RunTable::len$',
+    # slot choice of a cache keyed by (dist, abs, limit); an out-of-range slot only disables caching
+    'crates/krapfli-opt/src/parse/cand/runs\.rs:43:55: replace % with / in RunTable::len$',
+    # len never exceeds limit, so the mutant only disables carrying, which is an optimization
+    'crates/krapfli-opt/src/parse/cand/runs\.rs:63:28: replace < with > in RunTable::len$',
+    # family mask is a prefilter; a wider mask only adds candidates that the run check rejects
+    'crates/krapfli-opt/src/parse/cand/short\.rs:154:34: replace \& with \| in Evaluator<._>::family_mask$',
+    # family mask is a prefilter; a wider mask only adds candidates that the run check rejects
+    'crates/krapfli-opt/src/parse/cand/short\.rs:154:39: replace \& with \| in Evaluator<._>::family_mask$',
+    # family mask is a prefilter; a wider mask only adds candidates that the run check rejects
+    'crates/krapfli-opt/src/parse/cand/short\.rs:156:35: replace \& with \| in Evaluator<._>::family_mask$',
+    # family mask is a prefilter; a wider mask only adds candidates that the run check rejects
+    'crates/krapfli-opt/src/parse/cand/short\.rs:162:17: replace \& with \| in Evaluator<._>::family_mask$',
+    # the codes occupy disjoint bits, so | and ^ agree
+    'crates/krapfli-opt/src/parse/cand/short\.rs:18:9: replace \| with \^ in candidate_codes$',
+    # the codes occupy disjoint bits, so | and ^ agree
+    'crates/krapfli-opt/src/parse/cand/short\.rs:19:9: replace \| with \^ in candidate_codes$',
+    # an equal-cost label is rejected by the strict relax
+    'crates/krapfli-opt/src/parse/cand/short\.rs:207:21: replace < with <= in Evaluator<._>::short_run$',
+    # the codes occupy disjoint bits, so | and ^ agree
+    'crates/krapfli-opt/src/parse/cand/short\.rs:20:9: replace \| with \^ in candidate_codes$',
+    # an equal-cost label is rejected by the strict relax
+    'crates/krapfli-opt/src/parse/cand/short\.rs:213:38: replace < with <= in Evaluator<._>::short_run$',
+    # the codes occupy disjoint bits, so | and ^ agree
+    'crates/krapfli-opt/src/parse/cand/short\.rs:21:9: replace \| with \^ in candidate_codes$',
+    # the two-byte guard is a prefilter; the run length check verifies the real match
+    'crates/krapfli-opt/src/parse/cand/short\.rs:38:39: replace match guard x0 == b0 \&\& x1 == b1 with true in Evaluator<._>::match_len$',
+    # the two-byte guard is a prefilter; the run length check verifies the real match
+    'crates/krapfli-opt/src/parse/cand/short\.rs:38:48: replace \&\& with \|\| in Evaluator<._>::match_len$',
+    # the extra iteration covers an empty range and relaxes nothing
+    'crates/krapfli-opt/src/parse/cand/short\.rs:70:19: replace < with <= in Evaluator<._>::short_codes$',
+    # copy_output rechecks distance > max and returns copy_len otherwise, the same as the else branch
+    'crates/krapfli-opt/src/parse/diag\.rs:68:40: replace > with >= in predict$',
+    # only flips -0.0 and 0.0, which compare equal
+    'crates/krapfli-opt/src/parse/dp\.rs:151:19: delete \- in root_start$',
+    # CELLS is only a capacity hint
+    'crates/krapfli-opt/src/parse/model\.rs:28:36: replace \* with \+$',
+    # CELLS is only a capacity hint
+    'crates/krapfli-opt/src/parse/model\.rs:28:36: replace \* with /$',
+    # at == 0 is only reached at i == 0, where both branches insert at the front
+    'crates/krapfli-opt/src/parse/rebase\.rs:37:31: replace > with >= in insert_symbol$',
+    # the match table is a precomputed cache of the same finder output (golden test checks Table and Finder agree)
+    'crates/krapfli-opt/src/pipeline\.rs:278:5: replace match_table \-> Result<Option<Arc<MatchTable>>, Error> with Ok\(None\)$',
+    # the match table is a precomputed cache of the same finder output (golden test checks Table and Finder agree)
+    'crates/krapfli-opt/src/pipeline\.rs:279:24: replace match guard budget\.memory_free\(\) with false in match_table$',
+    # the dictionary table is a cache of the same dictionary matches
+    'crates/krapfli-opt/src/pipeline\.rs:329:5: replace dict_table \-> Result<Option<DictTable<.a>>, Error> with Ok\(None\)$',
+    # the dictionary table is a cache of the same dictionary matches
+    'crates/krapfli-opt/src/pipeline\.rs:329:8: delete ! in dict_table$',
+    # the match table is a precomputed cache of the same finder output (golden test checks Table and Finder agree)
+    'crates/krapfli-opt/src/pipeline\.rs:437:34: replace match guard basin\.table with false in basin_parse$',
+    # p == level has of(p) == tier and is filtered by the of(p) != tier check
+    'crates/krapfli-opt/src/tier\.rs:133:41: replace < with <= in chain$',
+
+    # ---- krapfli-seed: confirmed missed by targeted runs and independently reviewed (E-015) ----
+    # The two halves are shifted to bits 24 and 56 of a u64 and do not overlap, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/cache_probe\.rs:150:38: replace \| with \^ in ProbeSite<._>::candidates$',
+    # `high << 64` and `low` occupy disjoint halves of the u128, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/cache_probe\.rs:152:45: replace \| with \^ in ProbeSite<._>::candidates$',
+    # `^` binds tighter than `|`, so the mutant computes `eq | (low_forced ^ high_forced << 8)`; the forced masks occupy disjoint bytes, so this equals the original.
+    'crates/krapfli-seed/src/compressor/core/cache_probe\.rs:158:13: replace \| with \^ in ProbeSite<._>::candidates$',
+    # The two lane tables map to disjoint code sets (`lane_tables_name_every_short_code_once`), so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/cache_probe\.rs:161:17: replace \| with \^ in ProbeSite<._>::candidates$',
+    # The word is masked to its low 56 bits and `single` is shifted to bits 56 to 63, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/cache_probe\.rs:188:61: replace \| with \^ in ProbeSite<._>::run$',
+    # Every stream prices at least 530 symbols per histogram, so a stream of at most 128 symbols gets one histogram and the splitting path yields the same single block as the early return.
+    'crates/krapfli-seed/src/compressor/core/hq/block_splitter\.rs:330:15: replace < with <= in split_byte_vector$',
+    # Every stream prices at least 530 symbols per histogram, so a stream of at most 128 symbols gets one histogram and the splitting path yields the same single block as the early return.
+    'crates/krapfli-seed/src/compressor/core/hq/block_splitter\.rs:330:15: replace < with == in split_byte_vector$',
+    # The extra iteration only runs at index == num_blocks with an empty batch, which fills nothing and combines no histogram.
+    'crates/krapfli-seed/src/compressor/core/hq/block_splitter/clustering\.rs:129:17: replace < with <= in cluster_batches$',
+    # A batch holds at most 64 histograms, so at most 2016 pairs: neither 2048 nor the mutated 8192 is ever reached.
+    'crates/krapfli-seed/src/compressor/core/hq/block_splitter/clustering\.rs:140:76: replace / with \* in cluster_batches$',
+    # n clusters have at most n(n-1)/2 live pairs; min(64n, n/2*n) and min(64n, 2n*n) either both exceed that or are both 64n, so the cap binds identically.
+    'crates/krapfli-seed/src/compressor/core/hq/block_splitter/clustering\.rs:35:28: replace / with \* in cluster_blocks$',
+    # An earlier `idx1 == idx2` return makes the two indices unequal, so `<` and `<=` agree.
+    'crates/krapfli-seed/src/compressor/core/hq/cluster\.rs:128:36: replace < with <= in PairQueue<._, N>::compare_and_push$',
+    # `index` steps by 64, so the extra iteration only runs at index == in_size with an empty batch, and combining zero histograms adds no cluster.
+    'crates/krapfli-seed/src/compressor/core/hq/cluster\.rs:472:17: replace < with <= in cluster_first_pass$',
+    # A batch holds at most 64 histograms, so at most 64 * 63 / 2 = 2016 pairs: neither 2048 nor the mutated 8192 is ever reached.
+    'crates/krapfli-seed/src/compressor/core/hq/cluster\.rs:488:76: replace / with \* in cluster_first_pass$',
+    # n clusters have at most n(n-1)/2 live pairs; min(64n, n/2*n) and min(64n, 2n*n) either both exceed that or are both 64n, so the cap binds identically.
+    'crates/krapfli-seed/src/compressor/core/hq/cluster\.rs:544:28: replace / with \* in cluster_histograms$',
+    # Inside `if left.cost_diff != right.cost_diff`, so the costs are never equal and `>` and `>=` agree.
+    'crates/krapfli-seed/src/compressor/core/hq/cluster\.rs:56:31: replace > with >= in pair_is_less$',
+    # At equal length the resize is a no-op.
+    'crates/krapfli-seed/src/compressor/core/hq/cost\.rs:121:37: replace < with <= in ZopfliCostModel::reserve$',
+    # At equal length the resize is a no-op.
+    'crates/krapfli-seed/src/compressor/core/hq/cost\.rs:124:33: replace < with <= in ZopfliCostModel::reserve$',
+    # At equal length the resize is a no-op.
+    'crates/krapfli-seed/src/compressor/core/hq/cost\.rs:265:32: replace < with <= in ZopfliCostModel::prepare_command_costs$',
+    # At `bits == 1.0` both branches give 1.0.
+    'crates/krapfli-seed/src/compressor/core/hq/cost\.rs:71:25: replace < with <= in set_cost$',
+    # `storage[1]` is always zero when a meta-block starts (the carried byte is one byte, and the header is at most 7 bits), so `<< 8` and `>> 8` both give zero.
+    'crates/krapfli-seed/src/compressor/core/hq/encoder\.rs:535:53: replace << with >> in HqEncoder<INDEPENDENT>::write_compressed_meta_block$',
+    # `storage[1]` is always zero when a meta-block starts, so the high byte is zero and OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/encoder\.rs:535:58: replace \| with \^ in HqEncoder<INDEPENDENT>::write_compressed_meta_block$',
+    # `length << 5` has its low five bits clear and the length code is a dictionary word length of at most 24, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/h10\.rs:107:59: replace \| with \^ in BackwardMatch::dictionary$',
+    # At equal size the forest is replaced by a zeroed one of the same size; every bucket was just reset, so no old node is reachable and the contents do not matter.
+    'crates/krapfli-seed/src/compressor/core/hq/h10\.rs:224:30: replace < with <= in BinaryTreeMatcher::prepare$',
+    # `left` is `(pos & mask) << 1`, which is even, so `| 1` and `^ 1` agree.
+    'crates/krapfli-seed/src/compressor/core/hq/h10\.rs:251:24: replace \| with \^ in BinaryTreeMatcher::right$',
+    # The bytes at `len` differ (a match shorter than `max_comp_len` ends on a mismatch), so `>=` equals `>`; `<` builds the mirror image of the same tree, which visits the same nodes and finds the same matches.
+    'crates/krapfli-seed/src/compressor/core/hq/h10\.rs:381:25: replace > with < in BinaryTreeMatcher::store_and_find_matches$',
+    # The bytes at `len` differ (a match shorter than `max_comp_len` ends on a mismatch), so `>=` equals `>`; `<` builds the mirror image of the same tree, which visits the same nodes and finds the same matches.
+    'crates/krapfli-seed/src/compressor/core/hq/h10\.rs:381:25: replace > with >= in BinaryTreeMatcher::store_and_find_matches$',
+    # Every dictionary distance is `dictionary_distance + word + 1`, so when `dictionary_distance >= max_distance` the `distance <= max_distance` filter below drops every word anyway; returning early or not gives the same matches.
+    'crates/krapfli-seed/src/compressor/core/hq/h10\.rs:438:32: replace > with == in BinaryTreeMatcher::find_all_matches$',
+    # Every dictionary distance is `dictionary_distance + word + 1`, so when `dictionary_distance >= max_distance` the `distance <= max_distance` filter below drops every word anyway; returning early or not gives the same matches.
+    'crates/krapfli-seed/src/compressor/core/hq/h10\.rs:438:32: replace > with >= in BinaryTreeMatcher::find_all_matches$',
+    # With `||` a candidate that agrees on only one of the two bytes is measured too, but its length is 0 or 1 and `keep_if_longer` only keeps lengths above `best_len`, which starts at 1.
+    'crates/krapfli-seed/src/compressor/core/hq/h10/scan\.rs:119:13: replace && with \|\| in scan_recent_positions$',
+    # The vector loop only accelerates the byte walk below it: with the loop skipped, the scalar walk visits the same distances in the same order and records the same matches.
+    'crates/krapfli-seed/src/compressor/core/hq/h10/scan\.rs:76:44: replace <= with > in scan_recent_positions$',
+    # At `remaining == 32` the mask is `u32::MAX << 0`, all lanes, so masking or not changes nothing.
+    'crates/krapfli-seed/src/compressor/core/hq/h10/scan\.rs:98:26: replace < with <= in scan_recent_positions$',
+    # At `clamp == 1` both branches give 1.
+    'crates/krapfli-seed/src/compressor/core/hq/literal_cost\.rs:174:18: replace < with <= in utf8_position$',
+    # At `clamp == 2` both branches give 2.
+    'crates/krapfli-seed/src/compressor/core/hq/literal_cost\.rs:178:21: replace < with <= in utf8_position$',
+    # `c` is a byte below 256 and `utf8_pos << 8` has its low byte clear, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/literal_cost\.rs:262:21: replace \| with \^ in utf8_slot$',
+    # At `lit_cost == 1.0` the adjustment `lit_cost * 0.5 + 0.5` gives 1.0 again.
+    'crates/krapfli-seed/src/compressor/core/hq/literal_cost\.rs:344:21: replace < with <= in estimate_utf8$',
+    # At `lit_cost == 1.0` the adjustment `lit_cost * 0.5 + 0.5` gives 1.0 again.
+    'crates/krapfli-seed/src/compressor/core/hq/literal_cost\.rs:388:21: replace < with <= in estimate_binary$',
+    # `len` is below 2^25 (LEN_CODE_SHIFT), so it does not overlap the shifted modifier and OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/nodes\.rs:171:42: replace \| with \^ in ZopfliNode::record$',
+    # `pos - start_pos` is below 2^DCODE_SHIFT, so it does not overlap the shifted short code and OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/nodes\.rs:174:56: replace \| with \^ in ZopfliNode::record$',
+    # At `idx == START_POS_QUEUE_SIZE` both branches return START_POS_QUEUE_SIZE.
+    'crates/krapfli-seed/src/compressor/core/hq/nodes\.rs:252:21: replace < with <= in StartPosQueue::len$',
+    # At `lgwin == lgblock` both branches give the same value.
+    'crates/krapfli-seed/src/compressor/core/hq/params\.rs:145:34: replace > with >= in HqParams::rb_bits$',
+    # At `rb_bits == MAX_INPUT_BLOCK_BITS` both branches give the same value.
+    'crates/krapfli-seed/src/compressor/core/hq/params\.rs:155:38: replace < with <= in HqParams::max_metablock_size$',
+    # At `lgwin == 16` both branches give 16.
+    'crates/krapfli-seed/src/compressor/core/hq/params\.rs:195:22: replace > with >= in compute_lgblock$',
+    # At `lgwin == 18` both branches give 18.
+    'crates/krapfli-seed/src/compressor/core/hq/params\.rs:196:26: replace < with <= in compute_lgblock$',
+    # At `lgblock == MIN_INPUT_BLOCK_BITS` both branches give the same value.
+    'crates/krapfli-seed/src/compressor/core/hq/params\.rs:202:24: replace < with <= in compute_lgblock$',
+    # At `lgblock == MAX_INPUT_BLOCK_BITS` both branches give the same value.
+    'crates/krapfli-seed/src/compressor/core/hq/params\.rs:204:31: replace > with >= in compute_lgblock$',
+    # The extra iteration at `index == length` parses an empty window as one non-UTF-8 byte, which is not counted, and the final test gives the same answer.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:147:17: replace < with <= in reaches_wrapping$',
+    # With one byte left, `byte(1)` is the zero default, which fails the continuation-byte test either way.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:40:13: replace > with >= in parse_as_utf8$',
+    # The two 6-bit and 5-bit fields are shifted into disjoint positions, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:41:55: replace \| with \^ in parse_as_utf8$',
+    # With two bytes left, `byte(2)` is the zero default, which fails the continuation-byte test either way.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:46:13: replace > with >= in parse_as_utf8$',
+    # The fields of a UTF-8 sequence are shifted into disjoint positions, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:48:13: replace \| with \^ in parse_as_utf8$',
+    # The fields of a UTF-8 sequence are shifted into disjoint positions, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:49:13: replace \| with \^ in parse_as_utf8$',
+    # With three bytes left, `byte(3)` is the zero default, which fails the continuation-byte test either way.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:54:13: replace > with >= in parse_as_utf8$',
+    # The fields of a UTF-8 sequence are shifted into disjoint positions, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:61:13: replace \| with \^ in parse_as_utf8$',
+    # The fields of a UTF-8 sequence are shifted into disjoint positions, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:62:13: replace \| with \^ in parse_as_utf8$',
+    # The fields of a UTF-8 sequence are shifted into disjoint positions, so OR and XOR agree.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:63:13: replace \| with \^ in parse_as_utf8$',
+    # NOT_UTF8 has no bits in the low byte, so OR and XOR with a byte agree.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:68:18: replace \| with \^ in parse_as_utf8$',
+    # `reaches_wrapping` gives the same answer as `reaches_in` for a run that does not wrap; only the fast path is lost.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:83:22: replace match guard end\.saturating_sub\(1\) <= mask \|\| length == 0 with false in is_mostly_utf8$',
+    # `&&` only sends more runs to `reaches_wrapping`, which gives the same answer as `reaches_in` for a run that does not wrap.
+    'crates/krapfli-seed/src/compressor/core/hq/utf8\.rs:83:52: replace \|\| with && in is_mostly_utf8$',
+    # `skip` is 0, at least LONG_COPY_QUICK_STEP, or a copy length above `max_zopfli_len`, so it is never 1 and `>` and `>=` agree.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli\.rs:337:17: replace > with >= in zopfli_compute_shortest_path$',
+    # `compute_minimum_copy_length` only prunes copy lengths that cannot win: a node is updated only on a strictly lower cost, and a pruned length already reaches its end at no more than the minimum cost, so pruning less changes no node.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/path\.rs:33:19: replace <= with > in compute_minimum_copy_length$',
+    # Keeping `min_cost` lower or constant only prunes fewer copy lengths, and the pruned lengths could never strictly lower a node's cost.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/path\.rs:39:22: replace \+= with \*= in compute_minimum_copy_length$',
+    # Keeping `min_cost` lower or constant only prunes fewer copy lengths, and the pruned lengths could never strictly lower a node's cost.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/path\.rs:39:22: replace \+= with -= in compute_minimum_copy_length$',
+    # `SharedContextInner` is an empty enum, so `total_size` can never be called.
+    'crates/krapfli-seed/src/compressor/core/rfc9841/context\.rs:19:9: replace SharedContextInner::total_size -> usize with 0$',
+    # `SharedContextInner` is an empty enum, so `total_size` can never be called.
+    'crates/krapfli-seed/src/compressor/core/rfc9841/context\.rs:19:9: replace SharedContextInner::total_size -> usize with 1$',
+    # `bits == 17` is handled by the branch above, so `>` and `>=` agree.
+    'crates/krapfli-seed/src/compressor/core/rfc9841/window\.rs:52:24: replace > with >= in ResolvedWindow::header$',
+    # `(bits - 17) << 1` is even, so `| 0x01` and `^ 0x01` agree.
+    'crates/krapfli-seed/src/compressor/core/rfc9841/window\.rs:53:59: replace \| with \^ in ResolvedWindow::header$',
+    # The shifted value is even, so `| 1` and `^ 1` agree.
+    'crates/krapfli-seed/src/compressor/core/rfc9841/window\.rs:55:58: replace \| with \^ in ResolvedWindow::header$',
+    # `allow_pending` is always true, and at `direct == bytes.len()` the extra branch appends an empty suffix and resets `pending_end` and `served`, which are already zero once the pending output has been drained.
+    'crates/krapfli-seed/src/compressor/core/stream\.rs:108:19: replace < with <= in Delivery<._, ._>::encode$',
+    # `note_staged` is reached only after the Finished check and the session's Failed check, so the phase is already Open.
+    'crates/krapfli-seed/src/compressor/core/stream\.rs:222:17: replace != with == in StreamState::note_staged$',
+    # `note_staged` is reached only after the Finished check and the session's Failed check, so the phase is already Open.
+    'crates/krapfli-seed/src/compressor/core/stream\.rs:222:9: replace StreamState::note_staged with \(\)$',
+    # `staging` is cleared just before, so at `capacity == limit` `try_reserve(limit)` needs no more room and does nothing.
+    'crates/krapfli-seed/src/compressor/encoder\.rs:121:36: replace < with <= in Compressor::begin$',
+    # The only arm that does not return `None` asks `SizeOverflow` for its source, which is the default `None`.
+    'crates/krapfli-seed/src/compressor/error\.rs:139:9: replace <impl core::error::Error for EncodeError>::source -> Option<&\(dyn core::error::Error \+.static\)> with None$',
+    # The deleted arm asks `SizeOverflow` for its source, which is the default `None`, the same as the fallback arm.
+    'crates/krapfli-seed/src/compressor/error\.rs:140:13: delete match arm Self::Bound\(inner\) in <impl core::error::Error for EncodeError>::source$',
+    # On 64-bit targets no u64 exceeds `usize::MAX`, so the guard is never true.
+    'crates/krapfli-seed/src/compressor/session\.rs:74:34: replace match guard size > crate::cast::usize_to_u64\(usize::MAX\) with false in InputSize::hint$',
+    # On 64-bit targets the guard can only differ at `size == usize::MAX`, where both arms give `usize::MAX`.
+    'crates/krapfli-seed/src/compressor/session\.rs:74:39: replace > with == in InputSize::hint$',
+    # On 64-bit targets the guard can only differ at `size == usize::MAX`, where both arms give `usize::MAX`.
+    'crates/krapfli-seed/src/compressor/session\.rs:74:39: replace > with >= in InputSize::hint$',
+    # Assigning an equal value to `max_depth` changes nothing.
+    'crates/krapfli-seed/src/shared/bit_cost\.rs:154:22: replace > with >= in tree_cost$',
+    # The bits above `position & 7` in the current byte are always zero (each write clears the bytes after it), so OR and XOR agree.
+    'crates/krapfli-seed/src/shared/bits\.rs:132:42: replace \| with \^ in BitWriter<._, B>::write$',
+    # Only an array size: every use passes the real alphabet size, so the extra zero entries are never read.
+    'crates/krapfli-seed/src/shared/bitstream\.rs:37:66: replace \+ with \*$',
+    # Only an array size: every use passes the real alphabet size (`num_types + 2`), so the extra zero entries are never read.
+    'crates/krapfli-seed/src/shared/bitstream\.rs:40:65: replace \+ with \*$',
+    # At `masked_pos + len == window_size` the split writes the whole run as its head and an empty tail, the same bytes.
+    'crates/krapfli-seed/src/shared/bitstream\.rs:414:43: replace > with >= in store_uncompressed_meta_block$',
+    # At `lg == 16` both branches give `(16 + 3) / 4 == 16 / 4 == 4` nibbles.
+    'crates/krapfli-seed/src/shared/bitstream\.rs:93:27: replace < with <= in encode_mlen$',
+    # For symbol 0 the extra value is 0 and writing 0 bits is a no-op.
+    'crates/krapfli-seed/src/shared/bitstream/context_map\.rs:230:19: replace > with >= in encode_context_map$',
+    # With `max_reps == 0` `log2_floor_non_zero(0)` gives the same 0 as the else branch.
+    'crates/krapfli-seed/src/shared/bitstream/context_map\.rs:61:34: replace > with >= in run_length_code_zeros$',
+    # `copycode & 7` and `(inscode & 7) << 3` are disjoint bit fields, so OR and XOR agree.
+    'crates/krapfli-seed/src/shared/command\.rs:112:35: replace \| with \^ in combine_length_codes$',
+    # `bits64` is below 64, so `| 64` and `^ 64` agree.
+    'crates/krapfli-seed/src/shared/command\.rs:114:50: replace \| with \^ in combine_length_codes$',
+    # `offset` is a multiple of 64 and `bits64` is below 64, so OR and XOR agree.
+    'crates/krapfli-seed/src/shared/command\.rs:125:29: replace \| with \^ in combine_length_codes$',
+    # INS_BASE is below 2^16 and the copy base is shifted to bits 16 and up, so OR and XOR agree.
+    'crates/krapfli-seed/src/shared/command\.rs:144:17: replace \| with \^$',
+    # The fields are packed into disjoint 16 and 8 bit slots, so OR and XOR agree.
+    'crates/krapfli-seed/src/shared/command\.rs:145:17: replace \| with \^$',
+    # The fields are packed into disjoint slots (the extra bit width starts at bit 40), so OR and XOR agree.
+    'crates/krapfli-seed/src/shared/command\.rs:146:17: replace \| with \^$',
+    # `nbits << 10` has its low ten bits clear and the distance prefix is below 1024, so OR and XOR agree.
+    'crates/krapfli-seed/src/shared/command\.rs:200:9: replace \| with \^ in prefix_encode_copy_distance$',
+    # `modifier` is `copy_len >> 25`, below 128, so bit 7 is clear and OR and XOR agree.
+    'crates/krapfli-seed/src/shared/command\.rs:296:35: replace \| with \^ in Command::copy_len_code$',
+    # At 6 the second branch gives (1 << 1) + 2 + 2 == 6, the same code.
+    'crates/krapfli-seed/src/shared/command\.rs:30:18: replace < with <= in insert_length_code$',
+    # At 130 both branches give code 16.
+    'crates/krapfli-seed/src/shared/command\.rs:32:25: replace < with <= in insert_length_code$',
+    # `insert_extra` is below `1 << insert_width`, so it does not overlap the shifted copy extra.
+    'crates/krapfli-seed/src/shared/command\.rs:385:56: replace \| with \^ in Command::extra_bits$',
+    # At 2114 both branches give code 21.
+    'crates/krapfli-seed/src/shared/command\.rs:38:25: replace < with <= in insert_length_code$',
+    # An extra iteration writes one past the table through a write that ignores an out-of-range index.
+    'crates/krapfli-seed/src/shared/command\.rs:78:18: replace < with <=$',
+    # Copy lengths below 10 map to the same code through the table as through `copylen - 2`.
+    'crates/krapfli-seed/src/shared/command\.rs:93:16: replace < with <= in copy_length_code$',
+    # Copy lengths below 10 map to the same code through the table as through `copylen - 2`.
+    'crates/krapfli-seed/src/shared/command\.rs:93:16: replace < with == in copy_length_code$',
+    # `equal_bytes` returns one byte and `bits << 8` has its low byte clear, so OR and XOR agree.
+    'crates/krapfli-seed/src/shared/dictionary/all_matches\.rs:161:28: replace \| with \^ in agreeing_lanes$',
+    # The two lookup tables have disjoint bits in every mode (or the second is all zero), so OR and XOR agree.
+    'crates/krapfli-seed/src/shared/format\.rs:101:58: replace \| with \^ in ContextMode::context$',
+    # At `retval == sum` assigning `sum` changes nothing.
+    'crates/krapfli-seed/src/shared/histogram\.rs:131:15: replace < with <= in bits_entropy_of$',
+    # A limit computed at position n - 2 or later is never used, because a stride starting there is at most 2 long and a flush needs 3.
+    'crates/krapfli-seed/src/shared/histogram\.rs:221:28: replace < with <= in stride_start_limit$',
+    # The `i < len` branch is reached only for i >= n - 2, whose limit is never used by a flush.
+    'crates/krapfli-seed/src/shared/histogram\.rs:228:17: replace < with <= in stride_start_limit$',
+    # The `i < len` branch is reached only for i >= n - 2, whose limit is never used by a flush.
+    'crates/krapfli-seed/src/shared/histogram\.rs:228:17: replace < with == in stride_start_limit$',
+    # The `i < len` branch is reached only for i >= n - 2, whose limit is never used by a flush.
+    'crates/krapfli-seed/src/shared/histogram\.rs:228:17: replace < with > in stride_start_limit$',
+    # A stride whose sum is zero is already all zeros, so filling it with zero, or not, changes nothing.
+    'crates/krapfli-seed/src/shared/histogram\.rs:279:39: replace >= with < in collapse_runs$',
+    # `TIE_BY_VALUE` sorts leaves, whose values are distinct symbols, so the values are never equal.
+    'crates/krapfli-seed/src/shared/huffman\.rs:116:40: replace > with >= in precedes$',
+    # The leaf order is a strict total order (ties broken by value), so insertion sort and Shell sort give the same order whichever is chosen.
+    'crates/krapfli-seed/src/shared/huffman\.rs:127:10: replace < with <= in sort_items$',
+    # The leaf order is a strict total order (ties broken by value), so insertion sort and Shell sort give the same order whichever is chosen.
+    'crates/krapfli-seed/src/shared/huffman\.rs:127:10: replace < with == in sort_items$',
+    # The leaf order is a strict total order (ties broken by value), so insertion sort and Shell sort give the same order whichever is chosen.
+    'crates/krapfli-seed/src/shared/huffman\.rs:127:10: replace < with > in sort_items$',
+    # Any gap sequence ending in 1 sorts completely, and the order is a strict total order, so the result is the same.
+    'crates/krapfli-seed/src/shared/huffman\.rs:133:26: replace < with <= in sort_items$',
+    # Any gap sequence ending in 1 sorts completely, and the order is a strict total order, so the result is the same.
+    'crates/krapfli-seed/src/shared/huffman\.rs:133:26: replace < with == in sort_items$',
+    # Any gap sequence ending in 1 sorts completely, and the order is a strict total order, so the result is the same.
+    'crates/krapfli-seed/src/shared/huffman\.rs:133:26: replace < with > in sort_items$',
+    # At `count == 64` both branches give bucket 64 (64 + ilog2(64) - 6).
+    'crates/krapfli-seed/src/shared/huffman\.rs:170:28: replace < with <= in count_bucket$',
+    # The leaf order is a strict total order (ties broken by value), so insertion sort and Shell sort give the same order whichever is chosen.
+    'crates/krapfli-seed/src/shared/huffman\.rs:215:10: replace < with <= in sort_leaves$',
+    # The leaf order is a strict total order (ties broken by value), so insertion sort and Shell sort give the same order whichever is chosen.
+    'crates/krapfli-seed/src/shared/huffman\.rs:215:10: replace < with == in sort_leaves$',
+    # The leaf order is a strict total order (ties broken by value), so insertion sort and Shell sort give the same order whichever is chosen.
+    'crates/krapfli-seed/src/shared/huffman\.rs:215:10: replace < with > in sort_leaves$',
+    # Sorting a range of one element changes nothing.
+    'crates/krapfli-seed/src/shared/huffman\.rs:251:38: replace > with >= in sort_leaves$',
+    # At `tree.len() == needed` the resize is a no-op.
+    'crates/krapfli-seed/src/shared/huffman\.rs:29:19: replace < with <= in nodes_for$',
+    # With `n == 1` the node list is never empty, so the default is never used.
+    'crates/krapfli-seed/src/shared/huffman\.rs:321:46: delete - in create_huffman_tree$',
+    # The extra iteration at `i == depth.len()` reads a default zero with a run of 1, which counts toward neither statistic.
+    'crates/krapfli-seed/src/shared/huffman/store\.rs:122:13: replace < with <= in decide_over_rle_use$',
+    # At `count == 4` the write to `symbols[4]` is out of range and ignored, and both versions then increment `count`.
+    'crates/krapfli-seed/src/shared/huffman/store\.rs:363:18: replace < with <= in first_used_symbols$',
+    # Each run token covers at least one code length and an alphabet has at most NUM_COMMAND_SYMBOLS lengths, so the list never holds NUM_COMMAND_SYMBOLS entries when another is pushed.
+    'crates/krapfli-seed/src/shared/huffman/store\.rs:37:21: replace < with <= in CodeLengthRuns::push$',
+    # `vectored` never exceeds `whole_vectors`, so the mutant always falls through to the tail; when the vector pass stopped early the tail starts on the mismatching byte and adds 0, giving the same length.
+    'crates/krapfli-seed/src/shared/match_len\.rs:201:17: replace < with > in scan_windows$',
+    # Confirmed by a targeted run: once `cur_size == total_size` the buffer is fully laid out and the prefix branch writes the same bytes.
+    'crates/krapfli-seed/src/shared/ringbuffer\.rs:200:26: replace < with <= in RingBuffer::write$',
+    # At `tail_start == mirrored_end` the copy covers an empty range.
+    'crates/krapfli-seed/src/shared/ringbuffer\.rs:235:28: replace < with <= in RingBuffer::materialize$',
+    # `equal_bytes` returns one byte and `bits << 8` has its low byte clear, so OR and XOR agree.
+    'crates/krapfli-seed/src/simd\.rs:66:21: replace \| with \^ in equal_byte_lanes$',
 ]
 
 additional_cargo_test_args = ["--all-features"]

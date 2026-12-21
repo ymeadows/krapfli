@@ -220,6 +220,7 @@ fn smoothed_models(sums: &[u32], a: usize) -> Result<Vec<f64>, Error> {
     clippy::disallowed_macros,
     reason = "tests build small fixtures with `vec!`"
 )]
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 
@@ -256,5 +257,91 @@ mod tests {
             maps(&units(&[[0; 4]]), &[1]).unwrap(),
             Vec::<Vec<u8>>::new()
         );
+    }
+
+    #[test]
+    fn exactly_the_unit_limit_is_clustered() {
+        let rows: Vec<[u32; 4]> = (0..MAX_UNITS).map(|_| [1, 0, 0, 0]).collect();
+        assert_eq!(maps(&units(&rows), &[1]).unwrap(), vec![vec![0; MAX_UNITS]]);
+    }
+
+    #[test]
+    fn equal_models_go_to_the_first_tree() {
+        let model = [1.0, 2.0, 3.0];
+        let models: Vec<f64> = model.iter().chain(&model).chain(&model).copied().collect();
+        assert_eq!(cheapest_tree(&[4, 1, 0], &models, 3), 0);
+        let cheaper_last: Vec<f64> = model
+            .iter()
+            .chain(&model)
+            .chain(&[0.5, 2.0, 3.0])
+            .copied()
+            .collect();
+        assert_eq!(cheapest_tree(&[4, 1, 0], &cheaper_last, 3), 2);
+    }
+
+    /// [`lloyd`] written out: up to [`LLOYD_PASSES`] passes, stopping after
+    /// a pass that moves nothing.
+    fn lloyd_reference(units: &Units, used: &[usize], assign: &mut [u8], trees: usize) {
+        let a = units.alphabet;
+        for _ in 0..LLOYD_PASSES {
+            let mut sums = vec![0u32; trees * a];
+            for &u in used {
+                let t = usize::from(assign[u]);
+                add_into(&mut sums[t * a..(t + 1) * a], units.row(u));
+            }
+            let models = smoothed_models(&sums, a).unwrap();
+            let before = assign.to_vec();
+            for &u in used {
+                assign[u] = cheapest_tree(units.row(u), &models, a);
+            }
+            if before == assign {
+                break;
+            }
+        }
+    }
+
+    /// The assignment after one Lloyd pass from `start`.
+    fn one_pass(u: &Units, start: &[u8], trees: usize) -> Vec<u8> {
+        let mut sums = vec![0u32; trees * 4];
+        for (i, &t) in start.iter().enumerate() {
+            let t = usize::from(t);
+            add_into(&mut sums[t * 4..t * 4 + 4], u.row(i));
+        }
+        let models = smoothed_models(&sums, 4).unwrap();
+        (0..start.len())
+            .map(|i| cheapest_tree(u.row(i), &models, 4))
+            .collect()
+    }
+
+    #[test]
+    fn lloyd_runs_until_nothing_moves() {
+        let mut seed = 11u64;
+        let mut next = |m: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            usize::try_from((seed >> 33) % m).unwrap()
+        };
+        let mut multi_pass = 0;
+        for _ in 0..200 {
+            let n = 4 + next(12);
+            let rows: Vec<[u32; 4]> = (0..n)
+                .map(|_| core::array::from_fn(|_| u32::try_from(next(30)).unwrap()))
+                .collect();
+            let u = units(&rows);
+            let used: Vec<usize> = (0..n).collect();
+            let trees = 2 + next(3);
+            let start: Vec<u8> = (0..n)
+                .map(|_| u8::try_from(next(u64::try_from(trees).unwrap())).unwrap())
+                .collect();
+            let mut want = start.clone();
+            lloyd_reference(&u, &used, &mut want, trees);
+            let mut got = start.clone();
+            lloyd(&u, &used, &mut got, trees).unwrap();
+            assert_eq!(got, want);
+            // Count the cases where a second pass still moved something.
+            if one_pass(&u, &start, trees) != got {
+                multi_pass += 1;
+            }
+        }
+        assert!(multi_pass > 10, "{multi_pass}");
     }
 }

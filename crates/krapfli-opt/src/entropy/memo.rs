@@ -252,6 +252,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn every_bit_of_a_value_counts() {
+        // After writing 1 the state is the multiplier; a value equal to that
+        // state rotated as `mix` rotates it cancels out under XOR, which OR
+        // would not tell from 0.
+        let state = 0x517C_C1B7_2722_0A95u64.rotate_left(5);
+        let then = |v: u64| {
+            hashed(|h| {
+                h.write_u64(1);
+                h.write_u64(v);
+            })
+        };
+        assert_ne!(then(state), then(0));
+        assert_eq!(then(state), 0);
+    }
+
+    #[test]
+    fn the_tree_memo_keeps_up_to_its_capacity() {
+        let len = || TREES.with(|m| m.borrow().len());
+        TREES.with(|m| m.borrow_mut().clear());
+        for i in 0..10u32 {
+            assert_eq!(tree_cost(&[i, 0xFEED], |_| Ok::<_, ()>(1)), Ok(1));
+        }
+        assert_eq!(len(), 10);
+        for i in 10..u32::try_from(CAPACITY).unwrap() {
+            assert_eq!(tree_cost(&[i, 0xFEED], |_| Ok::<_, ()>(1)), Ok(1));
+        }
+        assert_eq!(len(), CAPACITY);
+        // The next new entry clears the memo first.
+        assert_eq!(tree_cost(&[0xBEEF, 0xFEED], |_| Ok::<_, ()>(1)), Ok(1));
+        assert_eq!(len(), 1);
+    }
+
     fn layout(n: usize) -> Layout {
         Layout {
             types: vec![0; n],

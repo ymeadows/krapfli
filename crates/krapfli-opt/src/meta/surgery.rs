@@ -406,4 +406,23 @@ mod tests {
         assert_eq!(head_len(&empty_tail, 2, &env), None);
         assert_eq!(head_len(&mb, 3, &env), None);
     }
+
+    #[test]
+    fn head_len_refuses_a_dictionary_word_transformed_to_nothing() {
+        let env = MetaBlockEnv {
+            data: &[],
+            start: 0,
+            window_bits: 16,
+        };
+        // A transform that leaves nothing of a 4-byte word (it omits more).
+        let id = (0..121u32)
+            .find(|&id| transform::transformed_len(4, id) == Some(0))
+            .unwrap();
+        let offset = id << dictionary::size_bits(4).unwrap();
+        // After 3 literals the largest backward distance is 3.
+        let word = cmd(3, 4, 3 + 1 + offset, DistSymbol::Explicit);
+        let mb = block(vec![word, cmd(1, 0, 0, DistSymbol::Cache(0))], 4);
+        assert_eq!(head_len(&mb, 1, &env), None);
+        assert_eq!(head_len(&mb, 2, &env), Some(4));
+    }
 }

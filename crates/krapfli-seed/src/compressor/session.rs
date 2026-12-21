@@ -242,4 +242,20 @@ mod tests {
         assert_ne!(EncoderStatus::NeedsInput, EncoderStatus::NeedsOutput);
         assert_ne!(EncoderStatus::NeedsOutput, EncoderStatus::Finished);
     }
+
+    #[test]
+    fn a_stream_that_does_not_start_at_zero_is_refused() {
+        let stream = StreamConfig {
+            stream_offset: 5,
+            ..StreamConfig::default()
+        };
+        assert_eq!(stream.stream_offset(), 5);
+        let mut compressor =
+            crate::compressor::Compressor::new(crate::compressor::EncoderConfig::default());
+        assert!(matches!(
+            compressor.begin(None, stream),
+            Err(crate::compressor::error::EncodeError::UnsupportedStreamOffset { offset: 5 })
+        ));
+        assert!(compressor.begin(None, StreamConfig::default()).is_ok());
+    }
 }

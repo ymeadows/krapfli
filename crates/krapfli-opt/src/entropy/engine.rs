@@ -483,6 +483,37 @@ mod tests {
     }
 
     #[test]
+    fn zero_rounds_keep_the_layout() {
+        let symbols: Vec<u16> = (0..200).map(|i| if i % 2 == 0 { 3 } else { 9 }).collect();
+        let src = Source {
+            symbols: &symbols,
+            ctx: Ctx::None,
+            alphabet: 704,
+            memo: None,
+        };
+        let start_layout = Layout {
+            types: (0..200).map(|i| u8::from(i >= 100)).collect(),
+            num_types: 2,
+            modes: vec![0, 0],
+            map: vec![0, 1],
+        };
+        let cfg = Config {
+            rounds: 0,
+            refine_iters: 4,
+            move_passes: 2,
+            switch: 14.0,
+            map_aware: true,
+            passes: Passes::all(),
+            batch: 64,
+            global: 512,
+        };
+        let before = evaluate(&src, &start_layout).unwrap();
+        let mut l = start_layout.clone();
+        assert_eq!(optimize(&src, &mut l, &cfg).unwrap(), before);
+        assert_eq!(l, start_layout);
+    }
+
+    #[test]
     fn same_start_ignores_only_the_switch_cost() {
         let a = Config {
             rounds: 3,

@@ -53,6 +53,50 @@ fn the_lane_pass_matches_the_scalar_oracle() {
     }
 }
 
+/// Past the 2000-symbol prologue the switch cost is the plain bit cost, so
+/// half-bit prices make a capped cost tie it exactly; the prologue's last
+/// symbol is still discounted. The lane pass agrees with the oracle there too.
+#[test]
+fn the_lane_pass_matches_the_oracle_past_the_prologue() {
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for &histograms in &[9usize, 17] {
+        let symbols = 20usize;
+        let data: Vec<u16> = (0..2600)
+            .map(|_| (next() % symbols as u64) as u16)
+            .collect();
+        let insert_cost: Vec<f64> = (0..symbols * histograms)
+            .map(|_| (next() % 4) as f64 * 0.5)
+            .collect();
+        let bitmap_len = histograms.div_ceil(8);
+        let run = |lane: bool| {
+            let mut cost = vec![0f64; histograms];
+            let mut switch_signal = vec![0u8; data.len() * bitmap_len];
+            let mut block_id = vec![0u8; data.len()];
+            let costs = BlockCosts {
+                data: &data,
+                block_switch_bitcost: 1.5,
+                insert_cost: &insert_cost,
+                cost: &mut cost,
+                switch_signal: &mut switch_signal,
+                block_id: &mut block_id,
+            };
+            if lane {
+                assign_on(crate::backend::Backend::SCALAR, costs);
+            } else {
+                assign_blocks_scalar(costs);
+            }
+            (cost, switch_signal, block_id)
+        };
+        assert_eq!(run(true), run(false), "{histograms} histograms");
+    }
+}
+
 #[test]
 fn histogram_counts_pad_to_whole_cost_vectors() {
     assert_eq!(padded_histograms(0), 0);

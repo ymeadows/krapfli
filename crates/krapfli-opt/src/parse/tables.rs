@@ -220,6 +220,25 @@ mod tests {
     }
 
     #[test]
+    fn entries_that_fill_the_bound_exactly_are_kept() {
+        let data = data();
+        let config = Config {
+            max_distance: 50,
+            ..Config::practical()
+        };
+        // Each entry: 100 positions and 150 indexed bytes.
+        let cost = 100 * TABLE_BYTES_PER_BYTE + 150;
+        let cache = MatchTableCache::new(2 * cost);
+        assert!(cache.is_empty());
+        cache.get(&data, 200..300, config).unwrap();
+        assert!(!cache.is_empty());
+        cache.get(&data, 300..400, config).unwrap();
+        assert_eq!(cache.len(), 2);
+        cache.get(&data, 400..500, config).unwrap();
+        assert_eq!(cache.len(), 2);
+    }
+
+    #[test]
     fn errors_are_returned() {
         let data = data();
         let cache = MatchTableCache::default();

@@ -322,4 +322,16 @@ mod tests {
             assert_eq!(out, vec![1, 1], "{num_types} types");
         }
     }
+
+    #[test]
+    fn first_min_breaks_ties_across_lanes_by_index() {
+        // Lane 0 holds the minimum at index 4, lane 1 at index 1.
+        assert_eq!(
+            first_min(&[5.0, 0.0, 5.0, 5.0, 0.0, 5.0, 5.0, 5.0]),
+            (1, 0.0)
+        );
+        // A lane minimum equal to a tail value comes first.
+        assert_eq!(first_min(&[5.0, 5.0, 2.0, 5.0, 2.0]), (2, 2.0));
+        assert_eq!(first_min(&[f64::INFINITY; 6]), (0, f64::INFINITY));
+    }
 }
