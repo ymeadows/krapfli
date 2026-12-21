@@ -8,7 +8,7 @@
 #   miri       up to 3 hours
 #   fuzz       7 targets in parallel, fuzz_seconds each (default 10 minutes)
 #   proptest   workspace tests in release mode with PROPTEST_CASES=10000
-#   mutants    krapfli-opt in 8 shards, krapfli-seed in 30 (mutants_seed), the other crates in 4 shards (each
+#   mutants    krapfli-opt in 20 shards, krapfli-seed in 30 (mutants_seed), the other crates in 10 shards (each
 #              shard has a 6 hour limit; hosted runners stop a job at 6 hours)
 #   anneal     about 1 hour (Lean proofs through Anneal, x86-64 Linux only)
 #
@@ -256,18 +256,36 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: opt, args: "--package krapfli-opt", shard: 0, count: 8 }
-          - { name: opt, args: "--package krapfli-opt", shard: 1, count: 8 }
-          - { name: opt, args: "--package krapfli-opt", shard: 2, count: 8 }
-          - { name: opt, args: "--package krapfli-opt", shard: 3, count: 8 }
-          - { name: opt, args: "--package krapfli-opt", shard: 4, count: 8 }
-          - { name: opt, args: "--package krapfli-opt", shard: 5, count: 8 }
-          - { name: opt, args: "--package krapfli-opt", shard: 6, count: 8 }
-          - { name: opt, args: "--package krapfli-opt", shard: 7, count: 8 }
-          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 0, count: 4 }
-          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 1, count: 4 }
-          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 2, count: 4 }
-          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 3, count: 4 }
+          - { name: opt, args: "--package krapfli-opt", shard: 0, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 1, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 2, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 3, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 4, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 5, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 6, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 7, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 8, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 9, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 10, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 11, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 12, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 13, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 14, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 15, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 16, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 17, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 18, count: 20 }
+          - { name: opt, args: "--package krapfli-opt", shard: 19, count: 20 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 0, count: 10 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 1, count: 10 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 2, count: 10 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 3, count: 10 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 4, count: 10 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 5, count: 10 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 6, count: 10 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 7, count: 10 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 8, count: 10 }
+          - { name: rest, args: "--package krapfli --package krapfli-cli --package krapfli-lz --package krapfli-verified", shard: 9, count: 10 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
