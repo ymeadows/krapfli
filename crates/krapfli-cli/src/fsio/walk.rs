@@ -49,7 +49,7 @@ impl DirChain {
             let info = next
                 .info()
                 .map_err(|e| RunError::io("open directory of", Some(shown.to_string()), e))?;
-            if info.kind != Kind::Dir || !link.id.admits(info.id) {
+            if !info.is_still(Kind::Dir, link.id) {
                 return Err(changed(shown));
             }
             dir = Some(next);
@@ -102,7 +102,7 @@ impl Walked {
         let info = dir
             .stat_at(&self.name)
             .map_err(|e| RunError::io("open input", Some(shown.to_string()), e))?;
-        if info.kind != Kind::File || !self.id.admits(info.id) {
+        if !info.is_still(Kind::File, self.id) {
             return Err(changed(shown));
         }
         Ok((dir, info))
@@ -119,7 +119,7 @@ impl Walked {
             .metadata()
             .map_err(|e| RunError::io("open input", Some(shown.to_string()), e))?;
         let info = sys::info_of(&meta);
-        if info.kind != Kind::File || !self.id.admits(info.id) {
+        if !info.is_still(Kind::File, self.id) {
             return Err(changed(shown));
         }
         Ok((dir, file, info))

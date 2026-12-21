@@ -146,10 +146,18 @@ fn start_workers(shared: &Arc<Shared>, queue: &Arc<Queue>) -> Receiver<Event> {
             started = started.saturating_add(1);
         }
     }
-    if started == 0 {
+    if caller_runs_jobs(started) {
         worker(shared, queue, &tx);
     }
     rx
+}
+
+/// Whether the calling thread runs jobs too, given how many workers
+/// started: only when none did. Jobs therefore run on at least one thread
+/// and never on more threads than the workers that `--memory-limit` was
+/// divided among, so each job stays within its share.
+fn caller_runs_jobs(started: usize) -> bool {
+    started == 0
 }
 
 /// Per-run state of the calling thread.

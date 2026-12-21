@@ -21,6 +21,16 @@ fn parallelism_shares_the_cores() {
 }
 
 #[test]
+fn jobs_run_on_one_thread_or_only_on_the_workers() {
+    // The memory limit is split among the workers, so the calling thread
+    // must not run jobs alongside them; with no worker, it runs them alone.
+    for started in 0..=8usize {
+        let runners = started.saturating_add(usize::from(caller_runs_jobs(started)));
+        assert_eq!(runners, started.max(1), "{started} workers started");
+    }
+}
+
+#[test]
 fn totals_count_each_outcome() {
     let mut t = Totals::default();
     let mut r = failed_report(CliError::Run(RunError::OutOfMemory));

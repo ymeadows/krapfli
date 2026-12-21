@@ -217,3 +217,6 @@ pub fn by_long(name: &str) -> Option<&'static OptSpec> {
 pub fn by_short(letter: char) -> Option<&'static OptSpec> {
     OPTIONS.iter().find(|o| o.short == Some(letter))
 }
+
+#[cfg(test)]
+mod tests;

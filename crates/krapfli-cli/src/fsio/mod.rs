@@ -118,6 +118,17 @@ pub struct Info {
     pub gid: Option<u32>,
 }
 
+impl Info {
+    /// Whether this (taken from an opened handle) is still what was checked
+    /// earlier by name: of kind `kind`, and the file seen then as `seen`. A
+    /// name swapped between the check and the open fails here, whether it now
+    /// names another kind of file (a FIFO, a directory) or another file of
+    /// the same kind.
+    fn is_still(self, kind: Kind, seen: FileId) -> bool {
+        self.kind == kind && seen.admits(self.id)
+    }
+}
+
 /// The identities of every input file of a run, collected at planning, so
 /// no output of the run can replace any of them.
 #[derive(Debug, Default)]
@@ -390,7 +401,7 @@ fn open_named(path: &Path, shown: &str) -> Result<(File, Info), RunError> {
     )?;
     let file = sys::open_input_path(path).map_err(open_error)?;
     let info = sys::info_of(&file.metadata().map_err(open_error)?);
-    if info.kind != Kind::File || !pre.id.admits(info.id) {
+    if !info.is_still(Kind::File, pre.id) {
         return Err(RunError::NotRegular {
             path: shown.to_string(),
         });

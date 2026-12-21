@@ -540,3 +540,28 @@ fn live_temp_files_are_registered_for_interrupt_cleanup_until_dropped() {
     assert!(!registered(&path_b));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn an_opened_file_must_still_be_the_kind_and_file_checked_by_name() {
+    let id = |key| FileId { key };
+    let seen = id(Some((1, 2)));
+    let opened = |kind, now| Info {
+        kind,
+        id: now,
+        len: 0,
+        mode: None,
+        gid: None,
+    };
+    assert!(opened(Kind::File, seen).is_still(Kind::File, seen));
+    assert!(opened(Kind::Dir, seen).is_still(Kind::Dir, seen));
+    // Swapped for another kind of file under the same identity (or none known).
+    assert!(!opened(Kind::Other, seen).is_still(Kind::File, seen));
+    assert!(!opened(Kind::Other, id(None)).is_still(Kind::File, id(None)));
+    // Swapped for another file of the same kind.
+    assert!(!opened(Kind::File, id(Some((1, 3)))).is_still(Kind::File, seen));
+    assert!(!opened(Kind::File, id(None)).is_still(Kind::File, seen));
+    // Both changed.
+    assert!(!opened(Kind::Dir, id(Some((9, 9)))).is_still(Kind::File, seen));
+    // Where the platform has no identities, only the kind can be checked.
+    assert!(opened(Kind::File, id(Some((1, 3)))).is_still(Kind::File, id(None)));
+}
