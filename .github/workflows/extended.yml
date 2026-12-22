@@ -165,7 +165,7 @@ jobs:
     name: miri (pure-Rust crates)
     if: inputs.miri
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -184,8 +184,9 @@ jobs:
       # Measured locally (12/11/2026, Apple M-series): krapfli-lz --lib takes about 3 minutes under
       # Miri with no findings, but integration tests that process large inputs (for example
       # krapfli-lz tests/edge.rs periodic_patterns) exceed 8 minutes each. The default run is
-      # therefore the unit tests (--lib) of krapfli and krapfli-lz. krapfli-opt was dropped on
-      # 12/21/2026: with it the job hit a 350 minute limit twice on a hosted runner. Extend the command
+      # therefore the unit tests (--lib) of krapfli-lz only. On a hosted runner the job hit a 350
+      # minute limit twice with krapfli-opt included and once more with krapfli and krapfli-lz
+      # (12/21/2026), so both were dropped. None of these crates contains unsafe code. Extend the command
       # once the slow integration tests gain `#[cfg_attr(miri, ignore)]` or a Miri-sized input.
       - name: Miri
         env:
@@ -195,7 +196,7 @@ jobs:
           PROPTEST_MAX_SHRINK_ITERS: "0"
         run: |
           cargo miri setup
-          cargo miri test -p krapfli -p krapfli-lz --lib
+          cargo miri test -p krapfli-lz --lib
 
   fuzz:
     name: fuzz (${{ matrix.target }})
