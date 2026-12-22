@@ -47,7 +47,12 @@ package signature. Verify those with `gh attestation verify`.
 
 ## One-time setup
 
-- **npm:** create the `ymeadows` organization, run `npm login`, then `packaging/bootstrap_npm.sh`.
+- **Allowed actions:** the repository runs only the actions listed under Settings, Actions,
+  General. The three that only `publish.yml` uses are listed by commit, so when Dependabot updates
+  one of them, update its entry too. Otherwise GitHub refuses to start the workflow
+  ("startup failure"), and the dry run does not catch that.
+- **npm:** create the `ymeadows` organization, run `npm login`, then `packaging/bootstrap_npm.sh`
+  in a terminal window.
   After the first release, set each package's publishing access to "Require two-factor
   authentication and disallow tokens".
 - **PyPI:** add a pending trusted publisher: project `krapfli`, owner `ymeadows`, repository
