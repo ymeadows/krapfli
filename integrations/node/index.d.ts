@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 export interface BinaryOptions {
-  /** Path to the krapfli executable. Overrides KRAPFLI_BIN and PATH. */
+  /** Path to the krapfli executable. Overrides KRAPFLI_BIN, the bundled binary, and PATH. */
   binary?: string;
 }
 
@@ -85,7 +85,9 @@ export const DEFAULT_EFFORT: number;
 export const DEFAULT_CACHE_DIR: string;
 export const INSTALL_HELP: string;
 
-/** Locate the binary: `binary` option, then KRAPFLI_BIN, then PATH. Throws KrapfliError. */
+/** The binary installed by the platform package, or null when there is none. */
+export function bundledBinary(resolve?: (id: string) => string): string | null;
+/** Locate the binary: `binary` option, then KRAPFLI_BIN, then the bundled binary, then PATH. Throws KrapfliError. */
 export function findBinary(options?: BinaryOptions): string;
 /** Output of `krapfli --version`. */
 export function getVersion(binary: string): Promise<string>;

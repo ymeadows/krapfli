@@ -1,8 +1,7 @@
 # Vite
 
 `vite-plugin-krapfli` precompresses the build output. It is a thin wrapper over the Node package.
-See [README.md](README.md) for installing the binary and the packages (they are not published yet,
-so install from a checkout).
+See [README.md](README.md) for installation.
 
 ```js
 // vite.config.js

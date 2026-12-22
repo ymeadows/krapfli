@@ -4,16 +4,13 @@ webpack 5 plugin that precompresses emitted files to `.br` with
 [krapfli](https://github.com/ymeadows/krapfli). It wraps the [`krapfli`](../node) Node package,
 which does the caching, parallelism, and safe file handling.
 
-> **Not published yet.** Use it from a checkout of the repository, as described below.
-
 ## Install
 
-Install the `krapfli` binary (`cargo install --locked --git https://github.com/ymeadows/krapfli krapfli-cli`),
-then add both packages from a checkout, in one command:
-
 ```sh
-npm install --save-dev /path/to/krapfli/integrations/node /path/to/krapfli/integrations/webpack
+npm install --save-dev krapfli-webpack-plugin
 ```
+
+This also installs the `krapfli` package with its binary for Linux or macOS (x64 or arm64).
 
 ## Use
 

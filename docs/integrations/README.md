@@ -21,29 +21,18 @@ the CPU of effort 5 for a small extra gain.
 | [ci.md](ci.md) | GitHub Actions with caching |
 | [serving.md](serving.md) | Serving the `.br` files correctly |
 
-## 1. Install the binary
+## Install
 
 ```sh
-cargo install --locked --git https://github.com/ymeadows/krapfli krapfli-cli
+npm install --save-dev krapfli                  # Node API, krapfli-dir, and the krapfli binary
+npm install --save-dev vite-plugin-krapfli      # Vite and Rollup plugin
+npm install --save-dev krapfli-webpack-plugin   # webpack plugin
 ```
 
-This needs a Rust toolchain and a C compiler. A prebuilt binary from GitHub Releases will also work
-once releases are published. Put it on `PATH`, or point the `KRAPFLI_BIN` environment variable at it.
-The Node packages find it in that order: the `binary` option, `KRAPFLI_BIN`, then `PATH`.
-
-## 2. Install the npm packages (from a checkout)
-
-The npm packages are **not published yet**. Until they are, use them from a checkout:
-
-```sh
-git clone https://github.com/ymeadows/krapfli
-npm install --save-dev /path/to/krapfli/integrations/node          # krapfli, krapfli-dir
-npm install --save-dev /path/to/krapfli/integrations/node /path/to/krapfli/integrations/vite     # Vite plugin
-npm install --save-dev /path/to/krapfli/integrations/node /path/to/krapfli/integrations/webpack  # webpack plugin
-```
-
-Install the Node package in the same command as a plugin, because the plugins depend on `krapfli` and
-that package is not on the registry. The `krapfli-dir` command then runs as `npx krapfli-dir`.
+The plugins install the `krapfli` package themselves, and that package brings the binary for Linux
+or macOS (x64 or arm64). To use another binary, set the `binary` option or the `KRAPFLI_BIN`
+environment variable. Without a bundled binary, `krapfli` on `PATH` is used; the
+[main README](../../README.md#install) lists other ways to install it.
 
 ## What every integration does
 

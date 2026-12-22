@@ -1,7 +1,6 @@
 # webpack and Next.js
 
-`krapfli-webpack-plugin` supports webpack 5. See [README.md](README.md) for installing the binary and
-the packages (not published yet, so install from a checkout).
+`krapfli-webpack-plugin` supports webpack 5. See [README.md](README.md) for installation.
 
 ```js
 // webpack.config.js

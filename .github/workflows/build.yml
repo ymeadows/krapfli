@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: MIT
+# Builds, packages, and signs everything a release ships. Called only by release.yml.
+#
+# This is a separate reusable workflow so that the provenance meets SLSA v1 Build Level 3: the
+# signed statement names this file as the builder, and the caller cannot change its steps. The
+# jobs that run code from the repository or its dependencies hold no signing permission; only
+# the last job does, and it runs nothing but the attestation action. Nothing is cached, because
+# a cache would let another workflow run influence the build.
+#
+# Action pinning: see the note at the top of ci.yml.
+name: build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  PINNED_TOOLCHAIN: "1.100.1"
+  TAG: ${{ github.ref_name }}
+  # Cuts the Linux binaries from 13 MB to about 2 MB. Function names stay, for backtraces.
+  CARGO_PROFILE_RELEASE_STRIP: debuginfo
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # musl makes the Linux binaries static, so they run on any distribution. The output
+          # and the speed match the glibc build (compared on 12/22/2026).
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install "$PINNED_TOOLCHAIN" --profile minimal --no-self-update --target "$TARGET"
+          rustup default "$PINNED_TOOLCHAIN"
+      - name: Tag matches the workspace version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          [ "v$version" = "$TAG" ] || { echo "Cargo.toml has $version but the tag is $TAG"; exit 1; }
+      # Records the dependency list in the binary, so vulnerability scanners can read it.
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: cargo-auditable
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo auditable build --release --locked -p krapfli-cli --target "$TARGET"
+      - name: Smoke test (round trip through the built binary)
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bin="target/$TARGET/release/krapfli"
+          "$bin" --version
+          "$bin" --effort 1 -o smoke.br README.md
+          test -s smoke.br
+          test "$(wc -c < smoke.br)" -lt "$(wc -c < README.md)"
+          node -e 'const fs = require("fs"); if (!require("zlib").brotliDecompressSync(fs.readFileSync("smoke.br")).equals(fs.readFileSync("README.md"))) process.exit(1)'
+          # The draft job checks that every platform produced the same bytes.
+          "$bin" -q -c README.md > "output-$TARGET.br"
+      - name: Package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          name="krapfli-$TAG-$TARGET"
+          mkdir "$name"
+          cp "target/$TARGET/release/krapfli" LICENSE README.md THIRD_PARTY_NOTICES.md docs/krapfli.1 "$name/"
+          tar -czf "$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: krapfli-${{ matrix.target }}
+          path: |
+            krapfli-*.tar.gz
+            output-*.br
+          if-no-files-found: error
+
+  package:
+    name: package
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: krapfli-*
+          path: dist
+          merge-multiple: true
+      - name: Every platform compressed the same input to the same bytes
+        run: |
+          for file in dist/output-*.br; do cmp dist/output-x86_64-unknown-linux-musl.br "$file"; done
+          rm dist/output-*.br
+      - name: Install nfpm
+        env:
+          NFPM_VERSION: "2.49.2"
+          # From the release's checksums.txt, read on 12/22/2026.
+          NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
+        run: |
+          archive="nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --tlsv1.2 -fsSLO \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/${archive}"
+          echo "${NFPM_SHA256}  ${archive}" | sha256sum --check --strict
+          tar -xzf "$archive" nfpm
+      - name: Build the Linux packages
+        run: PATH="$RUNNER_TEMP:$PATH" packaging/build_linux_packages.sh "${TAG#v}" dist dist
+      - name: Build the npm packages, the wheels, and the Homebrew formula
+        run: |
+          python3 packaging/build_packages.py all --version "${TAG#v}" --dist dist --out packages
+          cp packages/formula/krapfli.rb packages/wheels/*.whl dist/
+          for package in packages/npm/*/; do
+            file="$(npm pack --silent --pack-destination packages "$package")"
+            # The number keeps the publishing order.
+            mv "packages/$file" "dist/npm-$(basename "$package")-${TAG#v}.tgz"
+          done
+      - name: List the checksums
+        run: |
+          cd dist
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  attest:
+    name: attest
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write # sign the build provenance
+      attestations: write # store the build provenance
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*

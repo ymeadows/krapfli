@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import {
-  compressDirectory, compressFile, compressFiles, defaultConcurrency, findBinary, formatSummary, KrapfliError,
+  bundledBinary, compressDirectory, compressFile, compressFiles, defaultConcurrency, findBinary, formatSummary, KrapfliError,
 } from '../index.js';
 import { assertDecodesTo, leftoverTemps, sampleText, tempDir, testBinary } from './_helpers.js';
 
@@ -17,7 +17,7 @@ process.env.KRAPFLI_BIN = BIN;
 const execFileP = promisify(execFile);
 const base = (dir, extra = {}) => ({ effort: 1, concurrency: 2, cacheDir: path.join(dir, '.cache'), ...extra });
 
-test('findBinary: option, then env, then PATH, else a clear error', () => {
+test('findBinary: option, then env, then bundled, then PATH, else a clear error', () => {
   assert.equal(findBinary({ binary: BIN }), BIN);
   assert.equal(findBinary(), BIN); // KRAPFLI_BIN
   const savedBin = process.env.KRAPFLI_BIN;
@@ -30,7 +30,7 @@ test('findBinary: option, then env, then PATH, else a clear error', () => {
     assert.throws(() => findBinary(), (e) => {
       assert.ok(e instanceof KrapfliError);
       assert.equal(e.code, 'KRAPFLI_NOT_FOUND');
-      assert.match(e.message, /cargo install --locked --git https:\/\/github\.com\/ymeadows\/krapfli krapfli-cli/);
+      assert.match(e.message, /https:\/\/github\.com\/ymeadows\/krapfli#install/);
       return true;
     });
     assert.throws(() => findBinary({ binary: '/nonexistent/krapfli' }), /not found or not executable/);
@@ -42,10 +42,48 @@ test('findBinary: option, then env, then PATH, else a clear error', () => {
   }
 });
 
+test('findBinary does not take the launcher in node_modules/.bin for the native binary', () => {
+  const dir = path.join(tempDir(), 'node_modules', '.bin');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.symlinkSync(BIN, path.join(dir, 'krapfli'));
+  const { KRAPFLI_BIN: savedBin, PATH: savedPath } = process.env;
+  try {
+    delete process.env.KRAPFLI_BIN;
+    process.env.PATH = dir;
+    assert.throws(() => findBinary(), { code: 'KRAPFLI_NOT_FOUND' });
+  } finally {
+    process.env.KRAPFLI_BIN = savedBin;
+    process.env.PATH = savedPath;
+  }
+});
+
+test('bundledBinary: the platform package if it is installed, else null', () => {
+  const dir = tempDir();
+  fs.mkdirSync(path.join(dir, 'bin'));
+  fs.copyFileSync(BIN, path.join(dir, 'bin', 'krapfli'));
+  const resolve = (id) => {
+    assert.equal(id, `@ymeadows/krapfli-${process.platform}-${process.arch}/package.json`);
+    return path.join(dir, 'package.json');
+  };
+  assert.equal(bundledBinary(resolve), path.join(dir, 'bin', 'krapfli'));
+  assert.equal(bundledBinary(() => { throw new Error('not installed'); }), null);
+});
+
+test('krapfli launcher passes arguments, output, and the exit status through', async () => {
+  const launcher = path.resolve(import.meta.dirname, '../bin/krapfli.js');
+  const { stdout } = await execFileP(process.execPath, [launcher, '--version']);
+  assert.match(stdout, /^krapfli \d/);
+  await assert.rejects(execFileP(process.execPath, [launcher, '--no-such-option']), { code: 2 });
+  await assert.rejects(
+    execFileP(process.execPath, [launcher, '--version'], { env: { ...process.env, KRAPFLI_BIN: '' } }),
+    { code: 1 },
+  );
+});
+
 test('missing binary rejects compressDirectory with install instructions', async () => {
   const dir = tempDir();
   fs.writeFileSync(path.join(dir, 'a.js'), sampleText());
-  await assert.rejects(compressDirectory(dir, { binary: '/nonexistent/krapfli' }), /Install it with/);
+  await assert.rejects(compressDirectory(dir, { binary: '/nonexistent/krapfli' }), /#install/);
   assert.equal(fs.existsSync(path.join(dir, 'a.js.br')), false);
 });
 
@@ -188,7 +226,7 @@ test('krapfli-dir CLI', async () => {
   assertDecodesTo(path.join(dir, 'a.js.br'), fs.readFileSync(path.join(dir, 'a.js')));
   await assert.rejects(execFileP(process.execPath, [bin]), (e) => e.code === 2);
   await assert.rejects(execFileP(process.execPath, [bin, '--effort', 'x', dir]), (e) => e.code === 2);
-  await assert.rejects(execFileP(process.execPath, [bin, '--binary', '/nonexistent/krapfli', dir]), (e) => e.code === 1 && /Install it with/.test(e.stderr));
+  await assert.rejects(execFileP(process.execPath, [bin, '--binary', '/nonexistent/krapfli', dir]), (e) => e.code === 1 && /#install/.test(e.stderr));
 });
 
 // ---- cache and binary output verification ----

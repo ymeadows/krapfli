@@ -43,17 +43,31 @@ The design decision and the experiments behind it are recorded in `docs/developm
 
 ## Install
 
-Prebuilt binaries for Linux (x86-64, arm64) and macOS (arm64) are attached to each
-[GitHub release](https://github.com/ymeadows/krapfli/releases) once the first release is
-published. Until then, or on other platforms, build from source. You need Rust 1.95 or later
-and a C compiler for the vendored reference encoder.
+| With | Command |
+| --- | --- |
+| Homebrew (macOS, Linux) | `brew install ymeadows/tap/krapfli` |
+| npm | `npm install --save-dev krapfli`, or `npx krapfli` to run it once |
+| Python | `pipx install krapfli`, or `uvx krapfli` to run it once |
+| Cargo | `cargo install --locked krapfli-cli`, or `cargo binstall krapfli-cli` for a prebuilt binary |
+| Container | `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/ymeadows/krapfli app.js` |
+| mise | `mise use github:ymeadows/krapfli` |
+| Debian, Ubuntu | download the `.deb` from the [latest release](https://github.com/ymeadows/krapfli/releases/latest), then `sudo apt install ./krapfli_*.deb` |
+| Fedora, RHEL | download the `.rpm`, then `sudo dnf install ./krapfli-*.rpm` |
+| Alpine | download the `.apk`, then `sudo apk add --allow-untrusted ./krapfli_*.apk` |
+
+All of these except `cargo install`, which compiles from source and needs Rust 1.95 or later,
+install the same prebuilt binary for x86-64 or arm64. The Linux binary is static, so it runs on
+any distribution. The archives on the release page hold the same binary.
+
+Every file of a release from 0.1.1 on has signed SLSA Build Level 3 provenance. To check that
+a download was built from this repository:
 
 ```sh
-cargo install --locked --git https://github.com/ymeadows/krapfli krapfli-cli
-krapfli --version
+gh attestation verify krapfli-*.tar.gz --repo ymeadows/krapfli \
+  --signer-workflow ymeadows/krapfli/.github/workflows/build.yml
 ```
 
-Or from a checkout:
+To build from a checkout:
 
 ```sh
 cargo build --release -p krapfli-cli
@@ -115,8 +129,7 @@ drive it through small wrappers that add caching and file selection. They live i
 | esbuild, shell scripts, Makefiles, CI | the `krapfli-dir` command, or `find` with `xargs` |
 | Node.js scripts | the `krapfli` npm package |
 
-The npm packages are not published to the npm registry yet; the guides explain how to use
-them from a checkout. [`docs/integrations/serving.md`](docs/integrations/serving.md) covers
+[`docs/integrations/serving.md`](docs/integrations/serving.md) covers
 how to serve the `.br` files from nginx, Caddy, Apache, and object storage.
 
 ## Guarantees

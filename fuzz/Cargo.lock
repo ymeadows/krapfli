@@ -55,14 +55,14 @@ dependencies = [
 
 [[package]]
 name = "krapfli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "krapfli-verified",
 ]
 
 [[package]]
 name = "krapfli-cref"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cc",
 ]
@@ -80,11 +80,11 @@ dependencies = [
 
 [[package]]
 name = "krapfli-seed"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "krapfli-verified"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "libc"

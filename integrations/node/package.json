@@ -1,6 +1,6 @@
 {
   "name": "krapfli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Precompress build output with the krapfli Brotli encoder: caching, bounded concurrency, safe file handling.",
   "keywords": ["brotli", "compression", "krapfli", "precompress", "build"],
   "license": "MIT",
@@ -22,6 +22,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
+    "krapfli": "./bin/krapfli.js",
     "krapfli-dir": "./bin/krapfli-dir.js"
   },
   "files": ["index.js", "index.d.ts", "bin", "README.md", "LICENSE"],
