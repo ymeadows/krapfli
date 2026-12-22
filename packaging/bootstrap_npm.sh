@@ -13,6 +13,10 @@ packages=(
   @ymeadows/krapfli-darwin-x64 @ymeadows/krapfli-darwin-arm64
   krapfli vite-plugin-krapfli krapfli-webpack-plugin
 )
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+  echo "Run this in a terminal window: npm has to ask for two-factor authentication." >&2
+  exit 1
+fi
 echo "Logged in to npm as $(npm whoami)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -28,12 +32,17 @@ for name in "${packages[@]}"; do
   npm publish --access public --tag bootstrap
 done
 
+failed=0
 for name in "${packages[@]}"; do
-  if npm trust list "$name" --json 2>/dev/null | grep -q 'publish.yml'; then
+  if grep -q 'publish.yml' <<< "$(npm trust list "$name" --json 2>/dev/null)"; then
     echo "$name already trusts publish.yml"
     continue
   fi
-  npm trust github "$name" --file publish.yml --repo ymeadows/krapfli --env npm --allow-stage-publish --yes
+  npm trust github "$name" --file publish.yml --repo ymeadows/krapfli --env npm --allow-stage-publish --yes || { echo "FAILED: $name" >&2; failed=1; }
   sleep 2 # npm asks for a pause between calls to stay under its rate limit
 done
+if [ "$failed" = 1 ]; then
+  echo "Some publishers were not added. If npm said one already exists, that package is fine." >&2
+  exit 1
+fi
 echo "Done. Publish a release within 2 days."
