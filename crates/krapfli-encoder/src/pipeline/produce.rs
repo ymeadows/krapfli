@@ -3,7 +3,7 @@
 
 use super::workers::map;
 use super::{Run, Slot, Status};
-use crate::error::RunError;
+use crate::EncodeError;
 use crate::seeds::{Derive, Role, produce};
 use crate::window;
 use krapfli::parse_with_output;
@@ -19,7 +19,7 @@ struct Produced {
 /// Produces every seed: those that need the encoder in parallel, then those
 /// derived from the stock seed, then (in parallel) the derived ones that
 /// could not be derived but may run the encoder.
-pub(super) fn produce_all(run: &Run<'_>, slots: &mut [Slot]) -> Result<(), RunError> {
+pub(super) fn produce_all(run: &Run<'_>, slots: &mut [Slot]) -> Result<(), EncodeError> {
     let seeds = run.cfg.seeds;
     let direct: Vec<usize> = (0..seeds.len())
         .filter(|&i| seeds.get(i).is_some_and(|s| s.derive == Derive::Never))

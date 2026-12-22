@@ -24,8 +24,8 @@
 //! meta-block. The test `derived_windows_match_the_encoder` checks this
 //! against the encoder.
 
-use crate::checked;
 use core::num::NonZeroUsize;
+use core::slice::Chunks;
 use krapfli::Error as CoreError;
 use krapfli::ir::{
     BlockSplit, Command, CompressedMetaBlock, ContextMode, DistSymbol, DistanceParams, MetaBlock,
@@ -51,6 +51,16 @@ const MAX_META_BLOCK: NonZeroUsize = match NonZeroUsize::new(1 << 24) {
     Some(n) => n,
     None => NonZeroUsize::MIN,
 };
+
+/// `data` in chunks of `size` items (the last may be shorter):
+/// `slice::chunks` with a chunk size that cannot be zero.
+fn chunks<T>(data: &[T], size: NonZeroUsize) -> Chunks<'_, T> {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "`size` is a `NonZeroUsize`, so `chunks` cannot panic"
+    )]
+    data.chunks(size.get())
+}
 
 /// How a seed stream is produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -395,7 +405,7 @@ mod reference {
 /// meta-blocks (the serializer stores a block uncompressed if that is smaller).
 #[must_use]
 pub fn builtin_stream(data: &[u8], lgwin: u8) -> Stream {
-    let meta_blocks = checked::chunks(data, MAX_META_BLOCK)
+    let meta_blocks = chunks(data, MAX_META_BLOCK)
         .map(|chunk| {
             let insert_len = u32::try_from(chunk.len()).unwrap_or(u32::MAX);
             MetaBlock::Compressed(Box::new(CompressedMetaBlock {

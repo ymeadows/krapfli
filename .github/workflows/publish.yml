@@ -49,7 +49,7 @@ jobs:
         id: missing
         run: |
           args=""
-          for crate in krapfli-verified krapfli krapfli-lz krapfli-cref krapfli-seed krapfli-opt krapfli-cli; do
+          for crate in krapfli-verified krapfli krapfli-lz krapfli-cref krapfli-seed krapfli-opt krapfli-encoder krapfli-cli; do
             # A crate that does not exist is a 404, which leaves the index file empty.
             index="$(curl --proto '=https' -sSL "https://index.crates.io/kr/ap/$crate")"
             grep -qF "\"vers\":\"${TAG#v}\"" <<< "$index" || args="$args -p $crate"

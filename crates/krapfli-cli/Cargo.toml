@@ -38,16 +38,15 @@ default = ["seed"]
 # byte-identical to the Google C encoder v1.2.1 at qualities 10 and 11.
 # Without it the tool still works, seeded from a trivial stream built by
 # krapfli, and gives no "never larger than brotli -q 11" guarantee.
-seed = ["dep:krapfli-seed"]
+seed = ["krapfli-encoder/seed"]
 # Use the vendored Google C encoder for the reference seeds instead of
 # krapfli-seed (same bytes; for comparison). Links C code into the binary.
-cref = ["seed", "dep:krapfli-cref"]
+cref = ["seed", "krapfli-encoder/cref"]
 
 [dependencies]
 krapfli = { path = "../krapfli", version = "0.1.1" }
+krapfli-encoder = { path = "../krapfli-encoder", version = "0.1.1", default-features = false }
 krapfli-opt = { path = "../krapfli-opt", version = "0.1.1" }
-krapfli-seed = { path = "../krapfli-seed", version = "0.1.1", optional = true }
-krapfli-cref = { path = "../krapfli-cref", version = "0.1.1", optional = true }
 # Signal handling without `unsafe` in this crate (see src/signals.rs). Only the
 # `flag` module is used, so the default `iterator` feature stays off.
 signal-hook = { version = "0.4.6", default-features = false }

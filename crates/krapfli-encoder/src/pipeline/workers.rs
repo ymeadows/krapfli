@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! A fixed pool of scoped worker threads that maps a function over indices.
 
-use crate::error::RunError;
+use crate::EncodeError;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -20,8 +20,8 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 ///
 /// # Errors
 ///
-/// [`RunError::Worker`] if no thread could be started or one panicked.
-pub(super) fn map<T, F>(count: usize, threads: usize, f: F) -> Result<Vec<T>, RunError>
+/// [`EncodeError::Worker`] if no thread could be started or one panicked.
+pub(super) fn map<T, F>(count: usize, threads: usize, f: F) -> Result<Vec<T>, EncodeError>
 where
     T: Send,
     F: Fn(usize) -> T + Sync,
@@ -39,7 +39,7 @@ where
             *slot = Some(value);
         }
     };
-    let mut failure: Option<RunError> = None;
+    let mut failure: Option<EncodeError> = None;
     thread::scope(|scope| {
         let mut handles = Vec::new();
         for _ in 0..workers {
@@ -52,11 +52,11 @@ where
             }
         }
         if handles.is_empty() {
-            failure = Some(RunError::Worker("could not start a worker thread"));
+            failure = Some(EncodeError::Worker("could not start a worker thread"));
         }
         for handle in handles {
             if handle.join().is_err() && failure.is_none() {
-                failure = Some(RunError::Worker("a worker thread panicked"));
+                failure = Some(EncodeError::Worker("a worker thread panicked"));
             }
         }
     });
@@ -68,7 +68,7 @@ where
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .into_iter()
         .collect::<Option<Vec<T>>>()
-        .ok_or(RunError::Worker("a work item was not run"))
+        .ok_or(EncodeError::Worker("a work item was not run"))
 }
 
 #[cfg(test)]
@@ -100,7 +100,10 @@ mod tests {
             i
         })
         .unwrap_err();
-        assert!(matches!(err, RunError::Worker("a worker thread panicked")));
+        assert!(matches!(
+            err,
+            EncodeError::Worker("a worker thread panicked")
+        ));
     }
 
     #[test]

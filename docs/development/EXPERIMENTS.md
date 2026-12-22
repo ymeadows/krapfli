@@ -56,6 +56,23 @@ The project owner made these decisions after the requirements audit of December 
 8. **Registries.** Names on crates.io and npm will be reserved and published later by the
    owner. Nothing is published yet.
 
+## D-003: A C interface, and `unsafe` in it (December 22, 2026)
+
+`krapfli-ffi` lets C and C++ programs call krapfli in memory. The first user is lzbench, which
+calls every codec that way. A C interface has to accept raw pointers, so it cannot forbid
+`unsafe`. Checked against the conditions for an exception in PROJECT_REQUIREMENTS.md:
+
+- Justification: there is no safe way to read a buffer that a C program owns.
+- Isolation: the `unsafe` code is in `crates/krapfli-ffi/src/abi.rs` only. The released
+  `krapfli` binary does not contain the crate.
+- Miri: clean on December 22, 2026, and a job in `extended.yml`. The tests that compress are
+  skipped there because they take too long; compression and decompression share the `unsafe` code.
+- Anneal proof: none. The code is sound only if the caller passes valid pointers and sizes, and
+  that is a promise about C code, which a proof about the Rust code can only assume.
+
+The pipeline moved from `krapfli-cli` to the new crate `krapfli-encoder`, so that the C interface
+does not contain the command line, file, and signal code. Its output did not change.
+
 ## E-001: First end-to-end pipeline versus reference quality 11 (December 11, 2026)
 
 **Hypothesis.** Re-parsing a quality 11 stream with a cost model taken from its real
@@ -607,7 +624,7 @@ allows in `src/checked.rs` plus one `rotate_right(1)`.
 Consequence for the security model: where the old code would have panicked, the encoder now does
 the nearest harmless thing and keeps going, so a defect would produce a wrong stream instead of a
 panic. krapfli decodes every candidate and compares it with the input before using it
-(`verify` in `crates/krapfli-cli/src/pipeline/mod.rs`), so a wrong seed stream is rejected.
+(`verify` in `crates/krapfli-encoder/src/pipeline/mod.rs`), so a wrong seed stream is rejected.
 
 Verification: byte-identical to the C encoder on 460 corpus files at the four default seed
 configurations (1,840 encodings, 0 different); 262 crate tests pass, including the differential

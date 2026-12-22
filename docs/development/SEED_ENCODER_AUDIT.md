@@ -17,7 +17,7 @@ tested directly.
   invariants rule out), the encoder now does the nearest harmless thing and keeps going, so a
   defect would produce a wrong stream, not a panic. krapfli decodes every candidate stream and
   compares it with the input before using it (`verify` in
-  `crates/krapfli-cli/src/pipeline/mod.rs`), so a wrong seed stream is rejected, not shipped
+  `crates/krapfli-encoder/src/pipeline/mod.rs`), so a wrong seed stream is rejected, not shipped
   [V]. Loops that could have stalled on a bad value have guards that always advance.
 - The worst outcomes an input can cause are therefore a wrong stream that krapfli rejects, an
   allocation failure (abort), or long running time. None was found by review, the differential

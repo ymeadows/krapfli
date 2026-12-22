@@ -242,6 +242,15 @@ impl RunError {
     }
 }
 
+impl From<krapfli_encoder::EncodeError> for RunError {
+    fn from(error: krapfli_encoder::EncodeError) -> Self {
+        match error {
+            krapfli_encoder::EncodeError::NoCandidate => Self::NoCandidate,
+            krapfli_encoder::EncodeError::Worker(what) => Self::Worker(what),
+        }
+    }
+}
+
 /// An I/O error in plain words, without the `(os error N)` suffix.
 #[must_use]
 pub fn io_text(e: &io::Error) -> String {
