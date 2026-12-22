@@ -4,7 +4,7 @@
 
 use super::workers::{lock, map};
 use super::{Run, Slot};
-use crate::error::RunError;
+use crate::EncodeError;
 use crate::seeds::BASIN_GROUP;
 use krapfli::ir::Stream;
 use krapfli::{SerializeOptions, parse, serialize, serialize_with};
@@ -88,7 +88,7 @@ struct Outcome {
 
 /// Runs the level-1 tier on every distinct optimized seed and returns the
 /// best screened stream of each seed group up to the effort.
-pub(super) fn screen(run: &Run<'_>, slots: &mut [Slot]) -> Result<Kept, RunError> {
+pub(super) fn screen(run: &Run<'_>, slots: &mut [Slot]) -> Result<Kept, EncodeError> {
     let list = screened(run, slots);
     let kept = Mutex::new(Kept::new(run.cfg.effort.level));
     let raws: Vec<Option<&[u8]>> = list
@@ -252,7 +252,11 @@ fn serialize_verified(
 /// only the best of a lower group stops at that group's tier: that is what
 /// the lower effort preset would have produced from it, so a higher preset
 /// is still never larger than a lower one, without a second full chain.
-pub(super) fn full_effort(run: &Run<'_>, slots: &mut [Slot], kept: Kept) -> Result<(), RunError> {
+pub(super) fn full_effort(
+    run: &Run<'_>,
+    slots: &mut [Slot],
+    kept: Kept,
+) -> Result<(), EncodeError> {
     let level = run.cfg.effort.level;
     if level <= 1 {
         return Ok(());

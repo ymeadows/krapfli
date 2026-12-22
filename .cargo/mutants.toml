@@ -119,34 +119,34 @@ exclude_re = [
     'crates/krapfli-lz/src/search\.rs:\d+:61: replace < with > in Index::step$',
 
     # window.rs `<< 1 | 1` and `<< 4 | 1` to `^` in `Header::for_lgwin`: the low bit is already zero.
-    'crates/krapfli-cli/src/window\.rs:\d+:\d+: replace \| with \^ in Header::for_lgwin$',
+    'crates/krapfli-encoder/src/window\.rs:\d+:\d+: replace \| with \^ in Header::for_lgwin$',
 
     # pipeline/mod.rs `SMALL_INPUT = 64 << 10` and its `<=`: only choose between `DictIndex::for_data` and
     # the full dictionary index, which `for_data` documents as giving exactly the same matches. `finish`
     # `(len, i) < w` to `<=`: the slot index is unique, so two tuples are never equal.
-    'crates/krapfli-cli/src/pipeline/mod\.rs:\d+:\d+: replace << with >>$',
-    'crates/krapfli-cli/src/pipeline/mod\.rs:\d+:\d+: replace <= with > in run$',
-    'crates/krapfli-cli/src/pipeline/mod\.rs:\d+:\d+: replace < with <= in finish$',
+    'crates/krapfli-encoder/src/pipeline/mod\.rs:\d+:\d+: replace << with >>$',
+    'crates/krapfli-encoder/src/pipeline/mod\.rs:\d+:\d+: replace <= with > in run$',
+    'crates/krapfli-encoder/src/pipeline/mod\.rs:\d+:\d+: replace < with <= in finish$',
 
     # pipeline/optimize.rs `Kept::offer` `(len, index) <` to `<=`: each seed index is offered once, so two
     # entries never tie. `chain` `b.len() < before` to `<=`: a later stage of equal size replaces the
     # kept stream. Not strictly equivalent: the output size is the same, but its bytes can differ, and no
     # test pins the bytes of such a tie.
-    'crates/krapfli-cli/src/pipeline/optimize\.rs:\d+:\d+: replace < with <= in Kept::offer$',
-    'crates/krapfli-cli/src/pipeline/optimize\.rs:\d+:\d+: replace < with <= in chain$',
+    'crates/krapfli-encoder/src/pipeline/optimize\.rs:\d+:\d+: replace < with <= in Kept::offer$',
+    'crates/krapfli-encoder/src/pipeline/optimize\.rs:\d+:\d+: replace < with <= in chain$',
 
     # pipeline/produce.rs `dedupe`: `&&` to `||` in the `*h == hash && *b == body` match. A body match
     # implies a hash match, so the two differ only when two different bodies collide on the 64-bit
     # `DefaultHasher` hash; a test would need a collision pinned to one std hasher version. Pinned to the
     # column: the `optimized && covers(r)` mutant in the same function is killed by
     # `a_window_that_does_not_cover_the_input_is_not_a_duplicate`.
-    'crates/krapfli-cli/src/pipeline/produce\.rs:\d+:78: replace && with \|\| in dedupe$',
+    'crates/krapfli-encoder/src/pipeline/produce\.rs:\d+:78: replace && with \|\| in dedupe$',
 
     # seeds.rs: deleting `quality` from the reference `Params`; `Params::default()` already sets 11.
     # Caution: cargo-mutants 27.1.0 does not apply exclude_re to "delete field" mutants (checked on
     # December 20, 2026: even `--exclude-re 'seeds\.rs'` leaves all seven field deletions in seeds.rs
     # listed), so this entry has no effect with that version and the mutant is still run and missed.
-    'crates/krapfli-cli/src/seeds\.rs:\d+:\d+: delete field quality from struct Params expression in reference::params$',
+    'crates/krapfli-encoder/src/seeds\.rs:\d+:\d+: delete field quality from struct Params expression in reference::params$',
 
     # fsio/output.rs `create_temp`: the retry after a temporary-name collision. The name is the process id,
     # the sub-second clock, and the attempt number, so a collision needs a leftover file with the same

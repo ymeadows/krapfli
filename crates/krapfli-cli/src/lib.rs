@@ -21,11 +21,6 @@
 //! [`signals`]: temporary files are removed and no partial output is left.
 #![forbid(unsafe_code)]
 
-// `cref` implies `seed`, so every gate names `seed` alone. With `cref` the
-// seeds come from the C encoder and krapfli-seed is linked but unused.
-#[cfg(feature = "cref")]
-use krapfli_seed as _;
-
 pub mod args;
 pub mod batch;
 mod checked;
@@ -36,13 +31,12 @@ pub mod escape;
 pub mod fsio;
 pub mod help;
 pub mod json;
-pub mod pipeline;
 pub mod report;
-pub mod seeds;
 pub mod signals;
 pub mod size;
 pub mod version;
-pub mod window;
+
+pub use krapfli_encoder::{pipeline, seeds, window};
 
 use args::{Command, Env, parse_args_env, wants_json};
 use batch::console::{self, Style};

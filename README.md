@@ -212,9 +212,11 @@ type: some structured files gain more than 5%, and already-dense files gain well
 | `crates/krapfli` | Core library: bit reader and writer, decoder, intermediate representation, serializer, prefix codes. |
 | `crates/krapfli-lz` | Match finding, including static dictionary matches. |
 | `crates/krapfli-opt` | Optimizers: parse, entropy, meta-block, effort tiers, budgets. |
+| `crates/krapfli-encoder` | The compression pipeline: seeds, optimization, verification. |
 | `crates/krapfli-cli` | The `krapfli` command. |
+| `crates/krapfli-ffi` | C interface to the pipeline and the decoder (`include/krapfli.h`). Uses `unsafe` for the caller's pointers. |
 | `crates/krapfli-seed` | The seed encoder: safe Rust, quality 10 and 11, byte-identical to the Google C encoder v1.2.1. Adopted from mbrotli; see its `PROVENANCE.md`. |
-| `crates/krapfli-cref` | Safe wrapper around the unmodified Google C encoder: the oracle for tests, fuzzing, and benchmarks, and the seed encoder only with the `cref` feature. The only crate that may use `unsafe`. |
+| `crates/krapfli-cref` | Safe wrapper around the unmodified Google C encoder: the oracle for tests, fuzzing, and benchmarks, and the seed encoder only with the `cref` feature. Uses `unsafe` to call C. |
 | `crates/krapfli-verified` | Small functions proven correct in Lean through Anneal. |
 | `verification/` | Lean specifications, proofs, and the container script that checks them. |
 | `fuzz/` | libFuzzer targets. |
@@ -225,7 +227,7 @@ type: some structured files gain more than 5%, and already-dense files gain well
 
 ## Safety and verification
 
-- Every crate except `krapfli-cref` is `#![forbid(unsafe_code)]`. The default release binary
+- Every crate except `krapfli-cref` and `krapfli-ffi` is `#![forbid(unsafe_code)]`. The default release binary
   contains no C code: `krapfli-cref` is a dev-dependency, and the seeds come from `krapfli-seed`.
 - Lints deny indexing, unchecked arithmetic, `as` conversions, `unwrap`, `expect`, and panics.
   Allocation of attacker-influenced sizes is fallible and bounded by explicit limits. This

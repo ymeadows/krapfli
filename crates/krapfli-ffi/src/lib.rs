@@ -14,8 +14,8 @@ mod abi;
 pub use abi::{krapfli_compress, krapfli_compress_bound, krapfli_decompress};
 
 use krapfli::Limits;
-use krapfli_cli::pipeline::{self, PipelineConfig};
-use krapfli_cli::seeds;
+use krapfli_encoder::pipeline::{self, PipelineConfig};
+use krapfli_encoder::seeds;
 use krapfli_opt::Effort;
 
 /// Why a call failed. The values are part of the C interface.

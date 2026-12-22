@@ -19,7 +19,7 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 
 [dependencies]
 krapfli = { path = "../krapfli", version = "0.1.1" }
-krapfli-cli = { path = "../krapfli-cli", version = "0.1.1" }
+krapfli-encoder = { path = "../krapfli-encoder", version = "0.1.1" }
 krapfli-opt = { path = "../krapfli-opt", version = "0.1.1" }
 
 # This crate cannot use `[lints] workspace = true` because the workspace sets

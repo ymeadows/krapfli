@@ -115,7 +115,7 @@ fn seeds_whose_stream_is_wrong_are_reported_and_the_next_seed_wins() {
 fn no_verified_seed_is_an_error() {
     let list = [manual_seed(SeedKind::Original, Role::Original)];
     let cfg = config(b"abcd", &list);
-    assert!(matches!(run(&cfg), Err(RunError::NoCandidate)));
+    assert!(matches!(run(&cfg), Err(EncodeError::NoCandidate)));
 }
 
 fn slot_with(index: usize, raw: Option<Vec<u8>>, best: Option<Vec<u8>>) -> Slot {
@@ -180,10 +180,13 @@ fn the_smallest_stream_wins_and_ties_go_to_the_earlier_seed() {
 fn no_stream_at_all_is_no_candidate() {
     assert!(matches!(
         finish(Vec::new(), false),
-        Err(RunError::NoCandidate)
+        Err(EncodeError::NoCandidate)
     ));
     let slots = vec![slot_with(0, None, None)];
-    assert!(matches!(finish(slots, false), Err(RunError::NoCandidate)));
+    assert!(matches!(
+        finish(slots, false),
+        Err(EncodeError::NoCandidate)
+    ));
 }
 
 #[test]

@@ -63,6 +63,7 @@ fn noise(len: usize) -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "compression is too slow under Miri")]
 fn round_trips_within_the_bound() {
     for data in [Vec::new(), b"a".to_vec(), text(), noise(100_000)] {
         let (status, stream) = compress(&data, krapfli_compress_bound(data.len()), 1, 24, 1);
@@ -72,6 +73,7 @@ fn round_trips_within_the_bound() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "compression is too slow under Miri")]
 fn threads_do_not_change_the_output() {
     let data = text();
     let bound = krapfli_compress_bound(data.len());
@@ -120,6 +122,7 @@ fn rejects_null_pointers() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "compression is too slow under Miri")]
 fn reports_small_buffers_and_bad_streams() {
     let data = text();
     assert_eq!(compress(&data, 10, 1, 22, 1).0, OUTPUT_TOO_SMALL);
@@ -136,4 +139,20 @@ fn reports_small_buffers_and_bad_streams() {
 fn the_bound_does_not_overflow() {
     assert_eq!(krapfli_compress_bound(usize::MAX), 0);
     assert!(krapfli_compress_bound(0) > 0);
+}
+
+/// Both functions share the code that handles pointers, so under Miri this
+/// test covers it for compression too.
+#[test]
+fn decompresses_a_known_stream() {
+    // From `brotli -q 11`.
+    let stream = [
+        0x1f, 0x16, 0x00, 0xf8, 0xc5, 0x63, 0x6c, 0x5d, 0xfb, 0x3a, 0x4a, 0x0c, 0x09, 0x7d, 0xc2,
+        0x01, 0xe5, 0x9c, 0x6a, 0x00,
+    ];
+    let data = b"krapfli krapfli krapfli".to_vec();
+    assert_eq!(decompress(&stream, 23), (OK, data.clone()));
+    assert_eq!(decompress(&stream, 100), (OK, data));
+    assert_eq!(decompress(&stream, 22).0, OUTPUT_TOO_SMALL);
+    assert_eq!(decompress(b"\xff\xff", 100).0, INVALID_STREAM);
 }

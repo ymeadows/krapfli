@@ -23,15 +23,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn reference_encoder() -> Option<String> {
     #[cfg(feature = "cref")]
     {
-        let (major, minor, patch) = krapfli_cref::version();
+        let (major, minor, patch) = krapfli_encoder::seeds::seed_encoder::version();
         Some(format!("google/brotli {major}.{minor}.{patch}"))
     }
     #[cfg(all(feature = "seed", not(feature = "cref")))]
     {
-        let (major, minor, patch) = krapfli_seed::REFERENCE_VERSION;
+        let (major, minor, patch) = krapfli_encoder::seeds::seed_encoder::REFERENCE_VERSION;
         Some(format!(
             "krapfli-seed {} (google/brotli {major}.{minor}.{patch})",
-            krapfli_seed::VERSION
+            krapfli_encoder::seeds::seed_encoder::VERSION
         ))
     }
     #[cfg(not(feature = "seed"))]

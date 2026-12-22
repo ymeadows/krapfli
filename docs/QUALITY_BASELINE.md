@@ -202,7 +202,7 @@ What these numbers do and do not cover:
   rejected claims are in `docs/development/EXPERIMENTS.md`, E-015. Some are equivalent for the
   output bytes only and still change speed or memory use.
 - The 27 survivors are not excluded. Six are "delete field" mutants, which an exclusion
-  cannot name. Three are in `builtin_seeds` in `crates/krapfli-cli/src/seeds.rs`, in code that
+  cannot name. Three are in `builtin_seeds` in `crates/krapfli-encoder/src/seeds.rs`, in code that
   is only compiled without the `seed` feature; the run uses `--all-features`, and an existing
   test catches them under `--no-default-features`. The rest are mostly comparison boundaries
   in the `krapfli-opt` search code and two error paths that need a test hook (thread spawn

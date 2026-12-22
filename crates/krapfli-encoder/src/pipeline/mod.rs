@@ -25,7 +25,7 @@ mod optimize;
 mod produce;
 mod workers;
 
-use crate::error::RunError;
+use crate::EncodeError;
 use crate::seeds::{Role, Seed};
 use krapfli::{Limits, decode};
 use krapfli_opt::Effort;
@@ -313,9 +313,9 @@ pub const fn default_iterations(effort: u32) -> u32 {
 ///
 /// # Errors
 ///
-/// Returns [`RunError::NoCandidate`] if nothing verified, or
-/// [`RunError::Worker`] if threads could not be started or one panicked.
-pub fn run(cfg: &PipelineConfig<'_>) -> Result<PipelineResult, RunError> {
+/// Returns [`EncodeError::NoCandidate`] if nothing verified, or
+/// [`EncodeError::Worker`] if threads could not be started or one panicked.
+pub fn run(cfg: &PipelineConfig<'_>) -> Result<PipelineResult, EncodeError> {
     // For small inputs an index of only the dictionary words that can occur
     // in the data is much cheaper to build than the full one (same matches).
     let dict = if cfg.data.len() <= SMALL_INPUT {
@@ -346,7 +346,7 @@ pub fn run(cfg: &PipelineConfig<'_>) -> Result<PipelineResult, RunError> {
     finish(slots, run.hit.load(Ordering::Relaxed))
 }
 
-fn finish(slots: Vec<Slot>, time_limit_hit: bool) -> Result<PipelineResult, RunError> {
+fn finish(slots: Vec<Slot>, time_limit_hit: bool) -> Result<PipelineResult, EncodeError> {
     let mut winner: Option<(usize, usize)> = None;
     for (i, slot) in slots.iter().enumerate() {
         if let Some(len) = slot.best_len()
@@ -355,7 +355,7 @@ fn finish(slots: Vec<Slot>, time_limit_hit: bool) -> Result<PipelineResult, RunE
             winner = Some((len, i));
         }
     }
-    let (_, index) = winner.ok_or(RunError::NoCandidate)?;
+    let (_, index) = winner.ok_or(EncodeError::NoCandidate)?;
     let mut reports = Vec::new();
     let mut best = None;
     for (i, mut slot) in slots.into_iter().enumerate() {
@@ -367,7 +367,7 @@ fn finish(slots: Vec<Slot>, time_limit_hit: bool) -> Result<PipelineResult, RunE
         reports.push(slot.report);
     }
     Ok(PipelineResult {
-        best: best.ok_or(RunError::NoCandidate)?,
+        best: best.ok_or(EncodeError::NoCandidate)?,
         winner: index,
         reports,
         time_limit_hit,

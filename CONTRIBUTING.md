@@ -59,8 +59,8 @@ cd integrations && npm ci && KRAPFLI_BIN="$PWD/../target/release/krapfli" npm te
 
 These are enforced by lints, so the compiler will tell you when one is broken.
 
-- **No `unsafe`.** Every crate except `krapfli-cref` (the wrapper around the vendored C encoder)
-  has `#![forbid(unsafe_code)]`. This also rules out hand-written SIMD intrinsics.
+- **No `unsafe`.** Every crate has `#![forbid(unsafe_code)]`, except `krapfli-cref` (the wrapper
+  around the vendored C encoder) and `krapfli-ffi` (the C interface). This also rules out hand-written SIMD intrinsics.
   `krapfli-seed` is adopted code, and it follows every rule below like the other crates; its
   few local exceptions (measured inline hints, one long argument list, exact float comparisons,
   constant tables, the cast helpers) each carry a reason and are listed in its `PROVENANCE.md`.

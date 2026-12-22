@@ -414,7 +414,7 @@ fn compress(
         optimizer_memory: plan.optimizer,
         stage: Some(stage),
     };
-    pipeline::run(&cfg)
+    pipeline::run(&cfg).map_err(RunError::from)
 }
 
 #[cfg(test)]

@@ -9,6 +9,13 @@ Security fixes are listed under a "Security" heading in plain language.
 
 ## Unreleased
 
+### Added
+
+- `krapfli-ffi`, a C interface for compressing and decompressing in memory
+  (`crates/krapfli-ffi/include/krapfli.h`). Build it from source with
+  `cargo build --release -p krapfli-ffi`.
+- The compression pipeline is a library crate of its own, `krapfli-encoder`.
+
 ## 0.1.1 (December 22, 2026)
 
 The compressed output is the same as in 0.1.0.
