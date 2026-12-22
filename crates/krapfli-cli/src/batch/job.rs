@@ -384,11 +384,8 @@ fn load(opts: &Options, input: InputData, budget: &Budget) -> Result<Loaded, Run
 /// Optimizer passes per candidate: `--iterations`, or a default from the effort.
 #[must_use]
 pub fn iterations(opts: &Options) -> u32 {
-    opts.iterations.unwrap_or(match opts.effort {
-        0..=99 => 1,
-        100..=999 => 2,
-        _ => 4,
-    })
+    opts.iterations
+        .unwrap_or_else(|| pipeline::default_iterations(opts.effort))
 }
 
 fn compress(

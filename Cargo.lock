@@ -112,6 +112,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "krapfli-ffi"
+version = "0.1.1"
+dependencies = [
+ "krapfli",
+ "krapfli-cli",
+ "krapfli-opt",
+]
+
+[[package]]
 name = "krapfli-lz"
 version = "0.1.1"
 dependencies = [

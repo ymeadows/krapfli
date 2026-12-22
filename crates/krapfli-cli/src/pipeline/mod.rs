@@ -299,6 +299,16 @@ impl Run<'_> {
     }
 }
 
+/// Optimizer passes on each finalist that an effort level implies.
+#[must_use]
+pub const fn default_iterations(effort: u32) -> u32 {
+    match effort {
+        0..=99 => 1,
+        100..=999 => 2,
+        _ => 4,
+    }
+}
+
 /// Runs the pipeline and returns the smallest verified stream.
 ///
 /// # Errors
