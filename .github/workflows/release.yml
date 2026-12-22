@@ -4,6 +4,9 @@
 # publish.yml for the package registries. The steps are in packaging/README.md.
 #
 # To rebuild a tag: gh workflow run release.yml --ref v0.1.0
+# To try the build on a branch without a release (0.1.0 is the version in its Cargo.toml):
+#   gh workflow run release.yml --ref my-branch -f dry-run-tag=v0.1.0
+# Provenance names the branch then, so publish.yml and the Homebrew tap reject those files.
 #
 # Action pinning: see the note at the top of ci.yml.
 name: release
@@ -12,6 +15,10 @@ on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   workflow_dispatch:
+    inputs:
+      dry-run-tag:
+        description: On a branch, the version tag to build as. Ignored on a tag.
+        type: string
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -24,6 +31,8 @@ jobs:
   build:
     name: build
     uses: $/.github/workflows/build.yml
+    with:
+      tag: ${{ github.ref_type == 'tag' && github.ref_name || inputs.dry-run-tag }}
     permissions:
       contents: read
       id-token: write # sign the build provenance
@@ -32,6 +41,7 @@ jobs:
   draft:
     name: draft release
     needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

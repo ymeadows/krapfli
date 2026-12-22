@@ -14,7 +14,8 @@ One set of binaries is built per release, and every package manager ships those 
 ## Making a release
 
 1. Run `packaging/set_version.py X.Y.Z`, update `CHANGELOG.md`, and merge.
-2. Run `extended.yml` on that commit.
+2. Run `extended.yml` on that commit. If the build or packaging changed, also do a dry run:
+   `gh workflow run release.yml --ref main -f dry-run-tag=vX.Y.Z`.
 3. Tag it and push the tag: `git tag -a vX.Y.Z -m "krapfli X.Y.Z" && git push origin vX.Y.Z`.
 4. When `release.yml` finishes, review the draft release and publish it. This cannot be undone:
    releases are immutable, and registries never accept the same version twice.
