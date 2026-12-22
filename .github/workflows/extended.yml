@@ -309,11 +309,18 @@ jobs:
         # --all-features comes from .cargo/mutants.toml; passing it here too makes cargo reject it.
         # MUTANT_ARGS is a fixed value from the matrix above, so word splitting is intended.
         env:
+          # The full reference matrix makes the unmutated baseline take 23 minutes, and the test
+          # timeout is a multiple of that. One reference file keeps both short.
+          KRAPFLI_REF_FILTER: alice
           MUTANT_ARGS: ${{ matrix.args }}
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ matrix.count }}
           SHARD_NAME: ${{ matrix.name }}
         run: |
+          # A mutant that allocates without bound must fail its test, not exhaust the runner:
+          # several shards were lost to runner shutdowns before this limit (12 GiB of address
+          # space; the runner has 16 GB).
+          ulimit -v 12582912
           # shellcheck disable=SC2086
           cargo mutants $MUTANT_ARGS --no-shuffle \
             --shard "$SHARD/$SHARD_COUNT" \
@@ -361,6 +368,10 @@ jobs:
           SHARD_COUNT: "30"
           SHARD_NAME: seed
         run: |
+          # A mutant that allocates without bound must fail its test, not exhaust the runner:
+          # several shards were lost to runner shutdowns before this limit (12 GiB of address
+          # space; the runner has 16 GB).
+          ulimit -v 12582912
           # shellcheck disable=SC2086
           cargo mutants $MUTANT_ARGS --no-shuffle \
             --shard "$SHARD/$SHARD_COUNT" \
