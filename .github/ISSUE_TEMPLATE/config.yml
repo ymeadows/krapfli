@@ -1,6 +1,5 @@
-# SPDX-License-Identifier: MIT
 blank_issues_enabled: false
 contact_links:
-  - name: Report a security vulnerability
-    url: https://github.com/ymeadows/krapfli/security/advisories/new
-    about: Please report security problems privately, not in a public issue.
+  - name: Main issue tracking
+    url: https://ymeadows.atlassian.net/browse/YM
+    about: Issues are actually tracked and reviewed here
