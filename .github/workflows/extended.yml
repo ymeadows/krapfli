@@ -305,7 +305,6 @@ jobs:
           tool: cargo-mutants
       - run: scripts/fetch_upstream.sh
       - name: cargo mutants (shard)
-        # cargo-mutants exits 2 when mutants are missed; the threshold job decides pass or fail.
         # --all-features comes from .cargo/mutants.toml; passing it here too makes cargo reject it.
         # MUTANT_ARGS is a fixed value from the matrix above, so word splitting is intended.
         env:
@@ -324,7 +323,10 @@ jobs:
           # shellcheck disable=SC2086
           cargo mutants $MUTANT_ARGS --no-shuffle \
             --shard "$SHARD/$SHARD_COUNT" \
-            --output "mutants-$SHARD_NAME-$SHARD" --timeout-multiplier 3 || test $? -eq 2
+            --output "mutants-$SHARD_NAME-$SHARD" --timeout-multiplier 3 || rc=$?
+          # 2 means mutants were missed and 3 means some timed out (a timeout counts as caught).
+          # The threshold job decides pass or fail from the outcomes.
+          case "${rc:-0}" in 0|2|3) ;; *) exit "$rc" ;; esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -359,7 +361,6 @@ jobs:
           tool: cargo-mutants
       - run: scripts/fetch_upstream.sh
       - name: cargo mutants (shard)
-        # cargo-mutants exits 2 when mutants are missed; the threshold job decides pass or fail.
         # --all-features comes from .cargo/mutants.toml; passing it here too makes cargo reject it.
         # MUTANT_ARGS is a fixed value from the matrix above, so word splitting is intended.
         env:
@@ -375,7 +376,10 @@ jobs:
           # shellcheck disable=SC2086
           cargo mutants $MUTANT_ARGS --no-shuffle \
             --shard "$SHARD/$SHARD_COUNT" \
-            --output "mutants-$SHARD_NAME-$SHARD" --timeout-multiplier 3 || test $? -eq 2
+            --output "mutants-$SHARD_NAME-$SHARD" --timeout-multiplier 3 || rc=$?
+          # 2 means mutants were missed and 3 means some timed out (a timeout counts as caught).
+          # The threshold job decides pass or fail from the outcomes.
+          case "${rc:-0}" in 0|2|3) ;; *) exit "$rc" ;; esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
