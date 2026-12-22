@@ -702,7 +702,7 @@ Result:
 | --- | --- | --- | --- | --- |
 | `krapfli-opt` | 281 | 180 | 66 | 38 |
 | `krapfli-seed` | 265 | 120 | 128 | 17 |
-| `krapfli`, `krapfli-cli`, `krapfli-verified` | 44 | 32 | 0 | 12 |
+| `krapfli`, `krapfli-cli`, `krapfli-verified` | 44 | 32 | 11 | 1 |
 
 (The `krapfli-opt` row sums to 284 because one mutant moved to two lines after a fix.)
 
@@ -711,8 +711,9 @@ Result:
   contract. All of these stay counted as missed.
 - Four proposed exclusions were for "delete field" mutants, which `exclude_re` does not apply to
   in cargo-mutants 27; they stay counted as missed.
-- The 12 small-crate survivors judged equivalent were not excluded: they were not part of the
-  independent review.
+- The 12 small-crate survivors judged equivalent got their own independent review afterward. It
+  accepted 11, which are excluded, and rejected one (`drive` in `krapfli-cli`, which can draw one
+  extra progress frame), which stays counted as missed.
 - Two surviving `krapfli-cli` mutants were real behavior changes that no test could see. Each
   decision became a small pure function with a direct test (`caller_runs_jobs`, `Info::is_still`).
 - One bug was found: `head_len` in `krapfli-opt` counted a final insert-only command twice. The

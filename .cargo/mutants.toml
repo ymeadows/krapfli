@@ -553,6 +553,30 @@ exclude_re = [
     'crates/krapfli-seed/src/shared/ringbuffer\.rs:235:28: replace < with <= in RingBuffer::materialize$',
     # `equal_bytes` returns one byte and `bits << 8` has its low byte clear, so OR and XOR agree.
     'crates/krapfli-seed/src/simd\.rs:66:21: replace \| with \^ in equal_byte_lanes$',
+
+    # ---- krapfli, krapfli-cli, krapfli-verified: confirmed missed and independently reviewed (E-015) ----
+    # `used` only sizes the fallible capacity hint for `leaves`; the pushes and the result are the same.
+    'crates/krapfli/src/prefix/build\.rs:22:48: replace != with == in optimal_code$',
+    # `level < 0` is never true, so no early exit: every level is computed, and levels past the fixed point repeat it. Same result, only slower.
+    'crates/krapfli/src/prefix/build\.rs:76:18: replace > with < in package_merge$',
+    # at level 0 the merged list (n + n/2 items, n >= 2) never equals the n leaves, so no early exit; levels past the fixed point repeat it. Same result, only slower.
+    'crates/krapfli/src/prefix/build\.rs:76:18: replace > with == in package_merge$',
+    # the only new case is level 0, where the merged list (n + n/2 items, n >= 2) never equals the n leaves.
+    'crates/krapfli/src/prefix/build\.rs:76:18: replace > with >= in package_merge$',
+    # a 2-character text here is '-' plus one character; every long option name has at least 4 characters (distance >= 3, limit 2), so there is no suggestion either way. Recheck if a shorter long option is added.
+    'crates/krapfli-cli/src/args/mod\.rs:282:46: replace > with >= in unknown$',
+    # the entry check gives acc < 2^n_acc and `bits << n_acc` has zero low n_acc bits, so the operands are disjoint.
+    'crates/krapfli-verified/src/bits\.rs:44:24: replace \| with \^ in write_bits$',
+    # the entry check gives acc < 2^n_acc and `byte << n_acc` has zero low n_acc bits, so the operands are disjoint.
+    'crates/krapfli-verified/src/bits\.rs:66:16: replace \| with \^ in refill_byte$',
+    # LUT2 values are 0 to 7, so `LUT2[p1] << 3` and `LUT2[p2]` share no bits.
+    'crates/krapfli-verified/src/context\.rs:31:34: replace \| with \^ in literal_context_id$',
+    # INSERT_BASE[0] is 0 and no u32 is below it, so the loop stops at code 0 even with `code >= 0`.
+    'crates/krapfli-verified/src/tables\.rs:74:16: replace > with >= in insert_length_encode$',
+    # the entry check gives value >= COPY_BASE[0], so the loop stops at code 0 even with `code >= 0`.
+    'crates/krapfli-verified/src/tables\.rs:104:16: replace > with >= in copy_length_encode$',
+    # the entry check gives value >= BLOCK_BASE[0], so the loop stops at code 0 even with `code >= 0`.
+    'crates/krapfli-verified/src/tables\.rs:134:16: replace > with >= in block_count_encode$',
 ]
 
 additional_cargo_test_args = ["--all-features"]
