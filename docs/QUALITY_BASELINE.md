@@ -64,8 +64,27 @@ machete, file-length, allows, spdx, and canary all PASS.
 
 ## 2. Coverage (`cargo llvm-cov`)
 
-**Latest run: December 20, 2026** (`scripts/coverage.sh` on a hosted Linux x86-64 runner, full
-reference matrix, all thresholds met). It is the first run that includes `krapfli-seed`.
+**Latest run: December 22, 2026** (`scripts/coverage.sh` on a hosted Linux x86-64 runner, full
+reference matrix, commit `f82b5bc`, all thresholds met).
+
+| Scope | Lines | Regions | Functions |
+| --- | --- | --- | --- |
+| Workspace total | 98.17% | 96.16% | 98.64% |
+| `krapfli` | 99.12% | 96.07% | 99.64% |
+| `krapfli-lz` | 98.85% | 95.78% | 100% |
+| `krapfli-opt` | 97.99% | 94.97% | 97.83% |
+| `krapfli-seed` | 97.81% | 97.71% | 99.52% |
+| `krapfli-cli` | 97.51% | 95.98% | 97.30% |
+| `krapfli-cref` | 97.83% | 92.78% | 95.83% |
+| `krapfli-testalloc` | 95.65% | 96.72% | 100% |
+| `krapfli-verified` | 100% | 100% | 100% |
+
+The largest gap is `crates/krapfli-cli/src/batch/plan.rs` (84.73% of lines, 20 lines).
+
+Earlier run, kept for history:
+
+**December 20, 2026** (`scripts/coverage.sh` on a hosted Linux x86-64 runner, full
+reference matrix, all thresholds met). It was the first run that includes `krapfli-seed`.
 
 | Scope | Lines | Regions | Functions |
 | --- | --- | --- | --- |
@@ -156,7 +175,47 @@ encode/write.rs (97.52%). The glob list itself is a proposal and needs review.
 
 ## 3. Mutation testing (`cargo mutants`)
 
-### Latest runs (December 12 and 13, 2026)
+### Latest run (December 22, 2026)
+
+One complete run of every crate on hosted Linux x86-64 runners through
+`.github/workflows/extended.yml` (commit `f82b5bc`, 60 shards, all of which finished). It
+supersedes everything below, which is kept as history. Timeouts count as caught.
+
+| Crate | Mutants | Caught | Missed | Timeout | Unviable | Score |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| krapfli | 1,545 | 1,407 | 0 | 5 | 133 | 100% |
+| krapfli-lz | 197 | 167 | 0 | 3 | 27 | 100% |
+| krapfli-verified | 290 | 281 | 0 | 3 | 6 | 100% |
+| krapfli-seed | 2,715 | 2,406 | 1 | 94 | 214 | 99.96% |
+| krapfli-cli | 1,019 | 868 | 7 | 4 | 140 | 99.20% |
+| krapfli-opt | 2,345 | 2,091 | 19 | 47 | 188 | 99.12% |
+| All crates | 8,111 | 7,220 | 27 | 156 | 708 | 99.64% |
+| Critical modules (`scripts/critical_modules.txt`) | 1,329 | 1,226 | 0 | 5 | 98 | 100% |
+
+Both thresholds (90% overall, 95% in critical modules) are met.
+
+What these numbers do and do not cover:
+
+- 274 mutants are excluded in `.cargo/mutants.toml` and are not in the table. Each entry is
+  pinned to a line and column with a reason. Each was first shown to survive by a targeted
+  run and then judged equivalent by an independent review of the code; the method and the
+  rejected claims are in `docs/development/EXPERIMENTS.md`, E-015. Some are equivalent for the
+  output bytes only and still change speed or memory use.
+- The 27 survivors are not excluded. Six are "delete field" mutants, which an exclusion
+  cannot name. Three are in `builtin_seeds` in `crates/krapfli-cli/src/seeds.rs`, in code that
+  is only compiled without the `seed` feature; the run uses `--all-features`, and an existing
+  test catches them under `--no-default-features`. The rest are mostly comparison boundaries
+  in the `krapfli-opt` search code and two error paths that need a test hook (thread spawn
+  failure in `entropy/pool.rs`, and the `AlreadyExists` guard in `fsio/output.rs`).
+- The shards for the smaller crates run with `KRAPFLI_REF_FILTER=alice`, which shortens the
+  reference tests, and every shard caps its address space at 12 GiB so that a mutant with a
+  runaway allocation fails instead of stopping the runner.
+- Two tests of `Dir::entries` in `krapfli-cli` depend on a race, so three mutants there are
+  caught with high probability, not with certainty.
+- `krapfli-testalloc` (7 mutants, a test-only allocator) and `krapfli-cref` (the C reference
+  used in tests) are not mutation tested.
+
+### Earlier runs (December 12 and 13, 2026)
 
 These supersede the sample table further down, which is kept as history. Command per crate, on an
 otherwise idle 10-core machine unless noted:

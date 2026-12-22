@@ -254,7 +254,7 @@ and `docs/QUALITY_BASELINE.md`.
 ## Limitations
 
 - The 3% median target is not met. See Results.
-- Test coverage is 97.5% of lines and 98.3% of functions (hosted run, December 20, 2026). The original goals of 100% of
+- Test coverage is 98.2% of lines and 98.6% of functions (hosted run, December 22, 2026). The original goals of 100% of
   functions and of lines in critical modules are not met, mostly because of defensive branches
   that cannot be reached; the enforced floors are 97% and 96%.
 - Effort 1 guarantees "never larger than stock `brotli -q 11`" only. It can be a few bytes
@@ -278,10 +278,13 @@ and `docs/QUALITY_BASELINE.md`.
   number of jobs, since each job gets an equal share.
 - Effort 10 costs about 40 times stock quality 11. The default, effort 5, is the
   better trade for most uses.
-- Mutation testing is complete for three crates, with scores in `docs/QUALITY_BASELINE.md` section 3. There is no complete run for `krapfli-opt`.
+- Mutation testing covers every library crate and the CLI. In the hosted run of December 22,
+  2026, 99.6% of viable mutants were caught overall and 100% in the correctness-critical
+  modules. 27 mutants survive, and 274 are excluded as reviewed equivalents; see
+  `docs/QUALITY_BASELINE.md` section 3.
 - The lint work on `krapfli-seed` cost about 2% of CPU on English text at quality 11 (none
   measurable on random or binary input); see its `PROVENANCE.md`. Its fuzz target was rerun
-  after that work with no findings; its mutation testing is in progress and has no score yet.
+  after that work with no findings.
 - The seed bytes equal the C encoder built with strict floating point (`-ffp-contract=off`,
   which is also what x86-64 builds do). A C build that contracts multiply-adds (the clang and
   GCC default on arm64) rounds some cost estimates differently and, on rare inputs, produces

@@ -9,6 +9,10 @@ Security fixes are listed under a "Security" heading in plain language.
 
 ## Unreleased
 
+## 0.1.0 (December 22, 2026)
+
+The first release.
+
 ### Added
 
 - The `krapfli` command: an ultra-high-effort Brotli encoder that emits standard RFC 7932
