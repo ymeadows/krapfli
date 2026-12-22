@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: MIT
+# Publishes a GitHub release to crates.io, npm, PyPI, and the GitHub container registry. It runs
+# when a maintainer publishes the draft that release.yml made. It builds no binaries: each job
+# checks the signed provenance of the release's files and uploads them. The Homebrew tap
+# (ymeadows/homebrew-tap) picks the release up by itself.
+#
+# No registry token is stored: each registry trusts this workflow file and the job's environment
+# through OpenID Connect. The environments accept only v* tags. Do not rename this file or an
+# environment without changing the trusted publishers too (packaging/README.md).
+#
+# Every job skips what is already published, so a failed run can be repeated:
+#   gh workflow run publish.yml --ref v0.1.0
+#
+# Action pinning: see the note at the top of ci.yml.
+name: publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  crates-io:
+    name: crates.io
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write # exchanged for a short-lived crates.io token
+    env:
+      PINNED_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the crates that are not published yet
+        id: missing
+        run: |
+          args=""
+          for crate in krapfli-verified krapfli krapfli-lz krapfli-cref krapfli-seed krapfli-opt krapfli-cli; do
+            # A crate that does not exist is a 404, which leaves the index file empty.
+            index="$(curl --proto '=https' -sSL "https://index.crates.io/kr/ap/$crate")"
+            grep -qF "\"vers\":\"${TAG#v}\"" <<< "$index" || args="$args -p $crate"
+          done
+          echo "args=$args" | tee -a "$GITHUB_OUTPUT"
+      - name: Install the Rust toolchain
+        if: steps.missing.outputs.args != ''
+        run: |
+          rustup toolchain install "$PINNED_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$PINNED_TOOLCHAIN"
+      - name: Get a short-lived crates.io token
+        if: steps.missing.outputs.args != ''
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish
+        if: steps.missing.outputs.args != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          ARGS: ${{ steps.missing.outputs.args }}
+        run: |
+          read -ra args <<< "$ARGS"
+          cargo publish --locked "${args[@]}"
+
+  npm:
+    name: npm
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # trusted publishing, and the provenance npm records
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the files and verify who built them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/download_verified.sh "$TAG" 'npm-*.tgz' npm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # CI can only stage a version. A maintainer approves it with two-factor authentication on
+      # npmjs.com, so control of this repository is not enough to change what npm users install.
+      - name: Stage for approval (the platform packages first, then the packages that need them)
+        run: |
+          failed=0
+          for file in npm/*.tgz; do
+            name="$(tar -xzOf "$file" package/package.json | jq -r .name)"
+            if [ -n "$(npm view "$name@${TAG#v}" version 2>/dev/null || true)" ]; then
+              echo "$name@${TAG#v} is already published"
+            else
+              npm stage publish "./$file" --access public || failed=1
+            fi
+          done
+          echo "Approve the staged versions on npmjs.com, or with: npm stage approve" >> "$GITHUB_STEP_SUMMARY"
+          exit "$failed"
+
+  pypi:
+    name: PyPI
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # trusted publishing, and the attestations PyPI records
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the files and verify who built them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/download_verified.sh "$TAG" '*.whl' dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true
+
+  container:
+    name: container image
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ghcr
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      id-token: write # sign the build provenance
+      attestations: write # store the build provenance
+    env:
+      IMAGE: ghcr.io/ymeadows/krapfli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the files and verify who built them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/download_verified.sh "$TAG" 'krapfli-*-linux-musl.tar.gz' archives
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build and push
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for pair in x86_64:amd64 aarch64:arm64; do
+            mkdir -p "context/linux/${pair##*:}"
+            tar -xzf "archives/krapfli-$TAG-${pair%%:*}-unknown-linux-musl.tar.gz" --strip-components 1 \
+              -C "context/linux/${pair##*:}" --wildcards '*/krapfli' '*/LICENSE' '*/THIRD_PARTY_NOTICES.md'
+          done
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          version="${TAG#v}"
+          docker buildx build context --file packaging/Dockerfile --push \
+            --platform linux/amd64,linux/arm64 --metadata-file metadata.json \
+            --tag "$IMAGE:$version" --tag "$IMAGE:${version%.*}" --tag "$IMAGE:latest" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=MIT"
+          echo "digest=$(jq -r '."containerimage.digest"' metadata.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

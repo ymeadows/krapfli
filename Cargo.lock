@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "krapfli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "krapfli-verified",
  "proptest",
@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "krapfli-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "krapfli",
  "krapfli-cref",
@@ -106,21 +106,21 @@ dependencies = [
 
 [[package]]
 name = "krapfli-cref"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "krapfli-lz"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "krapfli-opt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "krapfli",
  "krapfli-cref",
@@ -131,7 +131,7 @@ dependencies = [
 
 [[package]]
 name = "krapfli-seed"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "krapfli-cref",
  "proptest",
@@ -139,11 +139,11 @@ dependencies = [
 
 [[package]]
 name = "krapfli-testalloc"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "krapfli-verified"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "krapfli",
  "proptest",

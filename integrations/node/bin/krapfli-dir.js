@@ -18,7 +18,7 @@ Options:
   --cache-dir DIR    cache directory (default: ${DEFAULT_CACHE_DIR})
   --no-cache         disable the cache
   --no-verify        skip decoding each .br against its input (UNSAFE with untrusted caches)
-  --binary PATH      krapfli binary (default: $KRAPFLI_BIN, then PATH)
+  --binary PATH      krapfli binary (default: $KRAPFLI_BIN, the bundled binary, then PATH)
   --quiet            print nothing on success
   -h, --help         show this help
 Exit codes: 0 success, 1 runtime error, 2 usage error.

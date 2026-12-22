@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# Debian, RPM, and Alpine packages around the static Linux binaries (see release.yml).
+name: krapfli
+arch: ${NFPM_ARCH}
+version: ${NFPM_VERSION}
+maintainer: Y Meadows <opensource@ymeadows.com>
+description: Ultra-high-effort Brotli encoder that emits standard RFC 7932 streams
+homepage: https://github.com/ymeadows/krapfli
+license: MIT
+section: utils
+contents:
+  - src: pkgroot/krapfli
+    dst: /usr/bin/krapfli
+    file_info: { mode: 0755 }
+  - src: pkgroot/krapfli.1.gz
+    dst: /usr/share/man/man1/krapfli.1.gz
+    file_info: { mode: 0644 }
+  - src: pkgroot/krapfli.bash
+    dst: /usr/share/bash-completion/completions/krapfli
+    file_info: { mode: 0644 }
+  - src: pkgroot/krapfli.zsh
+    dst: /usr/share/zsh/site-functions/_krapfli
+    file_info: { mode: 0644 }
+  - src: pkgroot/krapfli.fish
+    dst: /usr/share/fish/vendor_completions.d/krapfli.fish
+    file_info: { mode: 0644 }
+  - src: pkgroot/LICENSE
+    dst: /usr/share/doc/krapfli/copyright
+    file_info: { mode: 0644 }
+  - src: pkgroot/THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/krapfli/THIRD_PARTY_NOTICES.md
+    file_info: { mode: 0644 }

@@ -9,13 +9,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
 export const INSTALL_HELP =
-  'Install it with `cargo install --locked --git https://github.com/ymeadows/krapfli krapfli-cli`, ' +
-  'or download a prebuilt binary from GitHub Releases once published. ' +
-  'Then put it on PATH, set the KRAPFLI_BIN environment variable, or pass the `binary` option.';
+  'The npm package bundles a binary for Linux and macOS (x64 and arm64) as an optional dependency, ' +
+  'so check that npm was not run with --omit=optional. On other platforms, install krapfli another way ' +
+  '(see https://github.com/ymeadows/krapfli#install), then put it on PATH, set the KRAPFLI_BIN ' +
+  'environment variable, or pass the `binary` option.';
 
 export const DEFAULT_INCLUDE = [
   'js', 'mjs', 'cjs', 'css', 'html', 'htm', 'svg', 'json', 'xml', 'txt',
@@ -54,6 +56,9 @@ function searchPath(name) {
     ? (process.env.PATHEXT ?? '.EXE;.CMD').split(';').concat('')
     : [''];
   for (const dir of dirs) {
+    // npm scripts put node_modules/.bin on PATH. Its `krapfli` is this package's own launcher,
+    // which has nothing to run when no bundled binary is installed.
+    if (path.basename(dir) === '.bin' && path.basename(path.dirname(dir)) === 'node_modules') continue;
     for (const ext of exts) {
       const candidate = path.join(dir, name + ext);
       if (isExecutable(candidate)) return candidate;
@@ -63,7 +68,24 @@ function searchPath(name) {
 }
 
 /**
- * Locate the krapfli binary: the `binary` option, then KRAPFLI_BIN, then PATH.
+ * The binary from the platform package (`@ymeadows/krapfli-<platform>-<arch>`) that npm installs
+ * as an optional dependency, or null when there is none for this platform.
+ * @param {(id: string) => string} [resolve]
+ * @returns {string | null}
+ */
+export function bundledBinary(resolve = createRequire(import.meta.url).resolve) {
+  try {
+    const manifest = resolve(`@ymeadows/krapfli-${process.platform}-${process.arch}/package.json`);
+    const file = path.join(path.dirname(manifest), 'bin', 'krapfli');
+    return isExecutable(file) ? file : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Locate the krapfli binary: the `binary` option, then KRAPFLI_BIN, then the bundled binary
+ * (the version the lockfile pins), then PATH.
  * @param {{binary?: string}} [options]
  * @returns {string}
  */
@@ -79,9 +101,9 @@ export function findBinary(options = {}) {
     }
     return path.resolve(explicit);
   }
-  const found = searchPath('krapfli');
+  const found = bundledBinary() ?? searchPath('krapfli');
   if (!found) {
-    throw new KrapfliError(`krapfli binary not found on PATH. ${INSTALL_HELP}`, 'KRAPFLI_NOT_FOUND');
+    throw new KrapfliError(`krapfli binary not found: none is bundled for this platform or on PATH. ${INSTALL_HELP}`, 'KRAPFLI_NOT_FOUND');
   }
   return found;
 }

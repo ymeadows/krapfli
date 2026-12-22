@@ -163,6 +163,8 @@ jobs:
           node --version
           npm ci
           npm test --workspaces
+      - name: Build and install the npm and Python packages
+        run: packaging/test_packages.sh target/release/krapfli
 
   # The CLI without reference seeds: no `seed` feature (krapfli-seed) and no `cref` feature
   # (the C encoder), so every seed is krapfli's builtin all-literal stream and the stock-size

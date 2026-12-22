@@ -4,17 +4,13 @@ Vite plugin (also usable from plain Rollup) that precompresses build output to `
 [krapfli](https://github.com/ymeadows/krapfli). It is a thin wrapper over the
 [`krapfli`](../node) Node package, which does the caching, parallelism, and safe file handling.
 
-> **Not published yet.** Use it from a checkout of the repository, as described below.
-
 ## Install
 
-Install the `krapfli` binary (`cargo install --locked --git https://github.com/ymeadows/krapfli krapfli-cli`),
-then add both packages from a checkout. They must be installed in one command, because
-the plugin depends on the unpublished `krapfli` package:
-
 ```sh
-npm install --save-dev /path/to/krapfli/integrations/node /path/to/krapfli/integrations/vite
+npm install --save-dev vite-plugin-krapfli
 ```
+
+This also installs the `krapfli` package with its binary for Linux or macOS (x64 or arm64).
 
 ## Use
 

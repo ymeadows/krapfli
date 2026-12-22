@@ -5,28 +5,16 @@ an ultra-high-effort Brotli encoder. The output is standard Brotli, so every bro
 `brotli -d` reads it. krapfli is slow by design (roughly 4x to 12x the CPU of `brotli -q 11` at
 efforts 1 to 5), so this package caches results and runs several files at once.
 
-> **Not published yet.** These packages are not on the npm registry. Use them from a checkout
-> of the repository, as described below.
-
-## Prerequisites
-
-Node 20 or newer and the `krapfli` binary:
+## Install
 
 ```sh
-cargo install --locked --git https://github.com/ymeadows/krapfli krapfli-cli
+npm install --save-dev krapfli
 ```
 
-A prebuilt binary from GitHub Releases works too, once releases are published. The package
-looks for the binary in this order: the `binary` option, the `KRAPFLI_BIN` environment
-variable, then `krapfli` on `PATH`. If none is found it throws an error with these install
-instructions.
-
-## Install from a checkout
-
-```sh
-git clone https://github.com/ymeadows/krapfli
-npm install --save-dev /path/to/krapfli/integrations/node
-```
+Node 20 or newer. The `krapfli` binary for Linux or macOS (x64 or arm64) comes with the package as
+an optional dependency; there is no install script. The binary is looked up in this order: the
+`binary` option, the `KRAPFLI_BIN` environment variable, the bundled binary, then `krapfli` on
+`PATH`. `npx krapfli` runs the binary itself.
 
 ## Command line
 

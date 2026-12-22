@@ -9,6 +9,30 @@ Security fixes are listed under a "Security" heading in plain language.
 
 ## Unreleased
 
+## 0.1.1 (December 22, 2026)
+
+The compressed output is the same as in 0.1.0.
+
+### Added
+
+- Packages for Homebrew, npm, PyPI, crates.io, Debian, RPM, and Alpine, and a container image.
+  See "Install" in the README.
+- The `krapfli` npm package brings the binary for Linux and macOS (x64 and arm64) as an optional
+  dependency, and has a `krapfli` command that runs it. The Node API prefers that binary to one on
+  `PATH`; the `binary` option and `KRAPFLI_BIN` still come first.
+- A prebuilt binary for macOS on Intel.
+
+### Changed
+
+- The prebuilt Linux binaries are static (musl), so they run on any distribution, and are about
+  2 MB instead of 13 MB. Their target names end in `-linux-musl` instead of `-linux-gnu`.
+- One `SHA256SUMS` file replaces the `.sha256` file for each archive.
+
+### Security
+
+- Every release file has signed SLSA Build Level 3 provenance, which
+  `gh attestation verify` checks.
+
 ## 0.1.0 (December 22, 2026)
 
 The first release.
