@@ -415,6 +415,31 @@ mod tests {
     }
 
     #[test]
+    fn clearing_the_margin_zeroes_the_seven_bytes_past_the_position() {
+        // As `BrotliEncoderCompressStream` does, the margin is cleared while
+        // the position is inside the window, even where it reaches into the
+        // tail copy of the window head.
+        for written in [60, 63] {
+            let mut rb = RingBuffer::new(6, 4);
+            rb.write(&vec![9; written]);
+            assert_eq!(rb.buffer()[64], 9);
+            rb.clear_margin();
+            assert_eq!(&rb.buffer()[written..written + 7], &[0; 7]);
+            assert_eq!(&rb.buffer()[..written], vec![9; written]);
+        }
+    }
+
+    #[test]
+    fn clearing_the_margin_leaves_a_lapped_window_alone() {
+        let mut rb = RingBuffer::new(6, 4);
+        rb.write(&[9; 60]);
+        rb.write(&[8; 10]);
+        let before = rb.buffer().to_vec();
+        rb.clear_margin();
+        assert_eq!(rb.buffer(), before);
+    }
+
+    #[test]
     fn the_prefix_reserves_exactly_what_it_holds() {
         // Before the window fills, each write reserves the head room, the
         // prefix and the margin, and no more: 2 + 5 + 7 bytes.

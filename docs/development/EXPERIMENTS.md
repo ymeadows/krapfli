@@ -721,6 +721,16 @@ Result:
 - The `krapfli-verified` survivors existed because the cross-check compared `krapfli` with code
   that `krapfli` itself calls. The new tests pin known values.
 
+Third pass (December 22, 2026): the first hosted run in which every shard finished exposed 168
+survivors, most of them in files no earlier run had reached. New tests kill 115 of them. Of 41
+judged equivalent, a second independent review accepted 35; 32 of those are excluded (the other
+3 are "delete field" mutants), and two more are excluded because they sit in non-Unix code that no
+supported target compiles. To kill three survivors, the condition that starts the piece search in
+`krapfli-opt` became a small pure function (`cuts_pieces`) with a direct test. The same run showed
+`prefix/memo.rs` below the coverage line for critical modules because a new test contained lines
+that never ran; the test was rewritten. The disputed `best_split` exclusion from the first review
+was re-read by column and found sound.
+
 Limits: the excluded mutants are judged equivalent for output; several only change speed or
 memory use, and under a deadline a speed change can alter output. The mutants left as missed
 mostly need inputs that are impractical in a test (an exact cost tie, a 16 MiB block, a 256 MiB

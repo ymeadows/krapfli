@@ -20,7 +20,7 @@ use super::session::{EncoderSession, StreamConfig};
 /// Every encoding method takes `&mut self`, because every one of them advances
 /// state the compressor owns. That is deliberate: one compressor belongs to one
 /// worker, and the borrow checker is what says so. For parallel compression,
-/// build one compressor per worker — a lock around a single one would serialise
+/// build one compressor per worker, because a lock around a single one would serialise
 /// the compression itself, not merely the access. An immutable
 /// [`PreparedDictionary`] can be shared by all of them.
 ///

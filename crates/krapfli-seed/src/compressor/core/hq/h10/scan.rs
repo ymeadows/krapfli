@@ -39,8 +39,8 @@ pub(super) fn keep_if_longer(
 /// agree are measured. The agreeing lanes are still visited nearest first, and
 /// the walk still stops at the first match of three bytes or more, so exactly
 /// the matches of the reference's byte-by-byte walk are recorded in its order.
-/// Candidates the vector loop cannot reach — a window that wraps around the
-/// ring, or one within two bytes of the buffer's end — take that walk instead.
+/// Candidates the vector loop cannot reach (a window that wraps around the
+/// ring, or one within two bytes of the buffer's end) take that walk instead.
 #[inline]
 pub(super) fn scan_recent_positions<S: Simd>(
     simd: S,
@@ -76,8 +76,8 @@ pub(super) fn scan_recent_positions<S: Simd>(
         while backward <= span && best_len <= 2 {
             // Lane `l` of the block holds the candidate at distance
             // `backward + 31 - l`, so the nearest candidate sits in the top
-            // lane. A block that would start before the buffer — the window
-            // has wrapped, or the position is too close to its start — is
+            // lane. A block that would start before the buffer (the window
+            // has wrapped, or the position is too close to its start) is
             // left to the byte-by-byte walk below.
             let Some(base) = cur_ix_masked.checked_sub(backward.saturating_add(LAST_LANE)) else {
                 break;

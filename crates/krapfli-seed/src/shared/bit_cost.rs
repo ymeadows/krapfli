@@ -280,7 +280,7 @@ mod tests {
         let wide = population_cost(&histogram, NUM_LITERAL_SYMBOLS);
         let narrow = population_cost(&histogram, 3);
         assert!(narrow < wide);
-        // Only symbols one and two remain, so the two-symbol form applies —
+        // Only symbols one and two remain, so the two-symbol form applies,
         // over the *whole* count, which the reference does not narrow.
         assert_eq!(narrow, TWO_SYMBOL_HISTOGRAM_COST + 5.0);
     }

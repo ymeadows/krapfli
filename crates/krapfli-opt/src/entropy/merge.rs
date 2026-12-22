@@ -437,4 +437,20 @@ mod tests {
         let same = vec![vec![3, 1, 0, 0, 0, 0]; 4];
         assert_eq!(count(merge_greedy(same, rule(4), score).unwrap()), 1);
     }
+
+    #[test]
+    fn a_worsened_row_minimum_is_searched_again() {
+        let mut table = PairTable {
+            n: 4,
+            delta: vec![f64::INFINITY; 16],
+            row_min: vec![(f64::INFINITY, 4); 4],
+        };
+        table.set(0, 1, -5.0);
+        table.set(0, 2, -3.0);
+        table.set(0, 3, -1.0);
+        assert_eq!(table.best(), Some((0, 1, -5.0)));
+        // The cheapest pair got worse: the next cheapest takes its place.
+        table.set(0, 1, 10.0);
+        assert_eq!(table.best(), Some((0, 2, -3.0)));
+    }
 }

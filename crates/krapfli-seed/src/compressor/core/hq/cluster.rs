@@ -4,15 +4,15 @@
 //! Ports `c/enc/cluster.c` and `c/enc/cluster_inc.h` from the pinned reference
 //! (`google/brotli` v1.2.0, commit `028fb5a`).
 //!
-//! A meta-block may gather hundreds of histograms — one per block type and
-//! context — but the format allows at most two hundred and fifty-six, and each
+//! A meta-block may gather hundreds of histograms (one per block type and
+//! context), but the format allows at most two hundred and fifty-six, and each
 //! one costs a whole prefix code to store. Clustering repeatedly merges the
 //! pair whose combination saves the most bits, until no merge pays.
 //!
 //! The candidate pairs are kept in a bounded array with the best one first,
 //! which the reference calls a heap and treats as one only at that first
-//! position. Reproducing that — including which pair is displaced when the
-//! array is full — is what keeps the merge order, and therefore the context
+//! position. Reproducing that (including which pair is displaced when the
+//! array is full) is what keeps the merge order, and therefore the context
 //! map, identical.
 
 use alloc::vec::Vec;

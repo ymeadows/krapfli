@@ -196,3 +196,30 @@ fn progress_draws_only_when_enabled_and_clears() {
     p.clear(&mut out);
     assert_eq!(out.len(), 0);
 }
+
+#[test]
+fn an_unchanged_size_is_not_called_larger() {
+    assert_eq!(change(100, 100).unwrap(), "0.0% smaller");
+}
+
+#[test]
+fn progress_shortens_only_names_longer_than_the_limit() {
+    let drawn = |name: &str| {
+        let view = ProgressView {
+            done: 0,
+            total: 1,
+            current: Some(name),
+            stage: Stage::Optimizing,
+            elapsed: Duration::ZERO,
+        };
+        let mut out = Vec::new();
+        Progress::new(true).draw(&mut out, &view);
+        String::from_utf8(out).unwrap()
+    };
+    let exact = "n".repeat(MAX_NAME);
+    assert!(drawn(&exact).contains(&format!("{exact}: optimizing")));
+    for extra in [1, 12] {
+        let long = "n".repeat(MAX_NAME + extra);
+        assert!(drawn(&long).contains(&format!("{exact}...: optimizing")));
+    }
+}

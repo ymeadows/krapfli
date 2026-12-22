@@ -396,4 +396,13 @@ mod tests {
         let got: Vec<f64> = q.entries().iter().map(|s| s.costdiff).collect();
         assert_eq!(got, vec![0.5, 1.0]);
     }
+
+    #[test]
+    fn only_positions_before_the_first_have_no_labels() {
+        let mut g = Graph::new((0, 3, 6), 1, [4, 11, 15, 16]).unwrap();
+        assert_eq!(g.at(2).len(), 0);
+        g.relax(3, &arrival(5.0, ROOT, 0, 1, [1, 2, 3, 4]));
+        assert_eq!(g.at(3).len(), 1);
+        assert_eq!(g.at(3).first().map(|l| l.cost), Some(5.0));
+    }
 }

@@ -382,4 +382,18 @@ mod tests {
         assert_eq!(trigram(0xff, 0xff, 0xff), 0xff_ffff);
         assert!(trigram(0xff, 0xff, 0xff) < TRIGRAM_WORDS * 64);
     }
+
+    #[test]
+    fn index_for_data_leaves_out_bodies_the_data_cannot_hold() {
+        // No trigram occurs in empty data, so only the trie root is left.
+        let empty = DictIndex::for_data(b"").unwrap();
+        let full = DictIndex::shared().unwrap();
+        let one_word = DictIndex::for_data(b"time").unwrap();
+        assert_eq!(empty.node_count(), 1);
+        assert!(one_word.node_count() > 1);
+        assert!(one_word.node_count() < full.node_count() / 100);
+        assert!(full.node_count() > 10_000, "{}", full.node_count());
+        assert!(one_word.heap_bytes() < full.heap_bytes() / 2);
+        assert!(full.heap_bytes() > 100_000, "{}", full.heap_bytes());
+    }
 }

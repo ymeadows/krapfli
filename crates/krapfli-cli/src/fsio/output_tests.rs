@@ -72,3 +72,66 @@ fn without_hard_links_the_commit_never_replaces_a_file_that_appeared() {
     NO_HARD_LINKS.with(|f| f.set(false));
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// A temporary file that `commit` can be asked to move, never removed by drop.
+#[cfg(unix)]
+fn unarmed(dir: &Path, name: &str) -> super::output::TempFile {
+    super::output::TempFile {
+        dir: open_dir(dir),
+        name: name.into(),
+        armed: false,
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_temporary_file_is_not_reported_as_a_missing_feature() {
+    let dir = scratch();
+    NO_HARD_LINKS.with(|f| f.set(true));
+    let mut temp = unarmed(&dir, "gone.tmp");
+    let result = commit(OsStr::new("out.br"), &mut temp, false, "out.br");
+    NO_HARD_LINKS.with(|f| f.set(false));
+    assert!(matches!(result, Err(RunError::Io { .. })), "{result:?}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[test]
+fn an_unsupported_exclusive_rename_suggests_force() {
+    // Moving a directory into itself is refused as an invalid argument,
+    // which is how a file system without the exclusive rename answers.
+    let dir = scratch();
+    fs::create_dir(dir.join("d")).unwrap();
+    let mut temp = unarmed(&dir, "d");
+    let result = commit(OsStr::new("d/inner"), &mut temp, false, "d/inner");
+    assert!(
+        matches!(result, Err(RunError::NoExclusiveCreate { .. })),
+        "{result:?}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn dropping_a_temporary_file_keeps_its_neighbours_registered() {
+    let dir = scratch();
+    let handle = open_dir(&dir);
+    let (file_a, a) = create_temp(&handle, "a").unwrap();
+    let (file_b, b) = create_temp(&handle, "b").unwrap();
+    drop((file_a, file_b));
+    let registered = |name: &OsStr| temps().entries.iter().any(|(_, n)| n == name);
+    let kept = b.name.clone();
+    drop(a);
+    assert!(registered(&kept));
+    drop(b);
+    assert!(!registered(&kept));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_destination_that_cannot_be_inspected_is_an_error_not_absent() {
+    let dir = scratch();
+    let long = dest(&dir.join("n".repeat(4096)));
+    let result = existing_kind(&long);
+    assert!(matches!(result, Err(RunError::Io { .. })), "{result:?}");
+    fs::remove_dir_all(dir).unwrap();
+}

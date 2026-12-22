@@ -466,4 +466,38 @@ mod tests {
         }
         assert_eq!(resolve_threads(0), available.min(8));
     }
+
+    /// Clustering the literal context maps from scratch reports whether one
+    /// of the maps made the block smaller.
+    #[test]
+    fn literal_clusters_reports_a_gain() {
+        let data = crate::golden_tests::sample(8, 30_000);
+        let params = krapfli_cref::Params::new(5, 18).unwrap();
+        let bytes = krapfli_cref::compress(&data, &params).unwrap();
+        let stream = krapfli::parse(&bytes, &krapfli::Limits::unlimited()).unwrap();
+        let mb = stream
+            .meta_blocks
+            .iter()
+            .find_map(|b| match b {
+                krapfli::ir::MetaBlock::Compressed(mb) => Some(mb),
+                krapfli::ir::MetaBlock::Uncompressed(_) => None,
+            })
+            .unwrap();
+        let env = MetaBlockEnv {
+            data: &data,
+            start: 0,
+            window_bits: stream.window_bits,
+        };
+        let effort = Effort {
+            level: 100,
+            seed: 0,
+        };
+        let before = exact_bits(mb, &env).unwrap();
+        let plan = Plan::new(&effort, Passes::all(), 1);
+        let mut session = Session::new(mb, &env, (&effort, before), plan).unwrap();
+        assert!(session.literal_clusters().unwrap());
+        let after = session.best_bits;
+        assert!(after < before);
+        assert_eq!(exact_bits(&session.best, &env).unwrap(), after);
+    }
 }

@@ -158,3 +158,43 @@ fn skip_existing_decides_before_compressing() {
     assert!(matches!(r.outcome, Outcome::Failed(_)), "{:?}", r.outcome);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_checks_before_reading_apply_the_minimum_size_and_skip_existing() {
+    let dir = std::env::temp_dir().join(format!("krapfli-precheck-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("in.txt");
+    std::fs::write(&input, b"0123456789").unwrap();
+    let out = dir.join("in.txt.br");
+    let job = Job {
+        input: InputSpec::Path(input.into_os_string()),
+        target: Target::File(out.clone()),
+        walked: None,
+    };
+    let check = |args: &[&str]| {
+        let mut report = Report {
+            outcome: Outcome::Planned,
+            input_bytes: None,
+            output_bytes: None,
+            baseline_bytes: None,
+            elapsed: Duration::ZERO,
+            time_limit_hit: false,
+            verbose: None,
+            stdout_data: None,
+            stats_stdout: None,
+        };
+        precheck(&shared(args, None), &job, &mut report).unwrap()
+    };
+    // A file of exactly the minimum size is compressed.
+    assert!(check(&["--min-size", "10", "x"]).is_none());
+    assert!(matches!(
+        check(&["--min-size", "11", "x"]),
+        Some(Outcome::Skipped(SkipReason::BelowMinSize))
+    ));
+    std::fs::write(&out, b"old").unwrap();
+    assert!(matches!(
+        check(&["--skip-existing", "x"]),
+        Some(Outcome::Skipped(SkipReason::OutputExists))
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
+}

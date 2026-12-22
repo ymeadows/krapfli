@@ -6,9 +6,9 @@
 //! pinned reference (`google/brotli` v1.2.0, commit `028fb5a`).
 //!
 //! A node records the cheapest way found so far of arriving at one byte of the
-//! block. Its fields are packed the way the reference packs them — length and
+//! block. Its fields are packed the way the reference packs them (length and
 //! length-code modifier in one word, insert length and short distance code in
-//! another — because there is one node per input byte and their layout decides
+//! another) because there is one node per input byte and their layout decides
 //! how much of the block stays in cache.
 //!
 //! The union in the reference is a genuine one: `cost` is meaningful during the
@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn a_short_distance_code_is_stored_one_higher() {
         let mut nodes = vec![ZopfliNode::default(); 64];
-        // Short code zero — the last distance — is stored as one.
+        // Short code zero (the last distance) is stored as one.
         nodes[5].record(
             NodeCommand {
                 pos: 0,
@@ -441,7 +441,7 @@ mod tests {
     #[test]
     fn the_queue_never_grows_past_eight_and_stays_sorted() {
         // Each push overwrites one ring slot, so which candidate is evicted
-        // depends on where the swaps have moved things — the reference makes
+        // depends on where the swaps have moved things, and the reference makes
         // no promise about that. What it does maintain is the size bound and
         // the ordering, which is all the search reads.
         let mut rng = 0x2468_ACE0_1357_9BDFu64;

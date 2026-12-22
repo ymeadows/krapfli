@@ -39,3 +39,14 @@ pub(super) fn or_env<T>(
         .map(Some)
         .map_err(|reason| UsageError::InvalidEnv { var, reason })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_empty_environment_has_no_variables() {
+        assert_eq!(no_env("KRAPFLI_EFFORT"), None);
+        assert_eq!(no_env("PATH"), None);
+    }
+}

@@ -5,8 +5,8 @@
 //! [`ConfigError`](super::ConfigError) when the compressor is built, and
 //! dictionary mistakes by
 //! [`DictionaryError`](super::dictionary::DictionaryError) when the dictionary
-//! is built. What is left — the failures that need an operation in flight to
-//! happen at all — is [`EncodeError`].
+//! is built. What is left (the failures that need an operation in flight to
+//! happen at all) is [`EncodeError`].
 
 use super::config::{Quality, SizeOverflow};
 use super::internal::BrotliCompressError;

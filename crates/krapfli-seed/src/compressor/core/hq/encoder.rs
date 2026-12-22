@@ -7,7 +7,7 @@
 //!
 //! A retained kernel selected by `core::dispatch` hands a SIMD token to the
 //! match search, and everything below it is monomorphised on that token. Which
-//! quality runs, how deep it searches, how many times the splitter refines —
+//! quality runs, how deep it searches, how many times the splitter refines:
 //! all of it was resolved before the encoder was built, so nothing about the
 //! machine can reach a decision that shows up in the output.
 

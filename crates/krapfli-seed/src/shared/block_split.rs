@@ -4,8 +4,8 @@
 //! Ports `BlockSplit` from `c/enc/block_splitter.h` of the pinned reference
 //! (`google/brotli` v1.2.0, commit `028fb5a`).
 //!
-//! A meta-block splits each of its three symbol streams — literals, commands
-//! and distances — into consecutive blocks, each tagged with a block type that
+//! A meta-block splits each of its three symbol streams (literals, commands
+//! and distances) into consecutive blocks, each tagged with a block type that
 //! selects the prefix code it is coded with. How the boundaries are chosen is a
 //! quality decision; the partition itself is shared, because the bit writer and
 //! the histogram builders read the same shape whichever splitter produced it.

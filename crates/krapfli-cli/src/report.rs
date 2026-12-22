@@ -405,4 +405,17 @@ krapfli: wrote 150 bytes (baseline 200, saved 25.00%) in 1500 ms, time limit rea
         let reports = [empty];
         assert_eq!(summary(&reports, 0, false).saved_hundredths(), Some(0));
     }
+
+    #[test]
+    fn the_baseline_is_the_recompressed_stream_else_the_stock_one() {
+        let sized = |index, role, bytes| {
+            let mut r = report(index, role, Status::Verified);
+            r.seed_bytes = Some(bytes);
+            r
+        };
+        let mut reports = Vec::from([sized(0, Role::Extra, 999), sized(1, Role::StockCli, 200)]);
+        assert_eq!(summary(&reports, 150, false).baseline_bytes(), Some(200));
+        reports.push(sized(2, Role::Original, 300));
+        assert_eq!(summary(&reports, 150, false).baseline_bytes(), Some(300));
+    }
 }

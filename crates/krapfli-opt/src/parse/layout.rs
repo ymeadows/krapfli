@@ -192,4 +192,35 @@ mod tests {
         let types: Vec<u8> = (0..5).map(|_| cursor.next_type()).collect();
         assert_eq!(types, [1, 2, 2, 2, 2]);
     }
+
+    #[test]
+    fn a_copy_at_the_largest_backward_distance_is_no_dictionary_reference() {
+        use krapfli::ir::{Command, ContextMode, DistSymbol, DistanceParams};
+        let command = |distance| CompressedMetaBlock {
+            commands: Vec::from([Command {
+                insert_len: 4,
+                copy_len: 4,
+                distance,
+                dist_symbol: DistSymbol::Explicit,
+            }]),
+            literals: b"abcd".to_vec(),
+            distance_params: DistanceParams::default(),
+            literal_split: BlockSplit::single(4),
+            command_split: BlockSplit::single(1),
+            distance_split: BlockSplit::single(1),
+            context_modes: Vec::from([ContextMode::Lsb6]),
+            literal_context_map: Vec::from([0; 64]),
+            distance_context_map: Vec::from([0; 4]),
+            codes: None,
+        };
+        let env = MetaBlockEnv {
+            data: b"abcdabcd",
+            start: 0,
+            window_bits: 16,
+        };
+        // Four bytes are behind the copy, so 4 is a backward distance and 5
+        // is the first dictionary word.
+        assert_eq!(dictionary_refs(&command(4), &env).unwrap(), []);
+        assert_eq!(dictionary_refs(&command(5), &env).unwrap(), [(4, 4, 4, 0)]);
+    }
 }

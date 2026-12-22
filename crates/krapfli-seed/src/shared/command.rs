@@ -128,8 +128,8 @@ pub(crate) const fn combine_length_codes(
 
 /// Length bases and extra-bit widths indexed by the already computed symbol.
 ///
-/// Bits 0–15 hold the insert base, 16–31 the copy base, 32–36 the insert
-/// width and 40–45 the total width. All bases fit in u16. Padding the 704
+/// Bits 0 to 15 hold the insert base, 16 to 31 the copy base, 32 to 36 the insert
+/// width and 40 to 45 the total width. All bases fit in u16. Padding the 704
 /// valid symbols to a power of two removes a bounds check at the lookup.
 /// Constructors and command extension keep the prefix consistent with both
 /// lengths; the table reverses their existing `combine_length_codes` result.

@@ -9,7 +9,7 @@
 //! Both qualities use the same binary-tree matcher, so there is no hasher plan
 //! to choose: what separates them is how hard the dynamic program looks. Every
 //! one of those limits is resolved here, once, from the caller's parameters
-//! alone — nothing about the running machine takes part.
+//! alone, and nothing about the running machine takes part.
 
 use crate::compressor::core::rfc9841::window::ResolvedWindow;
 use crate::compressor::{BrotliCompressError, CompressMode, CompressParams, QualityLevel};
@@ -187,7 +187,7 @@ impl HqParams {
 /// Returns the block size these qualities use (`ComputeLgBlock`).
 ///
 /// The default is sixteen, raised to `min(18, lgwin)` when the window is wider
-/// — the same rule quality nine follows; an explicit request is clamped into
+/// (the same rule quality nine follows); an explicit request is clamped into
 /// the range the format allows.
 const fn compute_lgblock(requested: Option<usize>, lgwin: usize) -> usize {
     match requested {

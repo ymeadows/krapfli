@@ -397,15 +397,4 @@ impl Driver<'_, '_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn encoder_failures_carry_the_encoder_message() {
-        assert_eq!(
-            encoder_error("no room"),
-            Error::Encoder("no room".to_owned())
-        );
-        assert_eq!(encoder_error("x").to_string(), "encoder: x");
-    }
-}
+mod tests;

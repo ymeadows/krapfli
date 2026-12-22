@@ -3,7 +3,7 @@
 //!
 //! The surface is four ideas that do not overlap:
 //!
-//! - [`EncoderConfig`] is the settings that hold for every stream — quality,
+//! - [`EncoderConfig`] is the settings that hold for every stream: quality,
 //!   window, block size, mode, distance layout, literal contexts.
 //! - [`Compressor`] is a reusable encoder built from one of those. It owns the
 //!   workspace, so reuse is what ordinary code gets rather than an advanced

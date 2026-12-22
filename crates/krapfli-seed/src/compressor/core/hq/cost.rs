@@ -129,8 +129,8 @@ impl ZopfliCostModel {
 
     /// Prices a block from the literal-cost estimator alone.
     ///
-    /// Mirrors `ZopfliCostModelSetFromLiteralCosts`, the model the first — and
-    /// for quality ten only — pass uses. Commands and distances get flat
+    /// Mirrors `ZopfliCostModelSetFromLiteralCosts`, the model the first (and,
+    /// for quality ten, only) pass uses. Commands and distances get flat
     /// logarithmic priors, because nothing is yet known about them.
     pub(crate) fn set_from_literal_costs(
         &mut self,

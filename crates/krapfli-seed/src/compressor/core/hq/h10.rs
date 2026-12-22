@@ -92,7 +92,7 @@ impl BackwardMatch {
     /// Creates a static-dictionary reference (`InitDictionaryBackwardMatch`).
     ///
     /// A `length_code` equal to `length` is stored as zero, which is how the
-    /// reference distinguishes "no separate code" from code zero — a length
+    /// reference distinguishes "no separate code" from code zero: a length
     /// code of zero cannot occur, since the shortest dictionary word is four
     /// bytes.
     #[inline]
@@ -224,8 +224,8 @@ impl BinaryTreeMatcher {
         if self.forest.len() < needed {
             // Take the forest from the allocator's zeroing path instead of
             // writing it. A stream that is not one final block reserves a
-            // window of nodes whatever its length is — eight gibibytes at a
-            // thirty-bit window — and reads almost none of them; the reference
+            // window of nodes whatever its length is (eight gibibytes at a
+            // thirty-bit window) and reads almost none of them; the reference
             // allocates the same reservation without touching its pages, so
             // filling them here would cost what the reference never pays. The
             // old forest is released first, so the peak holds one of the two.

@@ -146,3 +146,6 @@ pub(super) fn collect_all_matches<S: Simd, const INDEPENDENT: bool>(
     // The last positions are too short to hash and have no matches.
     num_matches.resize(num_bytes, 0);
 }
+
+#[cfg(test)]
+mod tests;

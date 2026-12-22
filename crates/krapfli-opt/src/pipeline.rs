@@ -187,11 +187,22 @@ fn run_tier(
         _ => {}
     }
     let pieces = tier::of(effort.level).pieces;
-    if stages.structure && !pieces.is_empty() && whole_fits(ctx, data, effort) {
+    if cuts_pieces(
+        stages.structure,
+        pieces.len(),
+        whole_fits(ctx, data, effort),
+    ) {
         let cut = crate::meta::split_pieces(&best, data, effort, pieces, ctx);
         best = keep_restructured(best, cut)?;
     }
     Ok(best)
+}
+
+/// Whether the piece search runs: the structure stage is on, the tier has
+/// `piece_sizes` piece sizes to try (not zero), and the whole input fits the
+/// budget (`fits`, from [`whole_fits`]).
+const fn cuts_pieces(structure: bool, piece_sizes: usize, fits: bool) -> bool {
+    structure && piece_sizes > 0 && fits
 }
 
 /// Whether the structure stage may start: not expired, and the working set

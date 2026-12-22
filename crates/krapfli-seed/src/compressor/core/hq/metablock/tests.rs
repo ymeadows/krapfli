@@ -66,7 +66,7 @@ fn an_unrepresentable_distance_rules_a_candidate_out() {
     // More postfix bits *widen* the alphabet, so the narrowest candidate is
     // the plain one; a distance past its ceiling is what no candidate can
     // express. RFC 7932 window sizes never produce such a distance, so this
-    // guard is unreachable in practice — but it is the reference's, and
+    // guard is unreachable in practice, but it is the reference's, and
     // getting it wrong would silently accept an invalid alphabet.
     let wide = DistanceParams::new(3, 120);
     let narrow = DistanceParams::default();
@@ -185,4 +185,17 @@ fn a_repeated_distance_earns_direct_codes() {
         .collect();
     let chosen = choose_distance_params(&cmds, original, &mut tmp);
     assert!(chosen.num_direct > 0, "no direct codes were chosen");
+}
+
+#[test]
+fn an_original_alphabet_the_search_skips_is_kept_when_it_is_cheapest() {
+    // Distances 13 and 14 are cheapest under twelve direct codes, an alphabet
+    // the search stops short of, so it has to be priced on its own.
+    let original = DistanceParams::new(0, 12);
+    let cmds: Vec<Command> = (0..100)
+        .map(|index| Command::new(&original, 4, 12, 0, 28 + index % 2))
+        .collect();
+    let mut tmp = HistogramDistance::default();
+    let chosen = choose_distance_params(&cmds, original, &mut tmp);
+    assert_eq!((chosen.postfix_bits, chosen.num_direct), (0, 12));
 }

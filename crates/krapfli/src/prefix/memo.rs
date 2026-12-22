@@ -146,6 +146,22 @@ mod tests {
     }
 
     #[test]
+    fn bytes_and_sizes_reach_the_state() {
+        let state = |feed: fn(&mut WordHasher)| {
+            let mut h = WordHasher::default();
+            feed(&mut h);
+            h.finish()
+        };
+        // Nine bytes: one full word and one trailing byte, each of which matters.
+        let nine = state(|h| h.write(&[1, 2, 3, 4, 5, 6, 7, 8, 9]));
+        assert_ne!(nine, 0);
+        assert_ne!(nine, state(|h| h.write(&[1, 2, 3, 4, 5, 6, 7, 8, 10])));
+        assert_ne!(nine, state(|h| h.write(&[2, 2, 3, 4, 5, 6, 7, 8, 9])));
+        assert_ne!(state(|h| h.write_usize(3)), 0);
+        assert_eq!(state(|h| h.write_usize(3)), state(|h| h.write_u32(3)));
+    }
+
+    #[test]
     fn mixing_a_word_is_a_bijection_of_the_word() {
         // From any state, the word is xored in and the result multiplied by an
         // odd constant, so two different words never lead to the same state.
@@ -169,12 +185,8 @@ mod tests {
             let second = [2u32; NUM_CODE_LENGTH_SYMBOLS];
             assert!(cl_code(&first, |_| None).is_none());
             assert!(cl_code(&second, |_| None).is_none());
-            let mut computed = false;
-            cl_code(&first, |_| {
-                computed = true;
-                None
-            });
-            assert!(!computed, "the first entry was dropped");
+            // A hit never calls the closure.
+            assert!(cl_code(&first, |_| panic!("the first entry was dropped")).is_none());
             assert_eq!(CL_CODES.with(|m| m.borrow().len()), 2);
         })
         .join()

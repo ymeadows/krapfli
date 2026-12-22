@@ -273,3 +273,20 @@ fn a_tier_returns_a_verified_serialization_and_the_optimized_stream() {
         None => assert!(note.unwrap().starts_with("optimizer failed: ")),
     }
 }
+
+#[test]
+fn extra_passes_stop_at_the_first_one_without_a_gain() {
+    let data = repetitive();
+    let list = [manual_seed(SeedKind::Builtin { lgwin: 16 }, Role::Extra)];
+    let mut cfg = config(&data, &list);
+    cfg.effort.level = 5;
+    // Far more passes than the time limit allows: only stopping early ends
+    // the chain before it.
+    cfg.iterations = u32::MAX;
+    cfg.deadline = Some(Instant::now() + Duration::from_secs(8));
+    let run = fresh(&cfg);
+    let stream = parse(&raw_of(&data), &limits_for(&data)).unwrap();
+    let out = chain(&run, &stream, 5);
+    assert!(out.best.is_some());
+    assert!(!run.expired());
+}

@@ -532,4 +532,17 @@ mod tests {
         want[0] = 1;
         assert_eq!(h, want);
     }
+
+    #[test]
+    fn a_literal_separates_two_chains_of_one_run() {
+        // Adjacent repeat tokens extend each other, so what is left after a
+        // chain must start with a literal even if the table would chain it.
+        let mut table = RunTable::new(1, 1, 2);
+        table.choice = vec![0; 11];
+        table.choice[10] = 6;
+        table.choice[4] = 3;
+        let mut tokens = Vec::from([(5, 0)]);
+        emit_run(&table, 5, 10, &mut tokens);
+        assert_eq!(expand(&tokens), [5; 11]);
+    }
 }

@@ -178,3 +178,7 @@ fn finalize(
         meta_blocks,
     })
 }
+
+#[cfg(test)]
+#[path = "finalize_tests.rs"]
+mod finalize_tests;

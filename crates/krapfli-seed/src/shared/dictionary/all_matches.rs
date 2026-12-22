@@ -9,7 +9,7 @@
 //!
 //! The greedy qualities ask the dictionary for one best word. Qualities ten and
 //! eleven cannot: their dynamic program prices a copy at every length, so it
-//! needs the cheapest word *per length*. That is what this returns — a table
+//! needs the cheapest word *per length*. That is what this returns: a table
 //! indexed by match length, each entry the smallest `(distance << 5) | code`
 //! seen at that length, which is the reference's way of preferring the nearest
 //! word among equals.
@@ -135,8 +135,8 @@ enum Case {
 ///
 /// Every word is at most [`MAX_STATIC_DICTIONARY_MATCH_LEN`] bytes, so the
 /// agreeing prefix of a whole word is the mask's trailing ones. `None` when
-/// either side holds fewer than 32 bytes — the last words of the dictionary,
-/// or the end of the input — which the scalar comparison then handles.
+/// either side holds fewer than 32 bytes (the last words of the dictionary,
+/// or the end of the input), which the scalar comparison then handles.
 #[expect(
     clippy::inline_always,
     reason = "measured at quality 11: plain #[inline] here costs more instructions \

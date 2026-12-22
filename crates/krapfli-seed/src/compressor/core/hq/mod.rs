@@ -7,7 +7,7 @@
 //! commands through the whole block. Two things follow from that. The match
 //! finder has to report *all* matches, in order, which is what
 //! [`h10`] does; and the cost of every command has to be a number, which is
-//! what the cost model does — in `f32`, with the reference's exact operation
+//! what the cost model does, in `f32`, with the reference's exact operation
 //! order, because the dynamic program compares those numbers.
 
 pub(crate) mod block_splitter;

@@ -67,8 +67,8 @@ use crate::simd::dispatch;
 use alloc::vec::Vec;
 
 /// Runs the search on the host's SIMD level and on the scalar fallback,
-/// over `data` and over `data` followed by bytes past `max_length` — the
-/// vector comparison engages only with 32 readable bytes — and returns
+/// over `data` and over `data` followed by bytes past `max_length` (the
+/// vector comparison engages only with 32 readable bytes), and returns
 /// the table once every run has agreed on it.
 fn search(
     data: &[u8],

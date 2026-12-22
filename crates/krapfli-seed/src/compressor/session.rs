@@ -42,8 +42,8 @@ use super::error::EncodeError;
 /// streamed stream match the same bytes compressed in one shot.
 ///
 /// With [`InputSize::Unknown`] the session infers the size the way the
-/// reference's streaming entry point does: when it first has to encode —
-/// a block fills, or a flush or finish is requested — it takes the bytes it
+/// reference's streaming entry point does: when it first has to encode
+/// (a block fills, or a flush or finish is requested), it takes the bytes it
 /// has gathered plus that call's input, capped at a gibibyte. A body handed
 /// over in one call is therefore treated as if its length had been declared.
 ///
@@ -191,7 +191,7 @@ impl<'c, 'd> EncoderSession<'c, 'd> {
     /// `Finished`.
     ///
     /// The operation may change between calls. A `Finish` that returns
-    /// `NeedsOutput` must be repeated — with the same operation — until it
+    /// `NeedsOutput` must be repeated (with the same operation) until it
     /// reports `Finished`; the final meta-block is encoded once however many
     /// calls it takes to deliver.
     ///

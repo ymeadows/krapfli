@@ -333,3 +333,181 @@ fn an_expired_budget_still_runs_the_first_round() {
     let (late, _, late_mb) = refined(3, &stopped);
     assert_eq!((late, late_mb), (one, one_mb));
 }
+
+/// The bound of the 16-bit window is 2^16 - 16 bytes, not more.
+#[test]
+fn an_input_just_over_the_16_bit_window_keeps_its_header() {
+    let data: Vec<u8> = (0..5100)
+        .flat_map(|i| format!("line {:07}\n", i * 7).into_bytes())
+        .collect();
+    let effort = Effort { level: 1, seed: 0 };
+    // The three bits of a lower window show in the size only at some lengths:
+    // check the first few, up to 32 bytes over the bound, where they do.
+    let mut checked = 0;
+    for len in 65_521..=65_552 {
+        let data = &data[..len];
+        let stream = reference_window(data, 17);
+        let out = optimize_stream(&stream, data, &effort).unwrap();
+        assert_eq!(out.window_bits, 18, "length {len}");
+        let lowered = crate::meta::lower_window(&out, data).unwrap();
+        if bytes(&lowered).unwrap() < bytes(&out).unwrap() {
+            checked += 1;
+        }
+        if checked == 3 {
+            break;
+        }
+    }
+    assert!(checked > 0, "no length where a lower window saves a byte");
+}
+
+/// Shared match tables are not bounded by a memory budget, so a run that has
+/// one neither reads nor fills them.
+#[test]
+fn a_memory_budget_bypasses_the_shared_match_tables() {
+    let data = crate::golden_tests::sample(7, 3000);
+    let env = MetaBlockEnv {
+        data: &data,
+        start: 0,
+        window_bits: 16,
+    };
+    let filled = |memory_bytes| {
+        let cache = Arc::new(crate::parse::MatchTableCache::default());
+        let budget = Budget::new(&Options {
+            memory_bytes,
+            match_tables: Some(Arc::clone(&cache)),
+            ..Options::default()
+        });
+        let config = Config::practical();
+        let table = match_table(&budget, &env, data.len(), config, usize::MAX).unwrap();
+        assert!(table.is_some());
+        !cache.is_empty()
+    };
+    assert!(filled(None));
+    assert!(!filled(Some(1 << 30)));
+}
+
+/// The first meta-block of a quality 5 stream of `data`, and its window.
+fn first_compressed(data: &[u8]) -> (CompressedMetaBlock, u8) {
+    let stream = reference(data, 5);
+    let mb = stream
+        .meta_blocks
+        .iter()
+        .find_map(|b| match b {
+            MetaBlock::Compressed(mb) => Some((**mb).clone()),
+            MetaBlock::Uncompressed(_) => None,
+        })
+        .unwrap();
+    (mb, stream.window_bits)
+}
+
+/// Runs a basin parse of a sample with a table as the match source.
+fn basin_on_sample(basin: impl Fn(usize) -> Basin) -> Result<(), Error> {
+    let data = crate::golden_tests::sample(7, 3000);
+    let (mut mb, window_bits) = first_compressed(&data);
+    let env = MetaBlockEnv {
+        data: &data,
+        start: 0,
+        window_bits,
+    };
+    let effort = Effort { level: 10, seed: 0 };
+    let len = meta_block_len(&mb, &env).unwrap();
+    let table = build_match_table(&env, len, match_config(&effort)).unwrap();
+    let inputs = SourcedInputs {
+        start_cache: krapfli::distance::DistanceCache::default().0,
+        matches: MatchSource::Table(&table),
+        dict: None,
+    };
+    let config = ParseConfig::from_effort(&effort);
+    basin_parse(&mut mb, &env, (&effort, &basin(len)), (&config, &inputs))
+}
+
+#[test]
+fn a_basin_minimum_beyond_the_nice_length_is_accepted() {
+    let long = basin_on_sample(|len| Basin {
+        min_len: 2000,
+        len,
+        table: true,
+    });
+    assert_eq!(long, Ok(()));
+}
+
+/// Without leave to build a table the parse runs the finder, so the length a
+/// table would cover does not matter.
+#[test]
+fn a_basin_without_a_table_builds_none() {
+    let none = basin_on_sample(|_| Basin {
+        min_len: 8,
+        len: usize::MAX,
+        table: false,
+    });
+    assert_eq!(none, Ok(()));
+}
+
+/// A restart replaces the converged parse only when it is strictly smaller.
+#[test]
+fn an_equally_small_restart_keeps_the_converged_parse() {
+    let data = crate::golden_tests::sample(7, 396);
+    let (mb, window_bits) = first_compressed(&data);
+    let env = MetaBlockEnv {
+        data: &data,
+        start: 0,
+        window_bits,
+    };
+    let effort = Effort { level: 5, seed: 0 };
+    let dict = crate::dict::DictIndex::shared().unwrap();
+    let budget = Budget::unlimited();
+    let ctx = Ctx {
+        dict,
+        budget: &budget,
+    };
+    let start_cache = krapfli::distance::DistanceCache::default().0;
+    let mut result = mb.clone();
+    optimize_block(&mut result, &env, &effort, start_cache, &ctx).unwrap();
+
+    // The same steps by hand: refine, then the one restart of this level.
+    let tier = tier::of(effort.level);
+    let len = meta_block_len(&mb, &env).unwrap();
+    let table = build_match_table(&env, len, match_config(&effort)).unwrap();
+    let inputs = SourcedInputs {
+        start_cache,
+        matches: MatchSource::Table(&table),
+        dict: Some(dict),
+    };
+    let config = ParseConfig::from_effort(&tier::at(&effort, tier.parse_level));
+    let step = Step {
+        tier,
+        entropy: tier::at(&effort, tier.entropy_level),
+        budget: &budget,
+    };
+    let mut first = mb.clone();
+    let initial = exact_bits(&first, &env).unwrap();
+    let (bits, current) = refine(&mut first, &env, &step, (&config, &inputs), initial).unwrap();
+    let variants = restarts(&effort, &tier, &config, 0);
+    let mut other = first.clone();
+    let parsed = reparse_from(
+        &mut other,
+        &env,
+        variants.first().unwrap(),
+        &inputs,
+        current,
+    )
+    .unwrap()
+    .bits_after;
+    let polished = polish_from(&mut other, &env, &step.entropy, parsed).unwrap();
+    let (now, _) = refine(&mut other, &env, &step, (&config, &inputs), polished).unwrap();
+    assert_eq!(now, bits, "the restart ties");
+    assert_ne!(other, first, "with another meta-block");
+    assert_eq!(result, first);
+}
+
+#[test]
+fn the_piece_search_needs_the_stage_a_piece_size_and_a_budget_that_fits() {
+    assert!(cuts_pieces(true, 2, true));
+    assert!(cuts_pieces(true, 1, true));
+    // Each condition alone stops it: an expired deadline or a memory budget
+    // too small for the whole input must never start the search.
+    assert!(!cuts_pieces(true, 2, false));
+    assert!(!cuts_pieces(true, 0, true));
+    assert!(!cuts_pieces(false, 2, true));
+    assert!(!cuts_pieces(false, 0, false));
+}

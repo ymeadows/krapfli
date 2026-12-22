@@ -577,6 +577,75 @@ exclude_re = [
     'crates/krapfli-verified/src/tables\.rs:104:16: replace > with >= in copy_length_encode$',
     # the entry check gives value >= BLOCK_BASE[0], so the loop stops at code 0 even with `code >= 0`.
     'crates/krapfli-verified/src/tables\.rs:134:16: replace > with >= in block_count_encode$',
+    # ---- third pass, all crates: confirmed missed and independently reviewed (E-015) ----
+    # walk: a node has at most one entry per op (trie dedup) and op groups are disjoint, so XOR equals OR.
+    'crates/krapfli-opt/src/dict/mod\.rs:235:43: replace \| with \^ in DictIndex::walk$',
+    # emit: index is below 1 << bits and high is a multiple of 1 << bits, so they share no bit.
+    'crates/krapfli-opt/src/dict/mod\.rs:272:39: replace \| with \^ in DictIndex::emit$',
+    # optimize_entropy_from: best changes only when best_bits drops, so at equality it still equals mb.
+    'crates/krapfli-opt/src/entropy/mod\.rs:163:26: replace < with <= in optimize_entropy_from$',
+    # best_split: with slot == top the cut is inserted at index top and truncate(top) removes it at once.
+    'crates/krapfli-opt/src/meta/search\.rs:206:21: replace < with <= in best_split$',
+    # LANE_CODE_BITS const loop: the extra step 4096 has byte 0, so no table entry is read or written.
+    'crates/krapfli-seed/src/compressor/core/cache_probe\.rs:38:16: replace < with <=$',
+    # price_match: when len equals max_match_len the body assigns the same value.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/pricing\.rs:244:16: replace < with <= in Pricing<._, ._>::price_match$',
+    # probe_cache: at best_len == max_len no copy can be longer, so the extra round takes nothing and breaks.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/pricing\.rs:321:20: replace < with <= in probe_cache$',
+    # probe_cache: the mutant admits every code and first_longer re-checks range, byte and length.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/pricing\.rs:337:25: replace & with \| in probe_cache$',
+    # probe_cache: (agree AND valid) and NOT valid share no bits, so XOR equals OR.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/pricing\.rs:337:39: replace \| with \^ in probe_cache$',
+    # probe_cache: the mutant admits all valid codes, a superset that first_longer re-checks.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/pricing\.rs:337:41: delete ! in probe_cache$',
+    # probe_cache: the mutant admits a superset of codes and first_longer re-checks range, byte and length.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/pricing\.rs:339:25: replace & with \| in probe_cache$',
+    # probe_cache: extra codes below next_code were already rejected or used, and cannot beat best_len later.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/pricing\.rs:341:43: replace & with \| in probe_cache$',
+    # probe_cache: the right shift keeps all 16 code bits, and tried codes cannot beat best_len later.
+    'crates/krapfli-seed/src/compressor/core/hq/zopfli/pricing\.rs:341:55: replace << with >> in probe_cache$',
+    # wrap_position: at gb == 2 the other branch writes the same bits 30-31 back.
+    'crates/krapfli-seed/src/shared/ringbuffer\.rs:316:11: replace > with >= in wrap_position$',
+    # wrap_position: the operands occupy bits 0 to 29 and bits 30 to 31, so they never overlap.
+    'crates/krapfli-seed/src/shared/ringbuffer\.rs:318:39: replace \| with \^ in wrap_position$',
+    # saved: the fallback is used only when diff does not fit in i64, so diff is never 0 there.
+    'crates/krapfli-cli/src/batch/records\.rs:39:43: replace < with <= in saved$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:120:27: replace \| with \^ in Dir::open_input$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:134:13: replace \| with \^ in Dir::create_new$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:135:13: replace \| with \^ in Dir::create_new$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:136:13: replace \| with \^ in Dir::create_new$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:137:13: replace \| with \^ in Dir::create_new$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:138:13: replace \| with \^ in Dir::create_new$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:139:31: replace \| with \^ in Dir::create_new$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:26:20: replace \| with \^ in dir_flags$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:26:40: replace \| with \^ in dir_flags$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:31:20: replace \| with \^ in input_flags$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:31:39: replace \| with \^ in input_flags$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:31:57: replace \| with \^ in input_flags$',
+    # The open flags and mode bits combined here share no bits on Linux x86_64, Linux aarch64 or macOS, so XOR equals OR.
+    'crates/krapfli-cli/src/fsio/sys_unix\.rs:77:25: replace \| with \^ in Dir::open_child$',
+    # base64: the three bytes are shifted by 16, 8 and 0 bits, so their bits never overlap.
+    'crates/krapfli-cli/src/json\.rs:124:38: replace \| with \^ in base64$',
+    # base64: the three bytes are shifted by 16, 8 and 0 bits, so their bits never overlap.
+    'crates/krapfli-cli/src/json\.rs:124:60: replace \| with \^ in base64$',
+    # good_for_rle: at start == len the run is empty (length 0), nothing is marked and the loop ends.
+    'crates/krapfli/src/prefix/smooth\.rs:56:17: replace < with <= in good_for_rle$',
+    # same_path is cfg(not(unix)) code, which no supported target compiles (see sys_other.rs above).
+    'crates/krapfli-cli/src/fsio/output\.rs:120:5: replace same_path -> Result<\(\), RunError> with Ok\(\(\)\)$',
+    # same_path is cfg(not(unix)) code, which no supported target compiles (see sys_other.rs above).
+    'crates/krapfli-cli/src/fsio/output\.rs:125:21: replace == with != in same_path$',
 ]
 
 additional_cargo_test_args = ["--all-features"]

@@ -125,8 +125,8 @@ pub(crate) fn find_match_length<S: Simd>(
 
 /// Returns how many leading bytes two windows share, at most `limit`.
 ///
-/// Whole eight-byte words first, then single bytes — the scan the reference's
-/// `FindMatchLengthWithLimit` makes — with the bounds established once so the
+/// Whole eight-byte words first, then single bytes (the scan the reference's
+/// `FindMatchLengthWithLimit` makes), with the bounds established once so the
 /// loops carry no checks. Scalar on purpose: its callers compare static
 /// dictionary words of at most twenty-four bytes, where a vector loop would
 /// not pay for its setup. [`common_prefix_len_simd`] is the wide variant.

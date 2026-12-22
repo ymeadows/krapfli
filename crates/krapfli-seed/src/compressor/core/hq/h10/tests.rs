@@ -206,7 +206,7 @@ fn a_repeat_is_found_at_its_full_length() {
 )]
 fn the_longest_match_agrees_with_brute_force() {
     // Over a corpus of overlapping repeats the tree has to find, at every
-    // position, exactly the longest match a full scan would — wherever the
+    // position, exactly the longest match a full scan would, wherever the
     // reference's own bounds do not excuse it: the search depth, the
     // comparison length it sorts by, and the tail it never stores.
     let mut rng = 0x1234_5678_9ABC_DEF0u64;
@@ -243,8 +243,8 @@ fn the_longest_match_agrees_with_brute_force() {
         {
             continue;
         }
-        // At least as long as brute force, and — by `assert_well_formed`
-        // above — genuinely present. The two together are the guarantee:
+        // At least as long as brute force, and (by `assert_well_formed`
+        // above) genuinely present. The two together are the guarantee:
         // the tree cannot pass by under-reporting, and it cannot pass by
         // claiming a match it does not have. It may legitimately report
         // *more*, because the short backward scan also reaches positions
@@ -264,7 +264,7 @@ fn the_short_scan_finds_a_two_byte_repeat_the_tree_cannot() {
     // The tree indexes four-byte prefixes; a two-byte repeat is only
     // reachable through the short backward scan. Note the scan stops
     // *above* its lower bound, so the oldest position in range is never
-    // examined — hence the leading filler byte.
+    // examined, hence the leading filler byte.
     let mut data = b"Xabcdab".to_vec();
     data.extend_from_slice(&[0u8; 256]);
     let mut matcher = BinaryTreeMatcher::new(22);
@@ -442,5 +442,107 @@ fn the_tree_search_depth_is_bounded() {
         found.len() <= MAX_NUM_MATCHES,
         "collected {} matches",
         found.len()
+    );
+}
+
+impl BinaryTreeMatcher {
+    /// How many links the forest holds: two for every position it can store.
+    pub(crate) fn node_slots(&self) -> usize {
+        self.forest.len()
+    }
+}
+
+/// Bytes with no repeats to speak of.
+fn noise(len: usize) -> Vec<u8> {
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    core::iter::repeat_with(|| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state.to_le_bytes()[3]
+    })
+    .take(len)
+    .collect()
+}
+
+/// Returns whether stitching a block of `num_bytes` at `position` stored
+/// anything.
+fn stitch_stores(position: usize, num_bytes: usize) -> bool {
+    let data = noise(1024);
+    let mut matcher = BinaryTreeMatcher::new(10);
+    matcher.prepare(false, 0);
+    let window = Window {
+        data: &data,
+        mask: 1023,
+    };
+    dispatch!(crate::simd::Scalar, simd => matcher.stitch_to_previous_block(
+        simd, num_bytes, position, window));
+    matcher
+        .buckets
+        .iter()
+        .any(|&pos| pos != matcher.invalid_pos)
+}
+
+#[test]
+fn stitching_needs_three_new_bytes_and_a_comparison_length_of_history() {
+    // `StitchToPreviousBlock`: three bytes complete the hashes of the last
+    // positions of the previous block.
+    assert!(stitch_stores(300, HASH_TYPE_LENGTH - 1));
+    assert!(!stitch_stores(300, HASH_TYPE_LENGTH - 2));
+    assert!(stitch_stores(MAX_TREE_COMP_LENGTH, 64));
+    assert!(!stitch_stores(MAX_TREE_COMP_LENGTH - 1, 64));
+}
+
+#[test]
+fn stitching_keeps_a_window_gap_short_of_the_oldest_distance() {
+    // Ten bits of window: positions closer than the gap to the boundary reach
+    // back `window_mask - (WINDOW_GAP - 1)` and no farther.
+    let farthest = 1023 - (WINDOW_GAP - 1);
+    let (boundary, ix) = (2000, 1990);
+    for (distance, reached) in [(farthest, true), (farthest + 1, false)] {
+        let previous = ix - distance;
+        let mut data = noise(4096);
+        data.copy_within(previous..previous + 8, ix);
+        let mut matcher = BinaryTreeMatcher::new(10);
+        matcher.prepare(false, 0);
+        dispatch!(crate::simd::Scalar, simd => {
+            matcher.store(simd, &data, 4095, previous);
+            matcher.stitch_to_previous_block(
+                simd, MAX_TREE_COMP_LENGTH, boundary, Window { data: &data, mask: 4095 });
+        });
+        let children = [
+            matcher.link(matcher.left(ix)),
+            matcher.link(matcher.right(ix)),
+        ];
+        assert_eq!(
+            children.contains(&u32::try_from(previous).unwrap()),
+            reached,
+            "distance {distance}: {children:?}"
+        );
+    }
+}
+
+#[test]
+fn a_position_the_short_scan_settles_is_not_stored() {
+    // A period of seven repeats for longer than the caller asks, so the scan
+    // already finds a copy of `max_length` and the tree is left alone.
+    let data: Vec<u8> = b"abcdefg".iter().copied().cycle().take(512).collect();
+    let mut matcher = BinaryTreeMatcher::new(22);
+    matcher.prepare(false, 0);
+    let mut out = Vec::new();
+    dispatch!(crate::simd::Scalar, simd => matcher.find_all_matches_flat(
+        simd, &data, usize::MAX, 70, MAX_TREE_COMP_LENGTH, 70,
+        usize::MAX >> 1, 0, 64, &mut out,
+    ));
+    assert_eq!(
+        out.last().map(|m| m.length()),
+        Some(MAX_TREE_COMP_LENGTH),
+        "{out:?}"
+    );
+    assert!(
+        matcher
+            .buckets
+            .iter()
+            .all(|&pos| pos == matcher.invalid_pos)
     );
 }

@@ -334,4 +334,10 @@ mod tests {
         assert_eq!(first_min(&[5.0, 5.0, 2.0, 5.0, 2.0]), (2, 2.0));
         assert_eq!(first_min(&[f64::INFINITY; 6]), (0, f64::INFINITY));
     }
+
+    #[test]
+    fn viterbi_declines_a_table_too_large_before_allocating_it() {
+        let fill = |_: usize, _: &mut [f64]| {};
+        assert_eq!(viterbi(1 << 60, 1, 4.0, fill).unwrap(), None);
+    }
 }

@@ -266,4 +266,164 @@ mod tests {
         assert_eq!(wide(7u32), 7);
         std::fs::remove_file(path).unwrap();
     }
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("krapfli-sys-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn closes_on_exec(file: &File) -> bool {
+        rustix::io::fcntl_getfd(file)
+            .unwrap()
+            .contains(rustix::io::FdFlags::CLOEXEC)
+    }
+
+    #[test]
+    fn open_flags_carry_every_safety_bit_and_only_read() {
+        let input = input_flags();
+        for flag in [OFlags::NONBLOCK, OFlags::CLOEXEC, OFlags::NOCTTY] {
+            assert!(input.contains(flag), "{flag:?}");
+        }
+        assert!(!input.intersects(OFlags::WRONLY | OFlags::RDWR));
+        let dir = dir_flags();
+        assert!(dir.contains(OFlags::DIRECTORY));
+        assert!(dir.contains(OFlags::CLOEXEC));
+        assert!(!dir.intersects(OFlags::WRONLY | OFlags::RDWR));
+    }
+
+    #[test]
+    fn symbolic_links_are_followed_only_on_request() {
+        let root = scratch("link");
+        std::fs::create_dir(root.join("sub")).unwrap();
+        std::fs::write(root.join("file"), b"x").unwrap();
+        std::os::unix::fs::symlink("sub", root.join("dirlink")).unwrap();
+        std::os::unix::fs::symlink("file", root.join("filelink")).unwrap();
+        let dir = Dir::open(&root).unwrap();
+        assert_eq!(
+            dir.stat_at(OsStr::new("filelink")).unwrap().kind,
+            Kind::Symlink
+        );
+        dir.open_child(OsStr::new("sub")).unwrap();
+        let refused = dir.open_child(OsStr::new("dirlink")).unwrap_err();
+        assert!(is_swapped(&refused), "{refused:?}");
+        let refused = dir.open_child(OsStr::new("file")).unwrap_err();
+        assert!(is_swapped(&refused), "{refused:?}");
+        let refused = dir.open_input(OsStr::new("filelink"), false).unwrap_err();
+        assert!(is_swapped(&refused), "{refused:?}");
+        let followed = dir.open_input(OsStr::new("filelink"), true).unwrap();
+        assert!(closes_on_exec(&followed));
+        let missing = dir.open_input(OsStr::new("absent"), false).unwrap_err();
+        assert!(!is_swapped(&missing), "{missing:?}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_new_file_is_never_an_existing_one_and_is_closed_on_exec() {
+        let root = scratch("new");
+        let dir = Dir::open(&root).unwrap();
+        let file = dir.create_new(OsStr::new("made")).unwrap();
+        assert!(closes_on_exec(&file));
+        let again = dir.create_new(OsStr::new("made")).unwrap_err();
+        assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_group_that_cannot_be_given_loses_its_permission_bits() {
+        use std::os::unix::fs::MetadataExt;
+        let root = scratch("mode");
+        let file = File::create(root.join("f")).unwrap();
+        let mode = || file.metadata().unwrap().mode() & 0o7777;
+        set_mode(&file, 0o640, Some(file.metadata().unwrap().gid())).unwrap();
+        assert_eq!(mode(), 0o640);
+        set_mode(&file, 0o664, None).unwrap();
+        assert_eq!(mode(), 0o664);
+        // A group nobody belongs to: only the superuser can give it away.
+        let stranger = u32::MAX - 7;
+        set_mode(&file, 0o674, Some(stranger)).unwrap();
+        if file.metadata().unwrap().gid() == stranger {
+            assert_eq!(mode(), 0o674);
+        } else {
+            assert_eq!(mode(), 0o604);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    const KEPT: usize = 200;
+
+    /// Lists a directory of `KEPT` files many times while `disturb` runs over
+    /// and over on another thread, then gives each listing to `check`.
+    fn list_while(
+        root: &Path,
+        disturb: impl Fn(&Path) + Send + Sync,
+        check: impl Fn(io::Result<Vec<(OsString, Info)>>),
+    ) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        for i in 0..KEPT {
+            std::fs::write(root.join(format!("kept{i}")), b"").unwrap();
+        }
+        let dir = Dir::open(root).unwrap();
+        let stop = AtomicBool::new(false);
+        let listings: Vec<_> = std::thread::scope(|s| {
+            s.spawn(|| repeat_until(&stop, &disturb, root));
+            let listings = (0..300).map(|_| dir.entries()).collect();
+            stop.store(true, Ordering::Relaxed);
+            listings
+        });
+        listings.into_iter().for_each(check);
+    }
+
+    fn repeat_until(stop: &std::sync::atomic::AtomicBool, run: &impl Fn(&Path), root: &Path) {
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            run(root);
+        }
+    }
+
+    fn kept_count(entries: &[(OsString, Info)]) -> usize {
+        entries
+            .iter()
+            .filter(|(n, _)| n.as_encoded_bytes().starts_with(b"kept"))
+            .count()
+    }
+
+    #[test]
+    fn entries_that_vanish_while_being_listed_are_left_out() {
+        let root = scratch("vanish");
+        list_while(
+            &root,
+            |root| {
+                for i in 0..50 {
+                    std::fs::write(root.join(format!("brief{i}")), b"").unwrap();
+                }
+                for i in 0..50 {
+                    std::fs::remove_file(root.join(format!("brief{i}"))).unwrap();
+                }
+            },
+            |listing| assert_eq!(kept_count(&listing.unwrap()), KEPT),
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_inspected_fails_the_listing() {
+        let root = scratch("denied");
+        let set = |root: &Path, mode| {
+            std::fs::set_permissions(root, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        // Without search permission the names can still be read through an
+        // open descriptor, but not inspected: a listing is all or nothing.
+        list_while(
+            &root,
+            |root| {
+                set(root, 0o400);
+                set(root, 0o700);
+            },
+            |listing| match listing {
+                Ok(entries) => assert_eq!(kept_count(&entries), KEPT),
+                Err(e) => assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}"),
+            },
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -192,4 +192,13 @@ mod tests {
         let bigger = MatchTable::build(data, 0..9, Config::exact()).unwrap();
         assert!(bigger.heap_bytes() > t.heap_bytes());
     }
+
+    #[test]
+    fn a_capped_build_reserves_its_whole_allowance_up_front() {
+        let data = b"abcabcabc";
+        let table = MatchTable::build_capped(data, 0..9, Config::exact(), 5000)
+            .unwrap()
+            .unwrap();
+        assert!(table.matches.capacity() >= 5000);
+    }
 }

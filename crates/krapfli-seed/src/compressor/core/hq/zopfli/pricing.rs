@@ -459,3 +459,6 @@ pub(super) fn update_nodes<
     }
     pricing.result
 }
+
+#[cfg(test)]
+mod tests;

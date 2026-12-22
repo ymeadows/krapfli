@@ -96,3 +96,17 @@ fn context_bytes_are_only_taken_from_flushed_input() {
     enc.finish_meta_block(0, false);
     assert_eq!((enc.prev_byte, enc.prev_byte2), (b'z', 9));
 }
+
+#[test]
+fn only_a_stream_that_is_its_first_and_last_block_gets_a_small_tree() {
+    // Two links for each position the tree can store.
+    let slots = |position, is_last| {
+        let mut enc = encoder();
+        enc.prepare_matcher(position, 100, is_last);
+        enc.matcher.node_slots()
+    };
+    let window = 2 << encoder().params.lgwin;
+    assert_eq!(slots(0, true), 200);
+    assert_eq!(slots(0, false), window);
+    assert_eq!(slots(1000, true), window);
+}

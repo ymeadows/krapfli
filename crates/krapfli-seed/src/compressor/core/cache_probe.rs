@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! The continuation-byte filter over the sixteen short distance codes.
 //!
-//! Both the greedy bucket matchers (qualities 7–9) and the high-quality search
+//! Both the greedy bucket matchers (qualities 7 to 9) and the high-quality search
 //! (qualities 10 and 11) try the distance cache before anything else, and most
 //! of those probes fail on one byte: the copy would have to agree with the
 //! byte at `cur_ix + best_len`. The probes are not sixteen scattered
-//! distances. Codes 0 and 4–9 are the freshest cached distance nudged by
-//! `+3..=-3`, which names seven adjacent ring bytes; codes 1 and 10–15 are seven
+//! distances. Codes 0 and 4 to 9 are the freshest cached distance nudged by
+//! `+3..=-3`, which names seven adjacent ring bytes; codes 1 and 10 to 15 are seven
 //! more around the second freshest; codes 2 and 3 are single bytes. Two
 //! eight-byte reads therefore fill one `u8x16`, and one comparison tests every
 //! code at once.
@@ -118,10 +118,10 @@ impl ProbeSite<'_> {
     /// Filters the sixteen short codes against `continuation`.
     ///
     /// `distances` are the codes' distances in code order; `remembered` are
-    /// the first four of them, from which codes 4–15 must be derived as
-    /// [`derived_distances`] derives them — the byte runs are read around
-    /// the first two. Without `WIDE`, only codes 0–9 are of interest: the
-    /// second run is not read and codes 10–15 are meaningless.
+    /// the first four of them, from which codes 4 to 15 must be derived as
+    /// [`derived_distances`] derives them, because the byte runs are read around
+    /// the first two. Without `WIDE`, only codes 0 to 9 are of interest: the
+    /// second run is not read and codes 10 to 15 are meaningless.
     #[inline]
     pub(crate) fn candidates<S: Simd, const WIDE: bool>(
         self,

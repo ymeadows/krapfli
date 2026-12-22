@@ -7,8 +7,8 @@
 //! The Zopfli search needs a price for every literal before it knows what the
 //! prefix codes will be, so it estimates one from a sliding window of the
 //! surrounding bytes. The estimate is deliberately not the true entropy: the
-//! constants below — the window widths, the two additive nudges, the halving
-//! below one bit, the prologue surcharge — were tuned by the reference against
+//! constants below (the window widths, the two additive nudges, the halving
+//! below one bit, the prologue surcharge) were tuned by the reference against
 //! its corpora, and the dynamic program compares the results directly, so each
 //! is part of the output contract.
 
@@ -49,7 +49,7 @@ const UTF8_POSITIONS: usize = 3;
 /// One past the largest count either model takes a logarithm of.
 ///
 /// A window holds at most `2 * half` bytes, and every count the models look
-/// up — the window size or one symbol's share of it — is bounded by that. The
+/// up (the window size or one symbol's share of it) is bounded by that. The
 /// binary window is the wider one, so it bounds both models.
 const LOG2_WINDOW_END: usize = 2 * BINARY_WINDOW_HALF + 1;
 

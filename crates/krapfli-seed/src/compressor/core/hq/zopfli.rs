@@ -496,4 +496,4 @@ pub(crate) fn create_hq_zopfli_backward_references<
 }
 
 #[cfg(test)]
-mod tests {}
+mod tests;

@@ -4,7 +4,7 @@
 //! [`EncoderConfig`] is everything about a stream that does not change from one
 //! call to the next: how hard to search, how wide the window is, which header
 //! it carries, how literals are modelled. It holds no input length, no stream
-//! offset, no dictionary, no buffer and no workspace — those belong to the
+//! offset, no dictionary, no buffer and no workspace, because those belong to the
 //! operation, not to the encoder.
 //!
 //! Each value in it is a type that cannot hold a number the format could not
@@ -168,7 +168,7 @@ impl CompressionMode {
 /// Layout of the distance alphabet.
 ///
 /// `Auto` resolves exactly as the reference does for the chosen quality, mode
-/// and window — which for font mode means one postfix bit and twelve direct
+/// and window, which for font mode means one postfix bit and twelve direct
 /// codes, and otherwise none of either. An explicit layout is validated when it
 /// is built, so a value of this type always describes an alphabet RFC 7932 can
 /// express.
@@ -273,8 +273,8 @@ impl LiteralContextMode {
 /// Everything about a stream that does not change between operations.
 ///
 /// A `Compressor` is built from one of these and keeps it; the values that
-/// belong to a single operation — how many bytes are coming, where the stream
-/// starts, which dictionary is attached, where the output goes — are passed to
+/// belong to a single operation (how many bytes are coming, where the stream
+/// starts, which dictionary is attached, where the output goes) are passed to
 /// the operation instead.
 ///
 /// The default mirrors the reference encoder's: quality 11, an ordinary 22-bit

@@ -127,8 +127,8 @@ impl EncoderCache {
 /// Returns whether `quality` has a match finder that consults a prefix.
 ///
 /// The reference compiles its compound-dictionary search only for the match
-/// finders qualities five and above select — `H5`, `H6`, `H40`, `H41`, `H42`,
-/// `H55`, `H65` and the binary tree — so a lower quality has nowhere to put a
+/// finders qualities five and above select (`H5`, `H6`, `H40`, `H41`, `H42`,
+/// `H55`, `H65` and the binary tree), so a lower quality has nowhere to put a
 /// prefix match. Where the reference then silently ignores the dictionary,
 /// this crate refuses: a stream compressed without the dictionary it was given
 /// decodes perfectly well, so the mistake would stay invisible until a decoder

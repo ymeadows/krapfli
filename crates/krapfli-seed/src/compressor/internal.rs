@@ -6,7 +6,7 @@
 //! and one error enum covering every low-level failure. They are private.
 //!
 //! The public API in [`super::config`] and [`super::error`] is a different
-//! shape — validated once, split by domain, and free of per-call values — and
+//! shape (validated once, split by domain, and free of per-call values) and
 //! converts into these on the way down. Keeping the two apart is what lets the
 //! public surface be redesigned without touching a byte of the encoders, and
 //! therefore without moving the bitstream.

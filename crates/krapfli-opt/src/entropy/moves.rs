@@ -283,4 +283,27 @@ mod tests {
         local_search(&u, &mut assign, 1).unwrap();
         assert_eq!(assign, vec![0, 1, 1, 2]);
     }
+
+    #[test]
+    fn a_unit_stays_when_moving_it_gains_nothing() {
+        // Tree 0 holds the unit twice, tree 1 once: moving one copy only
+        // exchanges the two trees' counts.
+        let unit = [7u32, 3, 1, 0];
+        let mut search = Search {
+            state: vec![
+                Tree::new(unit.iter().map(|c| c * 2).collect()),
+                Tree::new(unit.to_vec()),
+            ],
+            changed_at: vec![0, 0],
+            clock: 0,
+        };
+        let row = Row {
+            dense: &unit,
+            syms: &[0, 1, 2],
+            counts: &[7, 3, 1],
+        };
+        let mut slot = 0;
+        assert!(!search.try_move(&row, &mut slot, None));
+        assert_eq!((slot, search.clock), (0, 0));
+    }
 }

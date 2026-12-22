@@ -212,4 +212,54 @@ mod tests {
             "{\"schema\":1,\"type\":\"error\",\"error\":{\"code\":\"unknown_option\",\"message\":\"bad \\\"x\\\"\"},\"exit_code\":2}\n"
         );
     }
+
+    #[test]
+    fn a_file_record_gives_the_savings_when_both_sizes_are_known() {
+        use crate::args::InputSpec;
+        use crate::batch::job::Outcome;
+        use crate::batch::plan::Target;
+        let job = Job {
+            input: InputSpec::Path("a".into()),
+            target: Target::Stdout,
+            walked: None,
+        };
+        let record = |input_bytes, output_bytes, baseline_bytes| {
+            let report = Report {
+                outcome: Outcome::Written,
+                input_bytes,
+                output_bytes,
+                baseline_bytes,
+                elapsed: Duration::ZERO,
+                time_limit_hit: false,
+                verbose: None,
+                stdout_data: None,
+                stats_stdout: None,
+            };
+            file_record(&job, &report, 1)
+        };
+        let text = record(Some(200), Some(150), Some(160));
+        for needle in [
+            "\"saved_bytes\":50,",
+            "\"percent_saved\":25.00,",
+            "\"percent_saved_vs_baseline\":6.25,",
+        ] {
+            assert!(text.contains(needle), "{needle}: {text}");
+        }
+        let text = record(Some(150), Some(200), None);
+        assert!(text.contains("\"saved_bytes\":-50,"), "{text}");
+        assert!(
+            text.contains("\"percent_saved_vs_baseline\":null,"),
+            "{text}"
+        );
+        let text = record(Some(200), None, None);
+        assert!(text.contains("\"saved_bytes\":null,"), "{text}");
+        assert!(text.contains("\"percent_saved\":null,"), "{text}");
+    }
+
+    #[test]
+    fn differences_saturate_toward_their_sign() {
+        assert_eq!(saved(u64::MAX, 0), i64::MAX);
+        assert_eq!(saved(0, u64::MAX), i64::MIN);
+        assert_eq!(saved(7, 7), 0);
+    }
 }

@@ -210,4 +210,11 @@ mod tests {
             r#"{"a":7,"b":[null,true,false],"c":12.34,"d":0.05,"e":"x\"y","f":[],"g":-3,"h":-12.05,"i":0.07}"#
         );
     }
+
+    #[test]
+    fn hundredths_have_two_digits_and_zero_has_no_sign() {
+        assert_eq!(Json::Hundredths(10).render(), "0.10");
+        assert_eq!(Json::Hundredths(9).render(), "0.09");
+        assert_eq!(Json::SignedHundredths(0).render(), "0.00");
+    }
 }

@@ -176,6 +176,15 @@ mod tests {
     }
 
     #[test]
+    fn continuation_bytes_without_a_lead_byte_are_not_a_sequence() {
+        // RFC 3629: 0x80 cannot start a sequence, whatever follows it.
+        assert_eq!(
+            parse_as_utf8(&[0x80, 0x90, 0x80, 0x80]),
+            (1, NOT_UTF8 | 0x80)
+        );
+    }
+
+    #[test]
     fn ascii_parses_one_byte_at_a_time() {
         assert_eq!(parse_as_utf8(b"a"), (1, u32::from(b'a')));
         assert_eq!(parse_as_utf8(b"~xyz"), (1, u32::from(b'~')));

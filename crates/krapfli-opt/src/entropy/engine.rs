@@ -552,4 +552,45 @@ mod tests {
             assert!(!same_start(&a, b), "{b:?}");
         }
     }
+
+    #[test]
+    fn a_round_without_a_gain_ends_the_rounds() {
+        let symbols: Vec<u16> = (0..64).map(|i| i % 3).collect();
+        let src = Source {
+            symbols: &symbols,
+            ctx: Ctx::None,
+            alphabet: 704,
+            memo: None,
+        };
+        let layout = Layout {
+            types: vec![0; 64],
+            num_types: 1,
+            modes: vec![0],
+            map: vec![0],
+        };
+        let cfg = Config {
+            rounds: 3,
+            refine_iters: 0,
+            move_passes: 0,
+            switch: 14.0,
+            map_aware: false,
+            passes: Passes::none(),
+            batch: 64,
+            global: 64,
+        };
+        let back = |best_cost, before| {
+            let mut state = State {
+                layout: layout.clone(),
+                best: layout.clone(),
+                best_cost,
+                before,
+                started: true,
+            };
+            state.back(&src, &cfg).unwrap()
+        };
+        // Another round needs a gain of more than half a bit.
+        assert!(!back(1000.0, 1000.0));
+        assert!(!back(999.5, 1000.0));
+        assert!(back(999.0, 1000.0));
+    }
 }
