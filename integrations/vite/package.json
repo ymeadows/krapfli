@@ -1,6 +1,6 @@
 {
   "name": "vite-plugin-krapfli",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Vite and Rollup plugin that precompresses build output to .br files with the krapfli Brotli encoder.",
   "keywords": ["vite-plugin", "rollup-plugin", "brotli", "compression", "krapfli", "precompress"],
   "license": "MIT",
@@ -26,7 +26,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "krapfli": "^0.1.1"
+    "krapfli": "^0.2.0"
   },
   "peerDependencies": {
     "vite": ">=5"

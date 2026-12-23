@@ -28,7 +28,7 @@ seed = ["dep:krapfli-seed"]
 cref = ["seed", "dep:krapfli-cref"]
 
 [dependencies]
-krapfli = { path = "../krapfli", version = "0.1.1" }
-krapfli-opt = { path = "../krapfli-opt", version = "0.1.1" }
-krapfli-seed = { path = "../krapfli-seed", version = "0.1.1", optional = true }
-krapfli-cref = { path = "../krapfli-cref", version = "0.1.1", optional = true }
+krapfli = { path = "../krapfli", version = "0.2.0" }
+krapfli-opt = { path = "../krapfli-opt", version = "0.2.0" }
+krapfli-seed = { path = "../krapfli-seed", version = "0.2.0", optional = true }
+krapfli-cref = { path = "../krapfli-cref", version = "0.2.0", optional = true }

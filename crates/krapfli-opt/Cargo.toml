@@ -16,10 +16,10 @@ categories.workspace = true
 workspace = true
 
 [dependencies]
-krapfli = { path = "../krapfli", version = "0.1.1" }
-krapfli-lz = { path = "../krapfli-lz", version = "0.1.1" }
+krapfli = { path = "../krapfli", version = "0.2.0" }
+krapfli-lz = { path = "../krapfli-lz", version = "0.2.0" }
 
 [dev-dependencies]
-krapfli-cref = { path = "../krapfli-cref", version = "0.1.1" }
+krapfli-cref = { path = "../krapfli-cref", version = "0.2.0" }
 krapfli-testalloc = { path = "../krapfli-testalloc" }
 proptest = { version = "1", default-features = false, features = ["std"] }

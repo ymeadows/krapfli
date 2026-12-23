@@ -13,7 +13,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dev-dependencies]
-krapfli-cref = { path = "../krapfli-cref", version = "0.1.1" }
+krapfli-cref = { path = "../krapfli-cref", version = "0.2.0" }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 # Adopted code (see PROVENANCE.md), held to the full workspace lint table.
