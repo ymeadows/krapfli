@@ -35,6 +35,17 @@ All options of the Node package are accepted (`effort`, `minSize`, `include`, `c
 `threads`, `cacheDir`, `binary`). The cache defaults to `node_modules/.cache/krapfli` under the Vite
 root. Extra options: `enabled` (set `false` to turn the plugin off), `ssr`, and `outDir`.
 
+## HTML that the server changes
+
+Do not compress HTML that your server edits in each response, for example to fill in a CSP nonce. It
+cannot edit a `.br` file, so visitors would get the unfilled placeholder. Leave `html` out:
+
+```js
+krapfli({ include: ['js', 'css', 'svg'] })
+```
+
+The plugin warns about this when Vite's `html.cspNonce` is set and HTML files were compressed.
+
 ## Plain Rollup
 
 ```js

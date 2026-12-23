@@ -70,6 +70,28 @@ test('vite build compresses bundle files and the public dir, honoring outDir, an
   assert.equal(summaries.length, 1, `one summary line, got ${JSON.stringify(summaries)}`);
 });
 
+test('source maps are not compressed by default', async () => {
+  const root = project();
+  await build({ root, logLevel: 'silent', build: { sourcemap: true }, plugins: [krapfli(pluginOptions(root))] });
+  const files = allFiles(path.join(root, 'dist'));
+  assert.ok(files.some((f) => f.endsWith('.js.map')), 'a source map was emitted');
+  assert.ok(files.some((f) => f.endsWith('.js.br')));
+  assert.deepEqual(files.filter((f) => f.endsWith('.map.br')), []);
+});
+
+test('warns when HTML with a CSP nonce placeholder is compressed, and only then', async () => {
+  const warnings = async (cspNonce, extra) => {
+    const root = project();
+    const lines = [];
+    const customLogger = { ...logger([]), warn: (m) => { lines.push(m); } };
+    await build({ root, customLogger, html: { cspNonce }, plugins: [krapfli(pluginOptions(root, { minSize: 1, ...extra }))] });
+    return lines.filter((l) => l.includes('cspNonce'));
+  };
+  assert.equal((await warnings('NONCE', {})).length, 1);
+  assert.deepEqual(await warnings('NONCE', { include: ['js'] }), []);
+  assert.deepEqual(await warnings(undefined, {}), []);
+});
+
 test('second vite build hits the cache', async () => {
   const root = project();
   const lines = [];

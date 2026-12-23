@@ -54,6 +54,14 @@ export default function krapfli(options = {}) {
         if (config) config.logger.info(line);
         else if (typeof this.info === 'function') this.info(line);
         else console.log(line);
+        // Vite writes `html.cspNonce` into the HTML as a placeholder that the server replaces in
+        // every response, which it cannot do inside a compressed file.
+        if (config?.html?.cspNonce && summary.results.some((r) => r.status === 'compressed' && /\.html?$/i.test(r.input))) {
+          config.logger.warn(
+            'krapfli: compressed HTML files, but `html.cspNonce` is set. A server cannot replace the nonce placeholder ' +
+            'in a .br file, so the Content Security Policy would block the scripts. Leave html out of the `include` option.',
+          );
+        }
       }
       rollupDirs.clear();
     },

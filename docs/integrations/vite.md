@@ -37,6 +37,19 @@ krapfli({
 })
 ```
 
+Source maps are not compressed by default. See [serving.md](serving.md#files-to-leave-uncompressed).
+
+## HTML that the server changes
+
+Do not compress HTML that your server edits in each response, for example to fill in a CSP nonce. It
+cannot edit a `.br` file, so visitors would get the unfilled placeholder. Leave `html` out:
+
+```js
+krapfli({ include: ['js', 'css', 'svg'] })
+```
+
+The plugin warns about this when Vite's `html.cspNonce` is set and HTML files were compressed.
+
 ## Tips
 
 - Cache the cache directory in CI. See [ci.md](ci.md).

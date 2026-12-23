@@ -59,7 +59,7 @@ Options:
 | --- | --- | --- |
 | `effort` | `5` | krapfli effort preset. |
 | `minSize` | `1024` | Skip files smaller than this many bytes. |
-| `include` | js, mjs, cjs, css, html, htm, svg, json, xml, txt, wasm, map, ttf, otf, eot, ico, webmanifest | Extensions, or a function that receives the relative path and returns a boolean. Directory walks only. |
+| `include` | js, mjs, cjs, css, html, htm, svg, json, xml, txt, wasm, ttf, otf, eot, ico, webmanifest | Extensions, or a function that receives the relative path and returns a boolean. Directory walks only. |
 | `concurrency` | half the cores, at least 1 | Maximum krapfli processes at once. |
 | `threads` | `1` | `--threads` for each process, so processes do not oversubscribe the machine. |
 | `cacheDir` | `node_modules/.cache/krapfli` | Cache directory, relative to the working directory. `false` disables the cache. |
@@ -103,6 +103,9 @@ The summary has `files` (written), `considered`, `skipped`, `bytesBefore`, `byte
   files are skipped. Files are opened with `O_NOFOLLOW` where the platform has it. The package assumes
   the directory is not being modified by an untrusted process while it runs.
 - **Memory.** Each file is held in memory while it is compressed, together with its result.
+
+- **No source maps by default.** A `.map.br` file slips past deploy steps and server rules that match
+  only `*.map`, which would publish your source. If you serve source maps on purpose, add `map` to `include`.
 
 ## Tests
 
