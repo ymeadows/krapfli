@@ -236,6 +236,72 @@ mod tests {
         }
         assert_ne!(body(&stream), body(&[0b1011_0101u8, 0xa5, 0x3c, 0x02]));
         assert_eq!(body_hash(&[1, 2]), body_hash(&[1, 2]));
+        assert_ne!(body_hash(&[1, 2]), body_hash(&[2, 1]));
+    }
+
+    /// Test input: two input blocks and one byte.
+    static DATA: [u8; (1 << 19) + 1] = [b'x'; (1 << 19) + 1];
+
+    /// A stream with one uncompressed meta-block for each of `blocks`
+    /// (each 65,537 to 1,048,576 bytes) and window `lgwin` (18 to 24).
+    fn stored(lgwin: u8, blocks: &[&[u8]]) -> Vec<u8> {
+        let header = Header::for_lgwin(lgwin).unwrap();
+        assert_eq!(header.bits, 4);
+        let mut out = Vec::new();
+        for (i, block) in blocks.iter().enumerate() {
+            // ISLAST 0, MNIBBLES 1 (five nibbles), MLEN - 1, ISUNCOMPRESSED 1.
+            let len = u32::try_from(block.len().checked_sub(1).unwrap()).unwrap();
+            assert!((1 << 16..1 << 20).contains(&len));
+            let meta = (1 << 1) | (len << 3) | (1 << 23);
+            if i == 0 {
+                out.extend_from_slice(&((meta << 4) | u32::from(header.value)).to_le_bytes());
+            } else {
+                out.extend_from_slice(&meta.to_le_bytes()[..3]);
+            }
+            out.extend_from_slice(block);
+        }
+        out.push(3); // an empty last meta-block
+        out
+    }
+
+    fn derive_stored(from: u8, to: u8, data: &[u8]) -> Option<Vec<u8>> {
+        derive(&stored(from, &[data]), to, data, &Limits::default())
+    }
+
+    #[test]
+    fn derive_needs_a_window_that_covers_the_input() {
+        let data = &DATA[..(1 << 18) - 15];
+        let fits = &DATA[..(1 << 18) - 16];
+        assert_eq!(derive_stored(22, 18, fits), Some(stored(18, &[fits])));
+        assert_eq!(derive_stored(22, 18, data), None);
+        assert_eq!(derive_stored(22, 19, data), Some(stored(19, &[data])));
+    }
+
+    #[test]
+    fn derive_rejects_an_input_that_ends_on_an_input_block() {
+        for len in [1 << 18, 1 << 19] {
+            assert_eq!(derive_stored(22, 24, &DATA[..len]), None, "{len}");
+            let longer = &DATA[..=len];
+            assert_eq!(
+                derive_stored(22, 24, longer),
+                Some(stored(24, &[longer])),
+                "{len} + 1"
+            );
+        }
+    }
+
+    #[test]
+    fn derive_rejects_other_data_several_blocks_and_moved_stored_bytes() {
+        let data = &DATA[..140_000];
+        let limits = Limits::default();
+        let one = stored(22, &[data]);
+        assert_eq!(derive(&one, 24, data, &limits), Some(stored(24, &[data])));
+        assert_eq!(derive(&one, 24, &data[1..], &limits), None);
+        // The header for 17 is longer, which would move the byte-aligned data.
+        assert_eq!(derive(&one, 17, data, &limits), None);
+        let two = stored(22, &[&data[..70_000], &data[70_000..]]);
+        assert_eq!(krapfli::decode(&two, &limits).unwrap(), data);
+        assert_eq!(derive(&two, 24, data, &limits), None);
     }
 
     #[test]

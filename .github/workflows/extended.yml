@@ -251,6 +251,9 @@ jobs:
   # crates (everything except krapfli-opt and the excluded krapfli-cref) share fewer shards. The
   # 6 hour limit of a hosted job is the hard cap: if a krapfli-opt shard times out, raise the
   # shard count (and the matrix list) instead of the timeout.
+  # Round-robin sharding spreads the mutants of each file over all shards. The default (slices of
+  # consecutive mutants) put 32 of the slow, timing-out mutants of a few files in one shard, which
+  # took 5.8 hours while most others took under 2.
   mutants:
     name: mutation testing (${{ matrix.name }}, shard ${{ matrix.shard }}/${{ matrix.count }})
     if: inputs.mutants
@@ -324,7 +327,7 @@ jobs:
           ulimit -v 12582912
           # shellcheck disable=SC2086
           cargo mutants $MUTANT_ARGS --no-shuffle \
-            --shard "$SHARD/$SHARD_COUNT" \
+            --shard "$SHARD/$SHARD_COUNT" --sharding round-robin \
             --output "mutants-$SHARD_NAME-$SHARD" --timeout-multiplier 3 || rc=$?
           # 2 means mutants were missed and 3 means some timed out (a timeout counts as caught).
           # The threshold job decides pass or fail from the outcomes.
@@ -377,7 +380,7 @@ jobs:
           ulimit -v 12582912
           # shellcheck disable=SC2086
           cargo mutants $MUTANT_ARGS --no-shuffle \
-            --shard "$SHARD/$SHARD_COUNT" \
+            --shard "$SHARD/$SHARD_COUNT" --sharding round-robin \
             --output "mutants-$SHARD_NAME-$SHARD" --timeout-multiplier 3 || rc=$?
           # 2 means mutants were missed and 3 means some timed out (a timeout counts as caught).
           # The threshold job decides pass or fail from the outcomes.

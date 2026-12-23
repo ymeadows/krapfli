@@ -37,7 +37,7 @@ environment variable. Without a bundled binary, `krapfli` on `PATH` is used; the
 ## What every integration does
 
 - Compresses files with these extensions by default: js, mjs, cjs, css, html, htm, svg, json, xml,
-  txt, wasm, map, ttf, otf, eot, ico, webmanifest.
+  txt, wasm, ttf, otf, eot, ico, webmanifest. Source maps are left out on purpose: see [serving.md](serving.md#files-to-leave-uncompressed).
 - Skips files under 1024 bytes.
 - Writes `file.br` next to `file`, only when it is smaller than the original. A stale `file.br` from
   an earlier build is removed in that case.

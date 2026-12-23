@@ -18,6 +18,13 @@ curl -s  -H 'Accept-Encoding: br' https://example.com/app.js | brotli -d | cmp -
 curl -sI https://example.com/app.js | grep -iE 'content-encoding'    # expect no content-encoding
 ```
 
+## Files to leave uncompressed
+
+- **HTML that the server changes in each response** (CSP nonces, server-side includes, nginx
+  `sub_filter`). The server cannot edit a compressed file, so visitors get the unfilled placeholders.
+- **Source maps, unless you publish them on purpose.** A rule that blocks or moves `*.map` does not match
+  `app.js.map.br`. The krapfli packages for Node, Vite, and webpack skip source maps by default.
+
 ## nginx
 
 nginx serves `.br` files with the `ngx_brotli` module (a third-party module that must be built or

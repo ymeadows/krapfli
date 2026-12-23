@@ -7,6 +7,20 @@ minor version may change behavior or options.
 
 Security fixes are listed under a "Security" heading in plain language.
 
+## Unreleased
+
+### Added
+
+- `vite-plugin-krapfli` warns when it compresses HTML while Vite's `html.cspNonce` is set. A server
+  cannot fill in the nonce inside a `.br` file.
+
+### Security
+
+- The `krapfli` npm package and the Vite and webpack plugins no longer compress source maps by
+  default. A `.map.br` file slips past deploy steps and server rules that match only `*.map`, which
+  could publish your source code. If you serve source maps on purpose, add `map` to `include`. If you
+  built with an earlier version, check your deployment for `.map.br` files.
+
 ## 0.2.0 (December 22, 2026)
 
 The compressed output is the same as in 0.1.1.

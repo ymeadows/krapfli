@@ -19,9 +19,11 @@ export const INSTALL_HELP =
   '(see https://github.com/ymeadows/krapfli#install), then put it on PATH, set the KRAPFLI_BIN ' +
   'environment variable, or pass the `binary` option.';
 
+// No source maps: a `.map.br` slips past deploy steps and server rules that match only `*.map`,
+// which would publish the source. Add 'map' to `include` to compress them.
 export const DEFAULT_INCLUDE = [
   'js', 'mjs', 'cjs', 'css', 'html', 'htm', 'svg', 'json', 'xml', 'txt',
-  'wasm', 'map', 'ttf', 'otf', 'eot', 'ico', 'webmanifest',
+  'wasm', 'ttf', 'otf', 'eot', 'ico', 'webmanifest',
 ];
 export const DEFAULT_MIN_SIZE = 1024;
 export const DEFAULT_EFFORT = 5;
