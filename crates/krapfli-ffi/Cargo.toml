@@ -18,9 +18,9 @@ publish = false
 crate-type = ["rlib", "staticlib", "cdylib"]
 
 [dependencies]
-krapfli = { path = "../krapfli", version = "0.1.1" }
-krapfli-encoder = { path = "../krapfli-encoder", version = "0.1.1" }
-krapfli-opt = { path = "../krapfli-opt", version = "0.1.1" }
+krapfli = { path = "../krapfli", version = "0.2.0" }
+krapfli-encoder = { path = "../krapfli-encoder", version = "0.2.0" }
+krapfli-opt = { path = "../krapfli-opt", version = "0.2.0" }
 
 # This crate cannot use `[lints] workspace = true` because the workspace sets
 # `unsafe_code = "forbid"`, and a C ABI needs raw pointers. Every

@@ -44,9 +44,9 @@ seed = ["krapfli-encoder/seed"]
 cref = ["seed", "krapfli-encoder/cref"]
 
 [dependencies]
-krapfli = { path = "../krapfli", version = "0.1.1" }
-krapfli-encoder = { path = "../krapfli-encoder", version = "0.1.1", default-features = false }
-krapfli-opt = { path = "../krapfli-opt", version = "0.1.1" }
+krapfli = { path = "../krapfli", version = "0.2.0" }
+krapfli-encoder = { path = "../krapfli-encoder", version = "0.2.0", default-features = false }
+krapfli-opt = { path = "../krapfli-opt", version = "0.2.0" }
 # Signal handling without `unsafe` in this crate (see src/signals.rs). Only the
 # `flag` module is used, so the default `iterator` feature stays off.
 signal-hook = { version = "0.4.6", default-features = false }
@@ -60,4 +60,4 @@ rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"]
 [dev-dependencies]
 # The C encoder as a test oracle: tests compare the seeds and the stock-size
 # guarantee with it. Not linked into the release binary unless `cref` is on.
-krapfli-cref = { path = "../krapfli-cref", version = "0.1.1" }
+krapfli-cref = { path = "../krapfli-cref", version = "0.2.0" }

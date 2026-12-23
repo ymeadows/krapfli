@@ -7,7 +7,9 @@ minor version may change behavior or options.
 
 Security fixes are listed under a "Security" heading in plain language.
 
-## Unreleased
+## 0.2.0 (December 22, 2026)
+
+The compressed output is the same as in 0.1.1.
 
 ### Added
 
