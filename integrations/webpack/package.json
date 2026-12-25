@@ -28,10 +28,10 @@
     "krapfli": "^0.2.0"
   },
   "peerDependencies": {
-    "webpack": "^5.0.0"
+    "webpack": "^5.114.1"
   },
   "devDependencies": {
-    "webpack": "^5.0.0"
+    "webpack": "^5.114.1"
   },
   "scripts": {
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
