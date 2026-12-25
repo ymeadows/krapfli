@@ -16,7 +16,7 @@ build = "build.rs"
 include = ["src/**", "build.rs", "vendor/**", "VENDORED.md", "scripts/**", "tests/**"]
 
 [build-dependencies]
-cc = "=1.2.60"
+cc = "=1.15.0"
 
 # This crate cannot use `[lints] workspace = true` because the workspace sets
 # `unsafe_code = "forbid"`, and this is the one crate allowed to call C. Every
